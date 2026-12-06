@@ -100,6 +100,17 @@ last departure and how often it leaves around now from it. It answers 400 for
 a route or stop the catalog lacks and 503 without a planner or while the city
 is renewed.
 
+`GET /api/offline` answers the static city for offline use: timetable,
+transfers and the digests they were built from, versioned so the phone swaps
+it atomically (`Planner.bundle`, format `BUNDLE_VERSION`). Times are seconds
+since the service day's midnight, stops and routes feed ids, services index
+into `services`; the calendar carries the weekly rows and the date exceptions
+`Calendar.runs` reads. `patterns` hold every pattern's stops, times and
+services; `transfers` the stop-to-stop table; `at` each stop's step onto the
+footpaths. The phone answers departures from it exactly the way
+`Planner.departures` does from the timetable. The ETag names the city
+(catalog tag and footpath digest), and a match is a bodiless 304.
+
 ## Seconds to each stop, corrected
 
 The pace model reads Lviv as faster than it is - over 2026-09-14..10-08 it

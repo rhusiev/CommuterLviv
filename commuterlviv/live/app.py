@@ -539,6 +539,24 @@ async def departures(request, session):
         cat.routes[route], cat.stops[stop], now)})
 
 
+async def offline(request, session):
+    """The static city for offline use: timetable, transfers and the digests
+    they were built from, versioned so the phone swaps it atomically. Wi-Fi
+    fodder, fetched rarely: the ETag names the city, and a match is a
+    bodiless 304."""
+    app = request.app.state
+    planner = app.planner
+    if planner is None:
+        return _no_planner(app)
+    if planner.cat is not app.svc.live.cat:
+        return error("The city is being renewed; try again in a moment", 503)
+    tag = f'W/"{planner.cat.tag}-{planner.transfers.graph}"'
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304)
+    now = time.time()
+    return JSONResponse(planner.bundle(now), headers={"ETag": tag})
+
+
 async def backup(request, session):
     """One backup of a search still held, as a journey of its own with its
     walks and rides drawn: `report` names the search, `option` the journey in
@@ -767,6 +785,7 @@ def routes():
         Route("/api/report", protected(report), methods=["POST"]),
         Route("/api/backup", protected(backup), methods=["GET"]),
         Route("/api/departures", protected(departures), methods=["GET"]),
+        Route("/api/offline", protected(offline), methods=["GET"]),
         Route("/api/pins", protected(pins), methods=["GET", "POST"]),
         Route("/api/places", protected(places), methods=["GET", "POST"]),
         Route("/api/search", protected(places_near, unsafe=False)),

@@ -1,0 +1,78 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:commuterlviv/src/offline.dart';
+
+/// A two-stop line: service 0 weekdays, service 1 weekends; trip A runs
+/// service 0 at 08:00 from s0 to s1, trip B runs service 1 at 09:00.
+Map<String, dynamic> bundle() => {
+  'v': 1,
+  'services': ['wk', 'we'],
+  'calendar': {
+    'weekly': {
+      'wk': [
+        [0, 1, 2, 3, 4],
+        '20260101',
+        '20261231',
+      ],
+      'we': [
+        [5, 6],
+        '20260101',
+        '20261231',
+      ],
+    },
+    'changed': {
+      '20260615': {'we': true},
+    },
+  },
+  'patterns': [
+    {
+      'r': 'r1',
+      's': ['s0', 's1'],
+      't': [
+        [8 * 3600, 8 * 3600 + 600],
+        [9 * 3600, 9 * 3600 + 600],
+      ],
+      'v': [0, 1],
+    },
+  ],
+};
+
+/// A Monday noon, in the device's zone: trip A left today, trip B runs at
+/// the weekend.
+final monday = DateTime(2026, 6, 15, 12);
+
+void main() {
+  test('departures come from the services running that day', () {
+    final at = bundleDepartures(bundle(), 'r1', 's0', monday);
+    final midnight = DateTime(2026, 6, 15);
+
+    // Monday: the weekday trip, plus the weekend trip the changed map puts
+    // on this Monday as well.
+    expect(
+      at.map((t) => DateTime.fromMillisecondsSinceEpoch(t * 1000).hour),
+      containsAll([8, 9]),
+    );
+    expect(at.first, midnight.millisecondsSinceEpoch ~/ 1000 + 8 * 3600);
+  });
+
+  test('a pattern ending at the stop does not leave it', () {
+    expect(bundleDepartures(bundle(), 'r1', 's1', monday), isEmpty);
+  });
+
+  test('an unknown route or stop has no departures', () {
+    expect(bundleDepartures(bundle(), 'nope', 's0', monday), isEmpty);
+    expect(bundleDepartures(bundle(), 'r1', 'nope', monday), isEmpty);
+  });
+
+  test('the store keeps a downloaded bundle whole or not at all', () async {
+    final dir = await Directory.systemTemp.createTemp('offline');
+    final store = OfflineStore(dir);
+
+    expect(store.load(), isNull);
+    await store.save('{"v": 1}', 'etag-1');
+    expect(store.load(), {'v': 1});
+    expect(store.tag, 'etag-1');
+  });
+}

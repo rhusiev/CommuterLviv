@@ -23,6 +23,9 @@ from . import geometry
 DETAIL = 4.0    # m a drawn leg may stray from the real line
 HURRIED = 1     # the leg a hurried journey hurries to: the ride after its first walk
 USUAL_KMH = footpaths.SPEED * 3.6   # the pace the footpaths are timed at, in km/h
+# the offline bundle's format, as `bundle` writes it and the phone reads it;
+# bump when a key changes meaning, and say so in docs/service.md
+BUNDLE_VERSION = 1
 # a walk is drawn along the footpath found within its timed seconds times
 # DRAWN_SLACK, plus DRAWN_EXTRA s
 DRAWN_SLACK = 1.5
@@ -120,6 +123,47 @@ class Planner:
                     at = pat.times[running[pat.service], col] + shift
                     out.update((at[at >= 0] + midnight).astype(int).tolist())
         return sorted(out)
+
+    def bundle(self, now):
+        """The static city for offline use: timetable, transfers and the
+        digests they were built from, as JSON the phone keeps on disk. Times
+        are seconds since the service day's midnight, stops and routes feed
+        ids, services index into `services`. The phone answers departures from
+        this exactly the way `departures` does from the timetable."""
+        tt = self.tt
+        cal = tt.calendar
+        stands = self.transfers.stands
+        return {
+            "v": BUNDLE_VERSION,
+            "built": int(now),
+            "timetable": tt.version,
+            "catalog": self.cat.tag,
+            "stopsDigest": self.transfers.stops,
+            "graph": self.transfers.graph,
+            "model": self.transfers.model,
+            "services": list(tt.services),
+            "calendar": {
+                "weekly": {s: [sorted(days), first, last]
+                           for s, (days, first, last) in cal.weekly.items()},
+                "changed": {d: dict(rows)
+                            for d, rows in cal.changed.items()},
+            },
+            "stopIds": list(tt.stops),
+            "patterns": [
+                {"r": pat.route,
+                 "s": [tt.stops[i] for i in pat.stops.tolist()],
+                 "t": pat.times.tolist(),
+                 "v": pat.service.tolist()}
+                for pat in tt.patterns
+            ],
+            "transfers": {
+                "to": self.transfers.to.tolist(),
+                "cost": self.transfers.cost.tolist(),
+                "start": self.transfers.start.tolist(),
+            },
+            "at": {k: getattr(stands, k).tolist() for k in
+                   ("lat", "lon", "u", "v", "t", "edge", "off")},
+        }
 
     def backup(self, origin, dest, arrivals, speed, hurry_kmh, j, leg, n):
         """Journey `j` taking the `n`-th backup of its `leg`-th leg as sent,

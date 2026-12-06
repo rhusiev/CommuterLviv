@@ -345,6 +345,30 @@ class Api {
     await _held('/api/traffic/streets', _streetsKey, what: 'The streets'),
   );
 
+  /// The static city for offline use: timetable, transfers and the digests
+  /// they were built from, versioned so the phone swaps it atomically.
+  /// [tag] is the held bundle's ETag; a match answers 304 with a null body,
+  /// so revalidating costs nothing. The body parses with `OfflineStore`.
+  Future<({String? body, String? etag})> offlineBundle(String? tag) async {
+    final res = await _send(
+      'GET',
+      '/api/offline',
+      headers: {if (tag != null) 'If-None-Match': tag},
+    );
+    if (res.statusCode == 304) {
+      await res.drain<void>();
+      return (body: null, etag: tag);
+    }
+    final text = await res.transform(utf8.decoder).join();
+    if (res.statusCode >= 400) {
+      throw ApiError(
+        'The offline city would not load (${res.statusCode})',
+        res.statusCode,
+      );
+    }
+    return (body: text, etag: res.headers.value('etag'));
+  }
+
   Future<Traffic> traffic() async => Traffic.fromJson(
     await _call('GET', '/api/traffic') as Map<String, dynamic>,
   );

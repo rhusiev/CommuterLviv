@@ -1,0 +1,107 @@
+/// The static city for offline use, as `GET /api/offline` sends it (format
+/// `BUNDLE_VERSION` on the wire): timetable, transfers and the digests they
+/// were built from. Answers departures the way the service does, from the
+/// bundle alone.
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+/// What `Planner.departures` does, from the bundle: the timetable's
+/// departures of [route] from [stop] (feed ids) on the service day [now]
+/// falls in, with yesterday's still running past midnight but none of
+/// tomorrow's, soonest first. A pattern ending at the stop does not leave it.
+///
+/// Midnight is the device's local one; the timetable's days are the city's,
+/// which is what the device keeps where the city is.
+List<int> bundleDepartures(
+  Map<String, dynamic> bundle,
+  String route,
+  String stop,
+  DateTime now,
+) {
+  final midnight = DateTime(now.year, now.month, now.day);
+  final days = [
+    (day: midnight.subtract(const Duration(days: 1)), shift: -86400),
+    (day: midnight, shift: 0),
+  ];
+  final services = [for (final s in bundle['services'] as List) s as String];
+  bool runs(String service, DateTime day) {
+    final key = '${day.year.toString().padLeft(4, '0')}'
+        '${day.month.toString().padLeft(2, '0')}'
+        '${day.day.toString().padLeft(2, '0')}';
+    final changed =
+        (bundle['calendar'] as Map)['changed'] as Map<String, dynamic>;
+    final override = (changed[key] as Map?)?[service] as bool?;
+    if (override != null) return override;
+    final weekly =
+        (bundle['calendar'] as Map)['weekly'] as Map<String, dynamic>;
+    final row = weekly[service] as List?;
+    if (row == null) return true;
+    final days = [for (final d in row[0] as List) d as int];
+    final first = row[1] as String;
+    final last = row[2] as String;
+    // DateTime.weekday is 1 Monday .. 7 Sunday; the feed counts 0 Monday.
+    return days.contains(day.weekday - 1) && first.compareTo(key) <= 0 &&
+        key.compareTo(last) <= 0;
+  }
+  final out = <int>{};
+  for (final p in bundle['patterns'] as List) {
+    final pat = p as Map<String, dynamic>;
+    if (pat['r'] != route) continue;
+    final stops = [for (final s in pat['s'] as List) s as String];
+    final last = stops.length - 1;
+    for (var col = 0; col < last; col++) {
+      if (stops[col] != stop) continue;
+      final rows = pat['t'] as List;
+      final duty = pat['v'] as List;
+      for (final (:day, :shift) in days) {
+        for (var row = 0; row < rows.length; row++) {
+          if (!runs(services[duty[row] as int], day)) continue;
+          final at = (((rows[row] as List)[col] as num) + shift).toInt();
+          if (at >= 0) out.add(at + midnight.millisecondsSinceEpoch ~/ 1000);
+        }
+      }
+    }
+  }
+  return out.toList()..sort();
+}
+
+/// Where the bundle lives: `offline.json` under [dir], swapped atomically on
+/// download, with its ETag beside it. The ETag names the city, so a match is
+/// never downloaded twice.
+class OfflineStore {
+  OfflineStore(this.dir);
+
+  final Directory dir;
+
+  File get _file => File('${dir.path}/offline.json');
+  File get _tag => File('${dir.path}/offline.etag');
+
+  /// The bundle held, or null when none was ever downloaded whole.
+  Map<String, dynamic>? load() {
+    try {
+      return jsonDecode(_file.readAsStringSync()) as Map<String, dynamic>;
+    } on Exception {
+      return null;
+    }
+  }
+
+  /// The held bundle's ETag, for revalidation.
+  String? get tag {
+    try {
+      return _tag.readAsStringSync();
+    } on Exception {
+      return null;
+    }
+  }
+
+  /// Swaps [body] in: written whole beside the old file, then moved over it,
+  /// so a killed download never leaves half a city.
+  Future<void> save(String body, String? etag) async {
+    final tmp = File('${dir.path}/offline.json.tmp');
+    await tmp.writeAsString(body, flush: true);
+    await tmp.rename(_file.path);
+    if (etag != null) await _tag.writeAsString(etag);
+  }
+}
