@@ -10,8 +10,9 @@
 #                       only the bbox crosses the wire, about 20 MB
 #   landcover-vectors.versatiles
 #                       the landcover layer the styles draw under everything
-#                       else, cut the same way; the server names its source
-#                       landcover-vector, so its URL is /tiles/landcover-vector/
+#                       else, cut the same way; it is served under the source
+#                       name landcover-vector (see the serve line below), so its
+#                       URL is /tiles/landcover-vector/
 #   frontend.br.tar.gz  sprites and glyphs, from the versatiles-frontend release
 #   static/assets/styles/<id>/style.json
 #                       the styles, from the public server, rewritten by
@@ -102,22 +103,33 @@ refresh() {
 # can name a source this server does not serve; then every tile is a 404 and
 # the map is blank, which a line here says before a rider reports it.
 check() {
-  sleep 2
+  # the server takes a moment to start: one quiet wait first, so a slow
+  # start is not one line per source
+  attempt=1
+  while [ "$attempt" -le 5 ] \
+    && ! wget -q -O /dev/null \
+      "http://127.0.0.1:8080/tiles/osm-vector/10/580/348" 2>/dev/null; do
+    attempt=$((attempt + 1))
+    sleep 2
+  done
   for id in $styles; do
     json="static/assets/styles/$id/style.json"
     [ -s "$json" ] || continue
     for src in $(tr -d '\n\r\t ' < "$json" \
-        | grep -o '/tiles/tiles/[a-z-]*/' \
+        | grep -o '/tiles/tiles/[A-Za-z0-9_.-]*/' \
         | sed 's#^/tiles##;s#/$##' | sort -u); do
-      code=$(wget -q -S -O /dev/null "http://127.0.0.1:8080$src/10/580/348" \
+      code=$(wget -q -S -O /tmp/check.tile "http://127.0.0.1:8080$src/10/580/348" \
         2>&1 | sed -n 's/.*HTTP\/1\.[01] \([0-9][0-9][0-9]\).*/\1/p' \
         | tail -n1)
+      # 204 is an empty tile and valid; 200 must carry a body
+      [ "$code" = 200 ] && [ ! -s /tmp/check.tile ] && code="empty"
       case "$code" in
         200|204) ;;
         *) echo "style $id names $src, which answers ${code:-nothing}" >&2 ;;
       esac
     done
   done
+  rm -f /tmp/check.tile
 }
 
 pid=

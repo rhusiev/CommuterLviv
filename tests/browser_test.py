@@ -309,7 +309,8 @@ def test_a_saved_place_is_offered_above_the_stops_it_matches(page):
     _register(page, "saver")
     search = page.get_by_placeholder("Find a stop or a place")
     search.fill("Stop 4")
-    page.get_by_title("Save this place").first.click()
+    with _saving(page):
+        page.get_by_title("Save this place").first.click()
 
     search.fill("stop 4")
     rows = page.locator("ul li")
@@ -400,7 +401,8 @@ def test_a_place_is_not_renamed_onto_another_ones_name_and_keeps_its_row(page):
     assert sent == []
 
     field.fill("Office")
-    field.press("Enter")
+    with _saving(page):
+        field.press("Enter")
     expect(page.get_by_title("Show on the map").nth(1)).to_have_text("Office")
     assert _saved_names(page) == ["Home", "Office", "Gym"]
 

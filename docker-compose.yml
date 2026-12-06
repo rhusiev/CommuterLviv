@@ -107,7 +107,8 @@ services:
   # Caddy reaches it by name and strips the /tiles prefix
   # Pinned: the upstream styles name the tile sources, and a newer server or
   # style can rename them. `check` in deploy/tiles.sh logs a mismatch after a
-  # refresh; bump this version together with the styles it serves
+  # refresh. Before bumping, fetch one upstream style and check its tile
+  # source names against the serve line in deploy/tiles.sh
   tiles:
     image: versatiles/versatiles:v5.17.0
     container_name: commuterlviv_tiles

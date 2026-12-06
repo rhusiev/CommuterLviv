@@ -41,6 +41,9 @@ docker compose up -d --build
 The volumes keep the recording, the learned model, the footpaths, the accounts
 and the basemap, so an update restarts into the same state. The service answers
 its health check once the city is built and the model warmed, about a minute.
+A first start after an update refetches the footpaths when the held graph
+predates what the code asks for - a few minutes from Overpass - and then
+rebuilds the transfers on the new graph.
 
 ## Day to day
 
@@ -147,8 +150,12 @@ not from a public server. The `tiles` container (`deploy/tiles.sh` on the
    glyph and tile URLs absolutely and the phone's style reader does not resolve
    relative ones. The styles name their tile sources `osm-vector` and
    `landcover-vector`, and the server is started with those names. After each
-   refresh `deploy/tiles.sh` fetches one tile from every source a style names,
-   so a style that renames one is a line in the log and not a blank map.
+   refresh `deploy/tiles.sh` waits for the server, then fetches one tile from
+   every source a style names and logs a line for anything but a served tile,
+   so a renamed source is a line in the log next to a blank map until the
+   names match again. Before bumping the image, fetch one upstream style and
+   check the source names its tile URLs carry against the names on the serve
+   line in `deploy/tiles.sh`; a mismatch needs a script change first.
    `deploy/style.sh` also puts the basemap's generation on every
    tile and glyph URL as `?v=`. That generation is the time of the last swap of
    the extract, the sprites or the styles. A client that refetches a style then

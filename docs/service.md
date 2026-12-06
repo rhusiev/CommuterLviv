@@ -239,10 +239,11 @@ about ten times faster than one in Python. A point steps onto the graph
 at the nearest point of a footpath edge with a node within 150 m
 (`Walk.attach`), and the search starts from both ends of that edge, each with
 the walk to it already spent. A join that would cross a fence, wall or hedge,
-or a road whose pavement is drawn apart, is passed over for the nearest one
-that does not; a yard fenced all round with no gap drawn falls back to the
-nearest, as before. The walls are fetched with the footpaths and kept beside
-the graph, not in it. A stop steps on the same way, from its pole
+a motorway or a trunk, or a road whose pavement is drawn apart, is passed over
+for the nearest one that does not; a yard fenced all round with no gap drawn
+falls back to the nearest, as before. The walls are fetched with the footpaths
+and kept beside the graph, not in it. A barrier drawn as a multipolygon
+relation instead of a way is missed. A stop steps on the same way, from its pole
 (`Walk.stands`), so somebody standing at a stop and the stop itself are on the
 same edge; the nearest node instead can be across the road. Only edges on the
 largest connected piece of the graph count: OpenStreetMap has hundreds of small

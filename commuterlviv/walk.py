@@ -60,7 +60,13 @@ FOOT_ALLOWED = {"yes", "permissive", "designated"}
 # Ways a walk cannot step over: the same roads, and the lines that fence a
 # yard, a garden or a building off from the pavement. A line split at a gate
 # has a gap there; a gate node on an unbroken line leaves it closed.
+# A barrier drawn as a multipolygon relation instead of a way is missed: only
+# ways are fetched.
 BARRIERS = ("fence", "wall", "hedge")
+# Ways nobody on foot may cross, whatever their tags: motorways and trunks,
+# whose pavements, if any, are ways of their own. A private driveway with
+# foot=no is still crossed on foot, so plain foot=no ways stay out of this set
+FAST = ("motorway", "trunk", "motorway_link", "trunk_link")
 
 MARGIN = 0.02   # degrees around the stops' bounding box, about 2 km
 
@@ -80,12 +86,14 @@ def query(bbox):
                       for sel in _selectors())
     beside = "\n".join(f'  way.walk["{key}"="separate"];' for key in SIDEWALKS)
     barriers = "|".join(BARRIERS)
+    fast = "|".join(FAST)
     return f"""[out:json][timeout:180];
 (
 {ways}
 )->.walk;
 (
   way["barrier"~"^({barriers})$"]({south},{west},{north},{east});
+  way["highway"~"^({fast})$"]({south},{west},{north},{east});
 )->.walls;
 (
   .walk;
@@ -173,8 +181,8 @@ def metres(lat1, lon1, lat2, lon2):
 
 def _parts(raw):
     """The raw answer split into its nodes, its ways, and the ways that are
-    walls: roads whose pavements are ways of their own, and fences, walls and
-    hedges."""
+    walls: roads whose pavements are ways of their own, fences, walls and
+    hedges, and motorways and trunks, which nobody on foot may cross."""
     where = {}
     drawn = []
     beside, barriers = set(), set()
@@ -183,7 +191,7 @@ def _parts(raw):
             where[el["id"]] = (el["lat"], el["lon"])
             continue
         tags = el.get("tags", {})
-        if tags.get("barrier") in BARRIERS:
+        if tags.get("barrier") in BARRIERS or tags.get("highway") in FAST:
             barriers.add(el["id"])
         elif _beside(tags):
             beside.add(el["id"])
@@ -449,7 +457,10 @@ class Walk:
         """The wall segments around a point, close enough to block a join."""
         if not len(self.wall):
             return self.wall
-        r = int(within / (self.cell * LAT_M)) + 1
+        # a cell is narrower east to west than north to south, so a join up to
+        # `within` long needs more cells across than along
+        across = self.cell * LAT_M * math.cos(math.radians(lat))
+        r = int(within / min(self.cell * LAT_M, across)) + 1
         cy, cx = int(lat / self.cell), int(lon / self.cell)
         found = set()
         for y in range(cy - r, cy + r + 1):
@@ -574,6 +585,12 @@ def main(argv):
     if "--refresh" in argv or not CACHE.exists():
         print("asking Overpass for the footpaths, then the elevation of every "
               "node - a few minutes")
+        renew()
+    elif age() == math.inf:
+        # a graph from before what the code asks for was noted: it can never
+        # become one of this KIND in place, so refetch rather than keep it
+        print("the held graph predates the walls it should hold - refetching "
+              "from Overpass, a few minutes")
         renew()
     elif climbed():
         print(f"{CACHE} already holds {len(load().lat)} nodes; --refresh to "

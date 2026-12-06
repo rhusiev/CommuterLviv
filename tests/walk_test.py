@@ -185,6 +185,40 @@ def test_a_walker_steps_over_no_fence_to_the_nearer_pavement():
     assert walk.attach(*BETWEEN).lat == pytest.approx(_at(0, GAP_M + 4)[0])
 
 
+def test_a_point_fenced_all_round_falls_back_to_the_nearest():
+    raw = _overpass()
+    ring = {10: _at(-10, -10), 11: _at(LENGTH_M + 10, -10),
+            12: _at(LENGTH_M + 10, GAP_M + 10), 13: _at(-10, GAP_M + 10)}
+    raw["elements"] += [{"type": "node", "id": i, "lat": a, "lon": o}
+                        for i, (a, o) in ring.items()]
+    for a, b, i in [(10, 11, 30), (11, 12, 31), (12, 13, 32), (13, 10, 33)]:
+        raw["elements"].append({"type": "way", "id": i, "nodes": [a, b],
+                                "tags": {"barrier": "fence"}})
+    walled = footpaths.Walk(*footpaths.compile_graph(raw),
+                            wall=footpaths.compile_walls(raw))
+    plain = footpaths.Walk(*footpaths.compile_graph(raw))
+    at = _at(LENGTH_M / 2, GAP_M / 2)
+
+    # every join crosses the ring, so the nearest edge, as before the walls
+    assert walled.attach(*at) == plain.attach(*at)
+
+
+def test_walls_change_the_graph_digest():
+    raw = _walled()
+
+    assert footpaths.Walk(*footpaths.compile_graph(raw),
+                          wall=footpaths.compile_walls(raw)).graph != \
+        footpaths.Walk(*footpaths.compile_graph(raw)).graph
+
+
+def test_a_graph_saved_without_walls_loads_empty(tmp_path):
+    lat, lon, to, cost, start = footpaths.compile_graph(_overpass())
+    path = tmp_path / "walk.npz"
+    np.savez_compressed(path, lat=lat, lon=lon, to=to, cost=cost, start=start)
+
+    assert footpaths.Walk.load(path).wall.shape == (0, 4)
+
+
 def test_without_the_fence_the_nearer_pavement_is_joined():
     raw = _walled()
     raw["elements"] = [el for el in raw["elements"]
@@ -206,6 +240,25 @@ def test_the_lines_a_walk_cannot_cross_are_fetched():
     asked = footpaths.query((0, 0, 1, 1))
 
     assert 'way["barrier"~"^(fence|wall|hedge)$"](0,0,1,1);' in asked
+    assert 'way["highway"~"^(motorway|trunk|motorway_link|trunk_link)$"]' \
+        "(0,0,1,1);" in asked
+
+
+def test_a_motorway_is_a_wall_kept_out_of_the_walk():
+    raw = _overpass()
+    raw["elements"] += [
+        {"type": "node", "id": 6, "lat": _at(0, 100)[0],
+         "lon": _at(0, 100)[1]},
+        {"type": "node", "id": 7, "lat": _at(LENGTH_M, 100)[0],
+         "lon": _at(LENGTH_M, 100)[1]},
+        {"type": "way", "id": 40, "nodes": [6, 7],
+         "tags": {"highway": "trunk"}},
+    ]
+    walls = footpaths.compile_walls(raw)
+    lat, *_ = footpaths.compile_graph(raw)
+
+    assert walls.tolist() == [[*_at(0, 100), *_at(LENGTH_M, 100)]]
+    assert _at(0, 100)[0] not in lat
 
 
 def test_a_fence_is_held_as_a_wall_and_kept_out_of_the_walk():
@@ -255,3 +308,16 @@ def test_a_graph_fetched_as_other_ways_is_due_at_once(tmp_path, kind):
     np.savez(path, built=np.array([time.time()]), **noted)
 
     assert footpaths.age(path) == math.inf
+
+
+def test_main_refetches_a_graph_from_before_what_it_asks_for(tmp_path,
+                                                             monkeypatch):
+    path = tmp_path / "walk.npz"
+    np.savez(path, built=np.array([time.time()]))
+    monkeypatch.setattr(footpaths, "CACHE", path)
+    monkeypatch.setattr(footpaths, "renew",
+                        lambda: footpaths.save(path, _overpass()))
+
+    footpaths.main([])
+
+    assert footpaths.age(path) < JUST_S
