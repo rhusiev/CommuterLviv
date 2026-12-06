@@ -550,11 +550,11 @@ async def offline(request, session):
         return _no_planner(app)
     if planner.cat is not app.svc.live.cat:
         return error("The city is being renewed; try again in a moment", 503)
-    tag = f'W/"{planner.cat.tag}-{planner.transfers.graph}"'
+    tag = planner.offline_tag
     if request.headers.get("if-none-match") == tag:
         return Response(status_code=304)
-    now = time.time()
-    return JSONResponse(planner.bundle(now), headers={"ETag": tag})
+    return Response(planner.offline_body, media_type="application/json",
+                    headers={"ETag": tag})
 
 
 async def backup(request, session):

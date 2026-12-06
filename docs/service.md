@@ -107,9 +107,14 @@ since the service day's midnight, stops and routes feed ids, services index
 into `services`; the calendar carries the weekly rows and the date exceptions
 `Calendar.runs` reads. `patterns` hold every pattern's stops, times and
 services; `transfers` the stop-to-stop table; `at` each stop's step onto the
-footpaths. The phone answers departures from it exactly the way
-`Planner.departures` does from the timetable. The ETag names the city
-(catalog tag and footpath digest), and a match is a bodiless 304.
+footpaths; `walk` the footpath graph itself (`lat`, `lon`, `to`, `start`,
+wall segments `wall`, and `secs`, each edge's seconds bent by Tobler
+slopes, so the phone needs no elevation). Coordinates are rounded to a
+centimetre, seconds to a hundredth. The phone answers departures from it
+exactly the way `Planner.departures` does from the timetable. The ETag
+names the city (catalog tag and footpath digest), and a match is a bodiless
+304. The body is serialised once beside the planner, so a renewed city
+swaps both together.
 
 ## Seconds to each stop, corrected
 

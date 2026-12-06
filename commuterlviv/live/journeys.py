@@ -10,6 +10,7 @@ which is what the wire uses.
 import asyncio
 import dataclasses
 import datetime
+import json
 import time
 from itertools import zip_longest
 
@@ -43,6 +44,11 @@ class Planner:
             ids, dist, _ = net.trip_stops[trip]
             self.rides.setdefault(net.trip_route[trip], {})[key] = \
                 (key[0], ids, dist)
+        # the offline bundle, serialised once: built beside the planner, so a
+        # renewed city swaps both together
+        self.offline_tag = f'W/"{cat.tag}-{transfers.graph}"'
+        self.offline_body = json.dumps(
+            self.bundle(time.time()), separators=(",", ":")).encode()
 
     @classmethod
     def maybe(cls, net, cat, log):
@@ -163,6 +169,19 @@ class Planner:
             },
             "at": {k: getattr(stands, k).tolist() for k in
                    ("lat", "lon", "u", "v", "t", "edge", "off")},
+            "walk": {
+                # centimetre-rounded: 1e-6 degrees is ~10 cm here, far under
+                # the 150 m an attach reaches. secs is the search's edge
+                # weight: metres at 1.25 m/s bent by Tobler slopes, so the
+                # phone needs no elevation or hill function
+                "lat": [round(float(x), 6) for x in self.walk.lat.tolist()],
+                "lon": [round(float(x), 6) for x in self.walk.lon.tolist()],
+                "to": self.walk.to.tolist(),
+                "secs": [round(float(x), 2) for x in self.walk.secs.tolist()],
+                "start": self.walk.start.tolist(),
+                "wall": [[round(float(x), 6) for x in seg]
+                         for seg in self.walk.wall.tolist()],
+            },
         }
 
     def backup(self, origin, dest, arrivals, speed, hurry_kmh, j, leg, n):
