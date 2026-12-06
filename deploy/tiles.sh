@@ -107,18 +107,23 @@ check() {
   # start is not one line per source
   attempt=1
   while [ "$attempt" -le 5 ] \
-    && ! wget -q -O /dev/null \
+    && ! wget -q -T 10 -O /dev/null \
       "http://127.0.0.1:8080/tiles/osm-vector/10/580/348" 2>/dev/null; do
     attempt=$((attempt + 1))
     sleep 2
   done
+  seen=
   for id in $styles; do
     json="static/assets/styles/$id/style.json"
     [ -s "$json" ] || continue
     for src in $(tr -d '\n\r\t ' < "$json" \
         | grep -o '/tiles/tiles/[A-Za-z0-9_.-]*/' \
         | sed 's#^/tiles##;s#/$##' | sort -u); do
-      code=$(wget -q -S -O /tmp/check.tile "http://127.0.0.1:8080$src/10/580/348" \
+      # one bad source is in every style: probe it once
+      case " $seen " in *" $src "*) continue;; esac
+      seen="$seen $src"
+      : > /tmp/check.tile
+      code=$(wget -q -T 10 -S -O /tmp/check.tile "http://127.0.0.1:8080$src/10/580/348" \
         2>&1 | sed -n 's/.*HTTP\/1\.[01] \([0-9][0-9][0-9]\).*/\1/p' \
         | tail -n1)
       # 204 is an empty tile and valid; 200 must carry a body

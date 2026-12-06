@@ -41,9 +41,10 @@ docker compose up -d --build
 The volumes keep the recording, the learned model, the footpaths, the accounts
 and the basemap, so an update restarts into the same state. The service answers
 its health check once the city is built and the model warmed, about a minute.
-A first start after an update refetches the footpaths when the held graph
-predates what the code asks for - a few minutes from Overpass - and then
-rebuilds the transfers on the new graph.
+When the held footpath graph predates what the code asks for, the next nightly
+check refetches it - a few minutes from Overpass - and then rebuilds the
+transfers on the new graph; `python -m commuterlviv walk --refresh` in the
+service container does the same on demand.
 
 ## Day to day
 

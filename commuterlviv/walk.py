@@ -85,6 +85,11 @@ def query(bbox):
                       f"({south},{west},{north},{east});"
                       for sel in _selectors())
     beside = "\n".join(f'  way.walk["{key}"="separate"];' for key in SIDEWALKS)
+    # roads with a pavement of their own, whether or not they are walked: the
+    # ones the walk query drops (foot=no, access=private) still need geometry
+    # to be walls
+    apart = "\n".join(f'  way["{key}"="separate"]({south},{west},{north},{east});'
+                      for key in SIDEWALKS)
     barriers = "|".join(BARRIERS)
     fast = "|".join(FAST)
     return f"""[out:json][timeout:180];
@@ -94,6 +99,7 @@ def query(bbox):
 (
   way["barrier"~"^({barriers})$"]({south},{west},{north},{east});
   way["highway"~"^({fast})$"]({south},{west},{north},{east});
+{apart}
 )->.walls;
 (
   .walk;
@@ -471,7 +477,10 @@ class Walk:
     def crossed(self, walls, a, b):
         """Whether the straight line from `a` to `b` crosses one of `walls`,
         both (lat, lon) points. A line that only touches an end does not: a
-        join along a pavement beside a fence is still clear."""
+        join along a pavement beside a fence is still clear. A join through
+        the exact corner shared by two wall ways is likewise not blocked -
+        measure zero, but reachable when the tap lines up with an
+        axis-aligned fence."""
         if not len(walls):
             return False
         (a_lat, a_lon), (b_lat, b_lon) = a, b
@@ -491,8 +500,9 @@ class Walk:
         """The nearest point on any edge of a node within `within` metres, or
         None off the graph. Only that one, and straight to it: joining a point
         to every node in reach would let a walk cut across the block to any of
-        them. A join that would step over a fence or a road with its pavement
-        drawn apart is passed over for the nearest one that does not."""
+        them. A join that would step over a fence, a motorway, or a road with
+        its pavement drawn apart is passed over for the nearest one that does
+        not."""
         near = np.array([i for _, i in self.near(lat, lon, within)], dtype=np.int64)
         if not len(near):
             return None
@@ -589,7 +599,7 @@ def main(argv):
     elif age() == math.inf:
         # a graph from before what the code asks for was noted: it can never
         # become one of this KIND in place, so refetch rather than keep it
-        print("the held graph predates the walls it should hold - refetching "
+        print("the held graph predates what this code asks for - refetching "
               "from Overpass, a few minutes")
         renew()
     elif climbed():

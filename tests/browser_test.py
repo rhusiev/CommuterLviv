@@ -305,6 +305,18 @@ def test_a_line_lists_its_stops_each_way_with_the_bus_coming(page):
     expect(stops.first).to_contain_text(f"Stop {city.STOPS - 1}")
 
 
+@contextlib.contextmanager
+def _saving(page):
+    """Waits for the save itself, not only its request: the row and the menu
+    read the service's answer, so a read straight after the click would race
+    it."""
+    with page.expect_response(
+            lambda r: r.url.endswith("/api/places")
+            and r.request.method == "POST") as saved:
+        yield
+    assert saved.value.ok
+
+
 def test_a_saved_place_is_offered_above_the_stops_it_matches(page):
     _register(page, "saver")
     search = page.get_by_placeholder("Find a stop or a place")
@@ -355,18 +367,6 @@ def _save_held(page, name, x=VIEWPORT["width"] / 2, y=VIEWPORT["height"] / 2):
     with _saving(page):
         menu.get_by_role("button", name="Save").click()
     playwright.expect(menu).not_to_be_visible()
-
-
-@contextlib.contextmanager
-def _saving(page):
-    """Waits for the save itself, not only its request: the row and the menu
-    read the service's answer, so a read straight after the click would race
-    it."""
-    with page.expect_response(
-            lambda r: r.url.endswith("/api/places")
-            and r.request.method == "POST") as saved:
-        yield
-    assert saved.value.ok
 
 
 def _open_places(page):

@@ -16,6 +16,9 @@ from . import streets
 
 LAT, LON = 49.84, 24.00
 M_PER_DEGREE_LON = streets.M_PER_DEGREE_LAT * math.cos(math.radians(LAT))
+# half a metre in degrees of latitude: point comparisons must tell pavements
+# metres apart, which the default relative tolerance on a latitude cannot
+HALF_M_DEG = 0.5 / streets.M_PER_DEGREE_LAT
 LENGTH_M = 100.0     # of each pavement, west to east
 GAP_M = 20.0         # between the pavements
 POLE_M = 2.0         # from the pole to the north pavement
@@ -148,14 +151,22 @@ def test_the_tags_of_roads_with_their_pavement_apart_are_fetched(key):
     assert f'way.walk["{key}"="separate"];' in footpaths.query((0, 0, 1, 1))
 
 
+@pytest.mark.parametrize("key", footpaths.SIDEWALKS)
+def test_roads_with_their_pavement_apart_are_walls_whatever_their_tags(key):
+    # in the walls union, not only in the tags query: a road the walk query
+    # drops (foot=no, access=private) still needs geometry to be a wall
+    assert f'way["{key}"="separate"](0,0,1,1);' in footpaths.query((0, 0, 1, 1))
+
+
 FENCE = 20      # the id of the way along a fence north of the north pavement
 YARD = 21       # and of the path in the yard beyond it
 
 
 def _walled(fence=None):
     """The street with a line `GAP_M + 1` north of its north pavement - a
-    fence by default - and a footpath in the yard `GAP_M + 4` north. A point
-    between the two is nearer the pavement, but the line is in the way."""
+    fence by default - and a footpath in the yard `GAP_M + 4` north, joined
+    to the street at its west end. A point between the two is nearer the
+    pavement, but the line is in the way."""
     raw = _overpass()
     nodes = {6: _at(0, GAP_M + 1), 7: _at(LENGTH_M, GAP_M + 1),
              8: _at(0, GAP_M + 4), 9: _at(LENGTH_M, GAP_M + 4)}
@@ -165,6 +176,7 @@ def _walled(fence=None):
         {"type": "way", "id": FENCE, "nodes": [6, 7],
          "tags": fence or {"barrier": "fence"}},
         {"type": "way", "id": YARD, "nodes": [8, 9]},
+        {"type": "way", "id": 22, "nodes": [1, 8]},
     ]
     return raw
 
@@ -182,7 +194,8 @@ def test_a_walker_steps_over_no_fence_to_the_nearer_pavement():
     walk = _walled_walk()
 
     # 1.5 m to the pavement across the fence, 2.5 m to the yard path
-    assert walk.attach(*BETWEEN).lat == pytest.approx(_at(0, GAP_M + 4)[0])
+    assert walk.attach(*BETWEEN).lat == \
+        pytest.approx(_at(0, GAP_M + 4)[0], abs=HALF_M_DEG)
 
 
 def test_a_point_fenced_all_round_falls_back_to_the_nearest():
@@ -197,9 +210,10 @@ def test_a_point_fenced_all_round_falls_back_to_the_nearest():
     walled = footpaths.Walk(*footpaths.compile_graph(raw),
                             wall=footpaths.compile_walls(raw))
     plain = footpaths.Walk(*footpaths.compile_graph(raw))
-    at = _at(LENGTH_M / 2, GAP_M / 2)
+    # north of the ring, so every join to a street edge crosses it
+    at = _at(LENGTH_M / 2, GAP_M + 20)
 
-    # every join crosses the ring, so the nearest edge, as before the walls
+    # every join is blocked, so the nearest edge, as before the walls
     assert walled.attach(*at) == plain.attach(*at)
 
 
@@ -226,7 +240,8 @@ def test_without_the_fence_the_nearer_pavement_is_joined():
     walk = footpaths.Walk(*footpaths.compile_graph(raw),
                           wall=footpaths.compile_walls(raw))
 
-    assert walk.attach(*BETWEEN).lat == pytest.approx(_at(0, GAP_M)[0])
+    assert walk.attach(*BETWEEN).lat == \
+        pytest.approx(_at(0, GAP_M)[0], abs=HALF_M_DEG)
 
 
 @pytest.mark.parametrize("key", footpaths.SIDEWALKS)
@@ -314,10 +329,17 @@ def test_main_refetches_a_graph_from_before_what_it_asks_for(tmp_path,
                                                              monkeypatch):
     path = tmp_path / "walk.npz"
     np.savez(path, built=np.array([time.time()]))
+    real_age = footpaths.age
     monkeypatch.setattr(footpaths, "CACHE", path)
     monkeypatch.setattr(footpaths, "renew",
                         lambda: footpaths.save(path, _overpass()))
+    # main calls these with no arguments, and their default paths were bound
+    # at definition time, so point each at the fresh file
+    monkeypatch.setattr(footpaths, "age", lambda: real_age(path))
+    monkeypatch.setattr(footpaths, "load",
+                        lambda: footpaths.Walk.load(path))
+    monkeypatch.setattr(footpaths, "climbed", lambda: True)
 
     footpaths.main([])
 
-    assert footpaths.age(path) < JUST_S
+    assert real_age(path) < JUST_S
