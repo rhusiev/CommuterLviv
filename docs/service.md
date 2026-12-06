@@ -236,9 +236,14 @@ the rule fixes a street only once it is tagged in OpenStreetMap.
 
 Walks are Dijkstra on that graph, scipy's (`scipy.sparse.csgraph.dijkstra`),
 about ten times faster than one in Python. A point steps onto the graph
-at the nearest point of the nearest footpath edge with a node within 150 m
+at the nearest point of a footpath edge with a node within 150 m
 (`Walk.attach`), and the search starts from both ends of that edge, each with
-the walk to it already spent. A stop steps on the same way, from its pole
+the walk to it already spent. A join that would cross a fence, wall or hedge,
+a motorway or a trunk, or a road whose pavement is drawn apart, is passed over
+for the nearest one that does not; a yard fenced all round with no gap drawn
+falls back to the nearest, as before. The walls are fetched with the footpaths
+and kept beside the graph, not in it. A barrier drawn as a multipolygon
+relation instead of a way is missed. A stop steps on the same way, from its pole
 (`Walk.stands`), so somebody standing at a stop and the stop itself are on the
 same edge; the nearest node instead can be across the road. Only edges on the
 largest connected piece of the graph count: OpenStreetMap has hundreds of small
@@ -607,7 +612,8 @@ python3 -m commuterlviv plan --build # data/transfers.npz, stop-to-stop on foot
 ```
 
 `walk` also fetches the height of every node; it is asked for again on a graph
-that has none, so an older `walk.npz` gains it in place. `walk.npz` is pure
+that has none, so an older `walk.npz` gains it in place. `walk.npz` holds the
+footpath graph, the walls a join cannot cross, and the elevation. It is pure
 OpenStreetMap plus elevation and can be copied between hosts; `transfers.npz`
 indexes stops by the catalog it was built against and must be rebuilt wherever
 `network.pkl` differs. It also records what it was built from: the walking model

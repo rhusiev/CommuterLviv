@@ -63,3 +63,16 @@ stop = "0800"
 toward = "Галицьке перехрестя"
 why = """The same stop and report as А16's: in the same week 2 of the 627 А53
 trips that way stood within 20 m of the pole, 482 at Шувар (450)."""
+
+[[remove]]
+route = "А41"
+stop = "0065"
+toward = "Кавалерідзе"
+why = """Львівська політехніка (65), reported by a rider on 2026-12-06: А41
+does not stop there, though every trip toward Кавалерідзе lists it one minute
+before the (11) pole 15.6 m away. In the recording of 2026-11-29..12-06, 94
+А41 trips left a slow fix (under 0.5 m/s): by nearest pole 37 came within 20 m
+of (11) and 11 of (65); counting every fix, 23 trips came within 20 m of (65)
+and all of them also came within 20 m of (11) - none stood only at (65). Two
+stands of 20 s or more at (65), against five at (11), are the few drivers who
+do stop. The other А41 patterns list (12) and (64), not (65)."""

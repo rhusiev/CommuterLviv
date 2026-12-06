@@ -105,8 +105,12 @@ services:
   # The basemap, cut for Lviv and refreshed monthly by deploy/tiles.sh, so the
   # clients never ask tiles.versatiles.org for anything. No published port:
   # Caddy reaches it by name and strips the /tiles prefix
+  # Pinned: the upstream styles name the tile sources, and a newer server or
+  # style can rename them. `check` in deploy/tiles.sh logs a mismatch after a
+  # refresh. Before bumping, fetch one upstream style and check its tile
+  # source names against the serve line in deploy/tiles.sh
   tiles:
-    image: versatiles/versatiles
+    image: versatiles/versatiles:v5.17.0
     container_name: commuterlviv_tiles
     restart: unless-stopped
     entrypoint: ["/bin/sh", "/setup/tiles.sh"]

@@ -57,6 +57,16 @@ PLATFORMS = ('["railway"="platform"]', '["public_transport"="platform"]')
 # OSRM's foot profile does the same, and so does an explicit foot access here
 SIDEWALKS = ("sidewalk", "sidewalk:both", "sidewalk:left", "sidewalk:right")
 FOOT_ALLOWED = {"yes", "permissive", "designated"}
+# Ways a walk cannot step over: the same roads, and the lines that fence a
+# yard, a garden or a building off from the pavement. A line split at a gate
+# has a gap there; a gate node on an unbroken line leaves it closed.
+# A barrier drawn as a multipolygon relation instead of a way is missed: only
+# ways are fetched.
+BARRIERS = ("fence", "wall", "hedge")
+# Ways nobody on foot may cross, whatever their tags: motorways and trunks,
+# whose pavements, if any, are ways of their own. A private driveway with
+# foot=no is still crossed on foot, so plain foot=no ways stay out of this set
+FAST = ("motorway", "trunk", "motorway_link", "trunk_link")
 
 MARGIN = 0.02   # degrees around the stops' bounding box, about 2 km
 
@@ -69,22 +79,39 @@ def _selectors():
 def query(bbox):
     """The Overpass query for one bounding box: the ways with their nodes but
     no tags, which a whole city's worth would time out, and then the tags of the
-    few with a pavement of their own."""
+    few with a pavement of their own, and the lines a walk cannot cross."""
     south, west, north, east = bbox
     ways = "\n".join(f'  way{sel}["foot"!="no"]["access"!="private"]'
                       f"({south},{west},{north},{east});"
                       for sel in _selectors())
     beside = "\n".join(f'  way.walk["{key}"="separate"];' for key in SIDEWALKS)
+    # roads with a pavement of their own, whether or not they are walked: the
+    # ones the walk query drops (foot=no, access=private) still need geometry
+    # to be walls
+    apart = "\n".join(f'  way["{key}"="separate"]({south},{west},{north},{east});'
+                      for key in SIDEWALKS)
+    barriers = "|".join(BARRIERS)
+    fast = "|".join(FAST)
     return f"""[out:json][timeout:180];
 (
 {ways}
 )->.walk;
-(.walk;>;);
+(
+  way["barrier"~"^({barriers})$"]({south},{west},{north},{east});
+  way["highway"~"^({fast})$"]({south},{west},{north},{east});
+{apart}
+)->.walls;
+(
+  .walk;
+  .walls;
+)->.all;
+(.all;>;);
 out skel qt;
 (
 {beside}
 );
-out tags qt;"""
+out tags qt;
+.walls out tags qt;"""
 
 
 # which ways a graph was fetched as, so one fetched before a change to them is
@@ -158,21 +185,34 @@ def metres(lat1, lon1, lat2, lon2):
     return math.hypot((lat2 - lat1) * LAT_M, (lon2 - lon1) * LAT_M * k)
 
 
-def compile_graph(raw):
-    """Overpass JSON into the arrays `Walk` runs on, without the roads whose
-    pavements are ways of their own; edges are undirected, since one-way
-    streets are one-way only for traffic."""
+def _parts(raw):
+    """The raw answer split into its nodes, its ways, and the ways that are
+    walls: roads whose pavements are ways of their own, fences, walls and
+    hedges, and motorways and trunks, which nobody on foot may cross."""
     where = {}
     drawn = []
-    beside = set()
+    beside, barriers = set(), set()
     for el in raw["elements"]:
         if el["type"] == "node":
             where[el["id"]] = (el["lat"], el["lon"])
-        elif "nodes" in el:
-            drawn.append((el.get("id"), el["nodes"]))
-        elif _beside(el.get("tags", {})):
+            continue
+        tags = el.get("tags", {})
+        if tags.get("barrier") in BARRIERS or tags.get("highway") in FAST:
+            barriers.add(el["id"])
+        elif _beside(tags):
             beside.add(el["id"])
-    ways = [nodes for way, nodes in drawn if way not in beside]
+        if "nodes" in el:
+            drawn.append((el.get("id"), el["nodes"]))
+    return where, drawn, beside, barriers
+
+
+def compile_graph(raw):
+    """Overpass JSON into the arrays `Walk` runs on, without the ways that are
+    walls; edges are undirected, since one-way streets are one-way only for
+    traffic."""
+    where, drawn, beside, barriers = _parts(raw)
+    ways = [nodes for way, nodes in drawn
+            if way not in beside and way not in barriers]
 
     used = {}
     lat, lon = [], []
@@ -210,13 +250,29 @@ def compile_graph(raw):
     return lat, lon, b, w, start
 
 
+def compile_walls(raw):
+    """The walls as `(lat1, lon1, lat2, lon2)` segments: the ways a point
+    cannot step over to reach its nearest footpath. A fence is split where a
+    gate or a gap is drawn, so its absence is a way through."""
+    where, drawn, beside, barriers = _parts(raw)
+    out = []
+    for way, nodes in drawn:
+        if way not in beside and way not in barriers:
+            continue
+        for a, b in zip(nodes, nodes[1:]):
+            if a in where and b in where:
+                out.append((*where[a], *where[b]))
+    return np.array(out, dtype=np.float64).reshape(-1, 4)
+
+
 def save(path=CACHE, raw=None):
-    """The graph, without the elevation `climb` adds."""
+    """The graph and its walls, without the elevation `climb` adds."""
     raw = raw or fetch()
     lat, lon, to, w, start = compile_graph(raw)
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(path, lat=lat, lon=lon, to=to, cost=w, start=start,
-                        built=np.array([time.time()]), kind=np.array(KIND))
+                        wall=compile_walls(raw), built=np.array([time.time()]),
+                        kind=np.array(KIND))
     return path
 
 
@@ -335,9 +391,11 @@ def _main_network(to, start):
 class Walk:
     """A footpath graph, and the walks that start anywhere on it."""
 
-    def __init__(self, lat, lon, to, cost, start, ele=None):
+    def __init__(self, lat, lon, to, cost, start, ele=None, wall=None):
         self.lat, self.lon = lat, lon
         self.to, self.cost, self.start = to, cost, start
+        self.wall = (np.empty((0, 4), dtype=np.float64) if wall is None
+                     else np.asarray(wall, dtype=np.float64).reshape(-1, 4))
         self.secs = cost.astype(float) / SPEED
         if ele is not None:
             tail = np.repeat(np.arange(len(lat)), np.diff(start))
@@ -352,7 +410,7 @@ class Walk:
         # and which footpaths it was walked on
         h = hashlib.blake2b(digest_size=16)
         for a in (lat, lon, to, cost, start, *(() if ele is None else (ele,)),
-                  joined):
+                  joined, self.wall):
             h.update(np.ascontiguousarray(a).tobytes())
         self.graph = h.hexdigest()
         self.pace = 1.0
@@ -361,12 +419,20 @@ class Walk:
         for i in np.flatnonzero(joined).tolist():
             self.grid.setdefault((int(lat[i] / self.cell),
                                   int(lon[i] / self.cell)), []).append(i)
+        self.wgrid = {}
+        for i, (a_lat, a_lon, b_lat, b_lon) in enumerate(self.wall.tolist()):
+            for y in range(int(min(a_lat, b_lat) / self.cell),
+                           int(max(a_lat, b_lat) / self.cell) + 1):
+                for x in range(int(min(a_lon, b_lon) / self.cell),
+                               int(max(a_lon, b_lon) / self.cell) + 1):
+                    self.wgrid.setdefault((y, x), []).append(i)
 
     @classmethod
     def load(cls, path=CACHE):
         with np.load(path) as z:
             return cls(z["lat"], z["lon"], z["to"], z["cost"], z["start"],
-                       z["ele"] if "ele" in z.files else None)
+                       z["ele"] if "ele" in z.files else None,
+                       z["wall"] if "wall" in z.files else None)
 
     def paced(self, pace):
         """The graph for somebody walking `pace` times as long."""
@@ -393,11 +459,50 @@ class Walk:
         found.sort()
         return found
 
+    def _walls(self, lat, lon, within):
+        """The wall segments around a point, close enough to block a join."""
+        if not len(self.wall):
+            return self.wall
+        # a cell is narrower east to west than north to south, so a join up to
+        # `within` long needs more cells across than along
+        across = self.cell * LAT_M * math.cos(math.radians(lat))
+        r = int(within / min(self.cell * LAT_M, across)) + 1
+        cy, cx = int(lat / self.cell), int(lon / self.cell)
+        found = set()
+        for y in range(cy - r, cy + r + 1):
+            for x in range(cx - r, cx + r + 1):
+                found.update(self.wgrid.get((y, x), ()))
+        return self.wall[sorted(found)]
+
+    def crossed(self, walls, a, b):
+        """Whether the straight line from `a` to `b` crosses one of `walls`,
+        both (lat, lon) points. A line that only touches an end does not: a
+        join along a pavement beside a fence is still clear. A join through
+        the exact corner shared by two wall ways is likewise not blocked -
+        measure zero, but reachable when the tap lines up with an
+        axis-aligned fence."""
+        if not len(walls):
+            return False
+        (a_lat, a_lon), (b_lat, b_lon) = a, b
+        w1_lat, w1_lon, w2_lat, w2_lon = walls.T
+
+        def orient(px, py, qx, qy, rx, ry):
+            return (qx - px) * (ry - py) - (qy - py) * (rx - px)
+
+        d1 = orient(a_lat, a_lon, b_lat, b_lon, w1_lat, w1_lon)
+        d2 = orient(a_lat, a_lon, b_lat, b_lon, w2_lat, w2_lon)
+        d3 = orient(w1_lat, w1_lon, w2_lat, w2_lon, a_lat, a_lon)
+        d4 = orient(w1_lat, w1_lon, w2_lat, w2_lon, b_lat, b_lon)
+        return bool(np.any(((d1 > 0) & (d2 < 0) | (d1 < 0) & (d2 > 0))
+                           & ((d3 > 0) & (d4 < 0) | (d3 < 0) & (d4 > 0))))
+
     def attach(self, lat, lon, within=150.0):
         """The nearest point on any edge of a node within `within` metres, or
         None off the graph. Only that one, and straight to it: joining a point
         to every node in reach would let a walk cut across the block to any of
-        them."""
+        them. A join that would step over a fence, a motorway, or a road with
+        its pavement drawn apart is passed over for the nearest one that does
+        not."""
         near = np.array([i for _, i in self.near(lat, lon, within)], dtype=np.int64)
         if not len(near):
             return None
@@ -407,7 +512,21 @@ class Walk:
         ux, uy = (self.lon[u] - lon) * k, (self.lat[u] - lat) * LAT_M
         dx, dy = (self.lon[v] - lon) * k - ux, (self.lat[v] - lat) * LAT_M - uy
         t = np.clip(-(ux * dx + uy * dy) / np.maximum(dx * dx + dy * dy, 1e-9), 0, 1)
-        j = int(np.argmin(np.hypot(ux + t * dx, uy + t * dy)))
+        dist = np.hypot(ux + t * dx, uy + t * dy)
+        walls = self._walls(lat, lon, within)
+        order = np.argsort(dist, kind="stable")
+        j = None
+        for i in order.tolist():
+            a, b, f = int(u[i]), int(v[i]), float(t[i])
+            at = (float(self.lat[a] + f * (self.lat[b] - self.lat[a])),
+                  float(self.lon[a] + f * (self.lon[b] - self.lon[a])))
+            if not self.crossed(walls, (lat, lon), at):
+                j = i
+                break
+        if j is None:
+            # a yard fenced all round, with no gate drawn: the nearest edge,
+            # as before the walls were known
+            j = int(order[0])
         a, b, f = int(u[j]), int(v[j]), float(t[j])
         at = (float(self.lat[a] + f * (self.lat[b] - self.lat[a])),
               float(self.lon[a] + f * (self.lon[b] - self.lon[a])))
@@ -476,6 +595,12 @@ def main(argv):
     if "--refresh" in argv or not CACHE.exists():
         print("asking Overpass for the footpaths, then the elevation of every "
               "node - a few minutes")
+        renew()
+    elif age() == math.inf:
+        # a graph from before what the code asks for was noted: it can never
+        # become one of this KIND in place, so refetch rather than keep it
+        print("the held graph predates what this code asks for - refetching "
+              "from Overpass, a few minutes")
         renew()
     elif climbed():
         print(f"{CACHE} already holds {len(load().lat)} nodes; --refresh to "
