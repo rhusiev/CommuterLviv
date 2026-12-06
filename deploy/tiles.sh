@@ -10,8 +10,8 @@
 #                       only the bbox crosses the wire, about 20 MB
 #   landcover-vectors.versatiles
 #                       the landcover layer the styles draw under everything
-#                       else, cut the same way; its file name is the path it is
-#                       served at, /tiles/landcover-vectors/
+#                       else, cut the same way; the server names its source
+#                       landcover-vector, so its URL is /tiles/landcover-vector/
 #   frontend.br.tar.gz  sprites and glyphs, from the versatiles-frontend release
 #   static/assets/styles/<id>/style.json
 #                       the styles, from the public server, rewritten by
@@ -98,6 +98,28 @@ refresh() {
 
 [ -n "$site" ] || { echo "COMMUTERLVIV_WEB_BASE or COMMUTERLVIV_ORIGINS must be set" >&2; exit 1; }
 
+# One tile from every source the styles name. A style refreshed from upstream
+# can name a source this server does not serve; then every tile is a 404 and
+# the map is blank, which a line here says before a rider reports it.
+check() {
+  sleep 2
+  for id in $styles; do
+    json="static/assets/styles/$id/style.json"
+    [ -s "$json" ] || continue
+    for src in $(tr -d '\n\r\t ' < "$json" \
+        | grep -o '/tiles/tiles/[a-z-]*/' \
+        | sed 's#^/tiles##;s#/$##' | sort -u); do
+      code=$(wget -q -S -O /dev/null "http://127.0.0.1:8080$src/10/580/348" \
+        2>&1 | sed -n 's/.*HTTP\/1\.[01] \([0-9][0-9][0-9]\).*/\1/p' \
+        | tail -n1)
+      case "$code" in
+        200|204) ;;
+        *) echo "style $id names $src, which answers ${code:-nothing}" >&2 ;;
+      esac
+    done
+  done
+}
+
 pid=
 trap '[ -n "$pid" ] && kill "$pid"; exit 0' TERM INT
 
@@ -109,16 +131,21 @@ until [ -s lviv.versatiles ] && [ -s frontend.br.tar.gz ]; do
 done
 
 while :; do
-  set -- -s /tiles/static -s /tiles/frontend.br.tar.gz "[osm]/tiles/lviv.versatiles"
+  # The source names are the ones the public styles name their tile URLs with,
+  # `osm-vector` and `landcover-vector`; a newer style that renames one leaves
+  # every tile 404, and `check` says so in the log
+  set -- -s /tiles/static -s /tiles/frontend.br.tar.gz "[osm-vector]/tiles/lviv.versatiles"
   # Optional: the map is whole without it, so its absence must not stop the
   # server, and its arrival restarts it
-  [ -s landcover-vectors.versatiles ] && set -- "$@" landcover-vectors.versatiles
+  [ -s landcover-vectors.versatiles ] && set -- "$@" "[landcover-vector]landcover-vectors.versatiles"
   versatiles serve "$@" &
   pid=$!
+  check
   changed=
   while [ -z "$changed" ] && kill -0 "$pid" 2>/dev/null; do
     sleep 3600 & wait $!
     refresh
+    check
   done
   kill "$pid" 2>/dev/null; wait "$pid"
 done

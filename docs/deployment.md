@@ -139,13 +139,17 @@ not from a public server. The `tiles` container (`deploy/tiles.sh` on the
 1. On its first start it cuts a Lviv extract out of the VersaTiles planet over
    HTTP range requests, so only the bbox crosses the wire - about 10-20 MB at
    maxzoom 14. It cuts the landcover layer the same way, about 0.6 MB, and
-   serves it at `/tiles/landcover-vectors/`; every style draws nine layers from
+   serves it at `/tiles/landcover-vector/`; every style draws nine layers from
    it under the streets. It fetches the sprites and glyphs
    (`frontend.br.tar.gz`) and the
    eight styles, with their URLs rewritten to `$COMMUTERLVIV_WEB_BASE/tiles` -
    or the first of `COMMUTERLVIV_ORIGINS` - because a style names its sprite,
    glyph and tile URLs absolutely and the phone's style reader does not resolve
-   relative ones. `deploy/style.sh` also puts the basemap's generation on every
+   relative ones. The styles name their tile sources `osm-vector` and
+   `landcover-vector`, and the server is started with those names. After each
+   refresh `deploy/tiles.sh` fetches one tile from every source a style names,
+   so a style that renames one is a line in the log and not a blank map.
+   `deploy/style.sh` also puts the basemap's generation on every
    tile and glyph URL as `?v=`. That generation is the time of the last swap of
    the extract, the sprites or the styles. A client that refetches a style then
    asks for URLs it has never cached. The sprite URL carries none: MapLibre
