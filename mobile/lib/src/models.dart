@@ -331,6 +331,7 @@ class Leg {
     this.pts = const [],
     this.stops,
     this.backups = const [],
+    this.later = const [],
   });
 
   factory Leg.fromJson(Map<String, dynamic> j) => Leg(
@@ -355,6 +356,7 @@ class Leg {
       for (final b in j['backups'] as List<dynamic>? ?? const [])
         Backup.fromJson(b as Map<String, dynamic>),
     ],
+    later: [for (final d in j['later'] as List<dynamic>? ?? const []) d as int],
   );
 
   final String kind;
@@ -377,6 +379,11 @@ class Leg {
   /// Other ways to the door from where the ride boards, soonest first
   final List<Backup> backups;
 
+  /// The next departures at the stop boarded, the ridden one first: what to
+  /// take when it is missed, without asking the server again. Empty from a
+  /// service older than the field, or where the answer was not packed.
+  final List<int> later;
+
   bool get walking => kind == 'walk';
 
   /// The same leg with only its times moved
@@ -393,9 +400,11 @@ class Leg {
     pts: pts,
     stops: stops,
     backups: backups,
+    later: later,
   );
 
-  /// As [Leg.fromJson] reads it, without the backups
+  /// As [Leg.fromJson] reads it, backups and later departures kept: a
+  /// persisted journey still offers another way when the ridden one is gone
   Map<String, Object?> toJson() => {
     'kind': kind,
     'dep': dep,
@@ -410,6 +419,8 @@ class Leg {
       for (final p in pts) [p.latitude, p.longitude],
     ],
     'stops': stops,
+    'backups': [for (final b in backups) b.toJson()],
+    'later': later,
   };
 }
 
@@ -460,6 +471,16 @@ class Backup {
   /// The index in the plan's options of the one riding exactly these rides,
   /// or -1; an older service sends none.
   final int option;
+
+  /// As [Backup.fromJson] reads it: the rides carry no points or backups of
+  /// their own, so a persisted journey stays small
+  Map<String, Object?> toJson() => {
+    'rides': [for (final r in rides) r.toJson()],
+    'arr': arr,
+    'walk': walk,
+    'planned': planned,
+    'option': option,
+  };
 }
 
 /// What a ride rests on: a vehicle being tracked, one on a trip it is yet to set
@@ -537,7 +558,9 @@ class Journey {
         if (catalog.stopAt(i) case final stop?) LatLng(stop.lat, stop.lon),
   ];
 
-  /// As [Journey.fromJson] reads it, without the legs' backups
+  /// As [Journey.fromJson] reads it, the legs' backups and later departures
+  /// kept: a persisted journey still offers another way when the ridden one
+  /// is gone
   Map<String, Object?> toJson() => {
     'dep': dep,
     'arr': arr,

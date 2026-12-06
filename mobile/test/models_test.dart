@@ -64,6 +64,52 @@ void main() {
     ]);
   });
 
+  test("a journey kept on disk still offers another way when the ridden one "
+      'is gone', () {
+    const backup = Backup(
+      rides: [
+        Leg(kind: 'ride', dep: 10, arr: 20, a: 0, b: 1, route: 3, live: true),
+      ],
+      arr: 30,
+      walk: 60,
+      planned: [true],
+      option: 1,
+    );
+    const journey = Journey(
+      dep: 0,
+      arr: 30,
+      rides: 1,
+      live: true,
+      confidence: Confidence.live,
+      backup: 1,
+      legs: [
+        Leg(
+          kind: 'ride',
+          dep: 0,
+          arr: 20,
+          a: 0,
+          b: 1,
+          route: 3,
+          veh: 7,
+          live: true,
+          backups: [backup],
+          later: [0, 600, 1200],
+        ),
+      ],
+    );
+
+    final back = Journey.fromJson(
+      journey.toJson() as Map<String, dynamic>,
+    );
+    final leg = back.legs.single;
+
+    expect(leg.backups.single.arr, 30);
+    expect(leg.backups.single.rides.single.veh, isNull);
+    expect(leg.backups.single.rides.single.route, 3);
+    expect(leg.later, [0, 600, 1200]);
+    expect(leg.veh, 7);
+  });
+
   test('a password may be changed only where the service says so', () {
     Me me(Map<String, dynamic> extra) => Me.fromJson({
       'username': 'u',

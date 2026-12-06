@@ -274,8 +274,10 @@ class Api {
   /// per search. [at] is unix seconds, up to 30 days ahead; null is now.
   /// [speed] is how fast you walk on the level, in km/h, and [hurry] how fast
   /// you would to catch a bus, null for not at all. [close] also offers ways
-  /// another beats only narrowly. [report] is the id to [reportPlan] this
-  /// search by, while the server still holds it.
+  /// another beats only narrowly. [pack] lists each ride leg's next
+  /// departures at its board stop, so a missed connection is the next
+  /// departure rather than another search. [report] is the id to [reportPlan]
+  /// this search by, while the server still holds it.
   Future<({List<Journey> options, String? report})> plan(
     LatLng? from,
     LatLng to, {
@@ -285,6 +287,7 @@ class Api {
     double? hurry,
     Set<String> avoid = const {},
     bool close = false,
+    bool pack = true,
   }) async {
     // On board, only the vehicle's id leaves the device
     final origin = aboard != null
@@ -297,7 +300,8 @@ class Api {
           '${hurry == null ? '' : '&hurry=$hurry'}'
           '${at == null ? '' : '&at=$at'}'
           '${avoid.isEmpty ? '' : '&avoid=${avoid.join(',')}'}'
-          '${close ? '&close=1' : ''}',
+          '${close ? '&close=1' : ''}'
+          '${pack ? '&pack=1' : ''}',
     ) as Map<String, dynamic>;
     return (
       options: [
@@ -365,11 +369,18 @@ class Api {
   }) async {
     final tag = _prefs.getString('$key.tag');
     final held = _prefs.getString(key);
-    final res = await _send(
-      'GET',
-      path,
-      headers: {if (tag != null && held != null) 'If-None-Match': tag},
-    );
+    final HttpClientResponse res;
+    try {
+      res = await _send(
+        'GET',
+        path,
+        headers: {if (tag != null && held != null) 'If-None-Match': tag},
+      );
+    } on Exception {
+      // Offline: the request never left, so what is held is what there is
+      if (held != null) return jsonDecode(held) as Map<String, dynamic>;
+      rethrow;
+    }
     if (res.statusCode == 304 && held != null) {
       await res.drain<void>();
       return jsonDecode(held) as Map<String, dynamic>;

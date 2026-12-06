@@ -18,6 +18,7 @@ import 'basemap_style.dart';
 import 'follow.dart'
     show Catch, CatchKind, Progress, Stage, StageKind, replacing;
 import 'legs.dart' show LivePlan, betterPlan, liveRows, samePlan, underWay;
+import 'replan.dart';
 import 'follow_card.dart';
 import 'followed.dart';
 import 'haptics.dart';
@@ -642,6 +643,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     if (now - _repathedAt < _repathEveryS) return;
     _repathedAt = now;
+    // Shadow: what the reroute decider says about a tap, before acting on it
+    // exactly as before.
+    replanShadow(
+      ReplanDecider.decide(const ReplanInput(userTap: true)),
+      'repath tap',
+    );
     final ({List<Journey> options, String? report}) answer;
     try {
       answer = await widget.api.plan(
@@ -726,6 +733,20 @@ class _HomeScreenState extends State<HomeScreen> {
       arrive,
       answer.options,
       _caught.kind == CatchKind.missed || progress.passed || progress.astray,
+    );
+    // Shadow: what the decider says about the searched answer, before acting
+    // on it exactly as before.
+    replanShadow(
+      ReplanDecider.adopt(
+        broken:
+            _caught.kind == CatchKind.missed ||
+            progress.passed ||
+            progress.astray,
+        bestArr: next?.arr,
+        currentArr: arrive,
+        same: next == null || samePlan(next, followed.journey),
+      ),
+      'refresh',
     );
     if (next == null || samePlan(next, followed.journey)) return;
     _updatedAt = now;

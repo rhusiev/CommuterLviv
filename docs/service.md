@@ -447,6 +447,12 @@ each riding no vehicle a way found or kept before it rides. On the report of
 from a 377 m one at 18:01, which beats it on every count; the search took 250 ms
 against 237 (median of 5, on the dev server).
 
+With `&pack=1` every ride leg of every option also lists its next five
+departures at the stop boarded, the ridden one first (`PACK_LATER`, chosen,
+not derived): the fallback pack the phone keeps for the tunnel ahead, so a
+missed connection is the next departure, not another search. Same answer
+without it, down to the byte.
+
 A bus that leaves the first stop just before somebody walking there arrives is
 an option too, flagged `hurry: true` (`_Profile.hurrying`): one caught at the
 `hurry` pace, or a tracked vehicle missed by at most 10 s (`GRACE`, chosen,

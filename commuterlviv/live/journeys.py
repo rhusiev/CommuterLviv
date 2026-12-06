@@ -52,7 +52,7 @@ class Planner:
         return cls(tt, walk, transfers, cat)
 
     def search(self, origin, dest, arrivals, now=None, speed=None,
-               hurry=None, avoid=frozenset(), close=False):
+               hurry=None, avoid=frozenset(), close=False, pack=False):
         """Ranked journeys, on the wire, and as `plan` found them. Call it
         from a worker thread: a city-wide search is half a second of Python.
         `speed` is how fast the traveller walks on the level, in km/h,
@@ -60,6 +60,10 @@ class Planner:
         than miss a bus, `speed` by default. No ride is on a vehicle type in
         `avoid` ("bus", "tram", "trolleybus"), but a ride already on board.
         With `close`, ways beaten only narrowly are offered too.
+
+        With `pack`, every ride leg of every option also lists its next
+        `PACK_LATER` departures at the stop boarded, the ridden one first:
+        the fallback pack a phone keeps for the tunnel ahead.
 
         A `now` in the future still gets the vehicles being tracked: the search
         keeps only their arrivals that lie ahead of it, so a trip starting in
@@ -72,8 +76,26 @@ class Planner:
                               now <= time.time() + replay.HORIZON, hurry, avoid,
                               close)
         path, between = self._drawing(origin, dest, arrivals, speed, hurry)
-        return {"t": now,
-                "options": [self.wire(j, path, between) for j in found]}, found
+        options = [self.wire(j, path, between) for j in found]
+        if pack:
+            self._pack(options, now)
+        return {"t": now, "options": options}, found
+
+    # later departures listed on each packed ride leg: the ridden one first
+    PACK_LATER = 5
+
+    def _pack(self, options, now):
+        """Each ride leg's next departures at its board stop, soonest first,
+        from the leg's own departure: what to take when the ridden one is
+        missed, without asking the server again."""
+        for opt in options:
+            for leg in opt["legs"]:
+                if leg["kind"] != "ride":
+                    continue
+                deps = self.departures(self.cat.routes[leg["route"]],
+                                       self.cat.stops[leg["a"]], now)
+                leg["later"] = [d for d in deps if d >= leg["dep"]][
+                    :self.PACK_LATER]
 
     def departures(self, route, stop, now):
         """The timetable's departures of `route` from `stop` (feed ids) on the
