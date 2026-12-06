@@ -248,7 +248,8 @@ def test_without_the_fence_the_nearer_pavement_is_joined():
 def test_a_road_with_its_pavement_apart_is_a_wall_too(key):
     walk = _walled_walk({"highway": "secondary", key: "separate"})
 
-    assert walk.attach(*BETWEEN).lat == pytest.approx(_at(0, GAP_M + 4)[0])
+    assert walk.attach(*BETWEEN).lat == \
+        pytest.approx(_at(0, GAP_M + 4)[0], abs=HALF_M_DEG)
 
 
 def test_the_lines_a_walk_cannot_cross_are_fetched():
@@ -330,9 +331,10 @@ def test_main_refetches_a_graph_from_before_what_it_asks_for(tmp_path,
     path = tmp_path / "walk.npz"
     np.savez(path, built=np.array([time.time()]))
     real_age = footpaths.age
+    calls = []
     monkeypatch.setattr(footpaths, "CACHE", path)
     monkeypatch.setattr(footpaths, "renew",
-                        lambda: footpaths.save(path, _overpass()))
+                        lambda: calls.append(footpaths.save(path, _overpass())))
     # main calls these with no arguments, and their default paths were bound
     # at definition time, so point each at the fresh file
     monkeypatch.setattr(footpaths, "age", lambda: real_age(path))
@@ -342,4 +344,5 @@ def test_main_refetches_a_graph_from_before_what_it_asks_for(tmp_path,
 
     footpaths.main([])
 
+    assert calls, "the old graph was kept instead of refetched"
     assert real_age(path) < JUST_S
