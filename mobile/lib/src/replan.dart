@@ -10,6 +10,8 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+import 'models.dart';
+
 /// What the app should do about a followed journey right now.
 enum ReplanAction {
   /// Hold the plan. In shadow mode this is still logged.
@@ -373,6 +375,41 @@ class ReplanDecider {
     }
     return AdoptVerdict(false, 'saving only $saving s');
   }
+}
+
+/// A journey from the stored fallback when the server cannot be asked: the
+/// legs up to the first ride from [leg] on with another way, then its rides
+/// and a walk to the door. The times are the timetable's, so it rides with
+/// [Confidence.schedule] and never claims to be tracked. Null when no ride
+/// from [leg] on carries a way.
+Journey? offlineFallback(Journey journey, int leg) {
+  for (var i = leg; i < journey.legs.length; i++) {
+    final backs = journey.legs[i].backups;
+    if (journey.legs[i].walking || backs.isEmpty) continue;
+    final b = backs.first;
+    if (b.rides.isEmpty) continue;
+    final kept = journey.legs.sublist(0, i);
+    final last = b.rides.last;
+    return Journey(
+      dep: kept.isEmpty ? b.rides.first.dep : kept.first.dep,
+      arr: b.arr,
+      rides: kept.where((l) => !l.walking).length + b.rides.length,
+      live: false,
+      confidence: Confidence.schedule,
+      legs: [
+        ...kept,
+        ...b.rides,
+        Leg(
+          kind: 'walk',
+          dep: last.arr,
+          arr: b.arr,
+          a: last.b,
+          b: -1,
+        ),
+      ],
+    );
+  }
+  return null;
 }
 
 /// The shadow log: what the decider said at [where], and nothing else. The

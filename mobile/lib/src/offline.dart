@@ -112,9 +112,10 @@ class OfflineStore {
 
 /// The bundle on disk, revalidated when older than [maxAge] (a day): the
 /// ETag makes a fresh server a bodiless 304, so this costs nothing when the
-/// city has not changed. Fire and forget at startup; a missing or stale
-/// bundle only means offline departures wait for the next launch.
-Future<void> ensureOfflineBundle(
+/// city has not changed. Fire and forget at startup; returns whether a bundle
+/// is held afterwards. A missing or stale bundle only means offline
+/// departures wait for the next launch.
+Future<bool> ensureOfflineBundle(
   Api api, {
   Duration maxAge = const Duration(days: 1),
 }) async {
@@ -123,10 +124,12 @@ Future<void> ensureOfflineBundle(
     final held = store.load();
     final built = held?['built'] as int?;
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    if (built != null && now - built < maxAge.inSeconds) return;
+    if (built != null && now - built < maxAge.inSeconds) return true;
     final got = await api.offlineBundle(store.tag);
     if (got.body != null) await store.save(got.body!, got.etag);
+    return store.load() != null;
   } on Exception {
     // Offline or server trouble: the held bundle, if any, stays.
+    return false;
   }
 }

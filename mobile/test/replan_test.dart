@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:commuterlviv/src/models.dart';
 import 'package:commuterlviv/src/replan.dart';
 
 void main() {
@@ -249,5 +250,67 @@ void main() {
       ).adopt,
       isFalse,
     );
+  });
+
+  test('a stored fallback becomes the journey when nothing is asked', () {
+    const journey = Journey(
+      dep: 0,
+      arr: 100,
+      rides: 1,
+      live: true,
+      confidence: Confidence.live,
+      legs: [
+        Leg(kind: 'walk', dep: 0, arr: 10, a: -1, b: 0),
+        Leg(
+          kind: 'ride',
+          dep: 10,
+          arr: 80,
+          a: 0,
+          b: 1,
+          route: 3,
+          veh: 7,
+          live: true,
+          backups: [
+            Backup(
+              rides: [
+                Leg(kind: 'ride', dep: 20, arr: 70, a: 0, b: 1, route: 5),
+              ],
+              arr: 90,
+              walk: 60,
+            ),
+          ],
+        ),
+        Leg(kind: 'walk', dep: 80, arr: 100, a: 1, b: -1),
+      ],
+    );
+
+    final next = offlineFallback(journey, 0)!;
+
+    expect(next.live, isFalse);
+    expect(next.confidence, Confidence.schedule);
+    expect(next.dep, 0);
+    expect(next.arr, 90);
+    expect(next.rides, 1);
+    expect([for (final l in next.legs) l.kind], ['walk', 'ride', 'walk']);
+    expect(next.legs[1].route, 5);
+    expect(next.legs[1].live, isFalse);
+    expect(next.legs.last.b, -1);
+  });
+
+  test('no stored way means no offline journey', () {
+    const journey = Journey(
+      dep: 0,
+      arr: 100,
+      rides: 1,
+      live: false,
+      confidence: Confidence.schedule,
+      legs: [
+        Leg(kind: 'walk', dep: 0, arr: 10, a: -1, b: 0),
+        Leg(kind: 'ride', dep: 10, arr: 80, a: 0, b: 1, route: 3),
+      ],
+    );
+
+    expect(offlineFallback(journey, 0), isNull);
+    expect(offlineFallback(journey, 1), isNull);
   });
 }

@@ -163,6 +163,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// One search at a time
   bool _refreshing = false;
 
+  /// An offline city is held, so times shown without a connection are the
+  /// timetable's
+  bool _offlineReady = false;
+
   /// A missed ride was said before the progress was known, so the search waits
   /// for the next fix
   bool _refreshMissed = false;
@@ -283,7 +287,13 @@ class _HomeScreenState extends State<HomeScreen> {
       });
       // The offline city revalidates itself in the background: a fresh
       // server answers 304 and nothing is downloaded.
-      unawaited(ensureOfflineBundle(widget.api));
+      unawaited(
+        ensureOfflineBundle(widget.api).then(
+          (ready) {
+            if (mounted) setState(() => _offlineReady = ready);
+          },
+        ),
+      );
       _push();
       _resume();
       await _carryOldPins(catalog, sets.pins);
@@ -653,6 +663,16 @@ class _HomeScreenState extends State<HomeScreen> {
       ReplanDecider.decide(const ReplanInput(userTap: true)),
       'repath tap',
     );
+    if (_live?.connection != Connection.live) {
+      // Offline the request would fail, so the stored fallback is the
+      // journey: the next departures packed with the plan. Silent when the
+      // followed way carries no other way, as a failed search is.
+      final next = offlineFallback(followed.journey, leg);
+      if (next == null) return;
+      _to = followed.to;
+      _follow(next);
+      return;
+    }
     final ({List<Journey> options, String? report}) answer;
     try {
       answer = await widget.api.plan(
@@ -1358,7 +1378,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   top: floatingTop(context),
                   child: QuietBanner(live: live),
                 ),
-                _Status(live: live),
+                _Status(
+                  live: live,
+                  offline: _offlineReady && _followed != null,
+                ),
               ],
             ),
           ),
@@ -1727,11 +1750,14 @@ class _Tab extends StatelessWidget {
   }
 }
 
-/// A hairline along the top edge, red while the socket is away.
+/// A hairline along the top edge, red while the socket is away, saying the
+/// times are the timetable's when a journey is followed with an offline city
+/// held.
 class _Status extends StatelessWidget {
-  const _Status({required this.live});
+  const _Status({required this.live, required this.offline});
 
   final Live live;
+  final bool offline;
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
@@ -1740,9 +1766,22 @@ class _Status extends StatelessWidget {
         ? const SizedBox.shrink()
         : Align(
             alignment: Alignment.topCenter,
-            child: LinearProgressIndicator(
-              minHeight: 2,
-              color: material.Theme.of(context).colorScheme.error,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LinearProgressIndicator(
+                  minHeight: 2,
+                  color: material.Theme.of(context).colorScheme.error,
+                ),
+                if (offline)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      txt.offlineLabel,
+                      style: material.Theme.of(context).textTheme.labelSmall,
+                    ),
+                  ),
+              ],
             ),
           ),
   );
