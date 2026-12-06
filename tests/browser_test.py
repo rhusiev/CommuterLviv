@@ -336,7 +336,8 @@ def test_a_place_held_on_the_map_is_named_in_its_menu(page):
     menu = _hold(page)
     menu.get_by_role("button", name="Save this place...").click()
     menu.get_by_label("Name this place").fill("Corner")
-    menu.get_by_role("button", name="Save").click()
+    with _saving(page):
+        menu.get_by_role("button", name="Save").click()
 
     expect = playwright.expect
     expect(menu).not_to_be_visible()
@@ -350,8 +351,21 @@ def _save_held(page, name, x=VIEWPORT["width"] / 2, y=VIEWPORT["height"] / 2):
     menu = _hold(page, x, y)
     menu.get_by_role("button", name="Save this place...").click()
     menu.get_by_label("Name this place").fill(name)
-    menu.get_by_role("button", name="Save").click()
+    with _saving(page):
+        menu.get_by_role("button", name="Save").click()
     playwright.expect(menu).not_to_be_visible()
+
+
+@contextlib.contextmanager
+def _saving(page):
+    """Waits for the save itself, not only its request: the row and the menu
+    read the service's answer, so a read straight after the click would race
+    it."""
+    with page.expect_response(
+            lambda r: r.url.endswith("/api/places")
+            and r.request.method == "POST") as saved:
+        yield
+    assert saved.value.ok
 
 
 def _open_places(page):
@@ -399,7 +413,8 @@ def test_saving_under_a_name_in_use_elsewhere_says_it_replaces_that_place(page):
     menu.get_by_label("Name this place").fill("Home")
 
     playwright.expect(menu.get_by_text("A place with that name is already saved")).to_be_visible()
-    menu.get_by_role("button", name="Replace").click()
+    with _saving(page):
+        menu.get_by_role("button", name="Replace").click()
     _open_places(page)
     assert _saved_names(page) == ["Home"]
 
@@ -449,7 +464,7 @@ def test_a_save_from_the_search_over_a_name_in_use_elsewhere_replaces_it_once_co
     _save_held(page, "Stop 4")
 
     _star_stop_4(page)
-    with page.expect_request(lambda r: r.url.endswith("/api/places")):
+    with _saving(page):
         page.get_by_role("alertdialog").get_by_role("button", name="Replace").click()
 
     playwright.expect(page.get_by_role("alertdialog")).not_to_be_visible()
@@ -459,10 +474,10 @@ def test_a_save_from_the_search_over_a_name_in_use_elsewhere_replaces_it_once_co
 def test_saving_a_place_again_where_it_stands_is_not_asked(page):
     _register(page, "repeater")
     page.on("dialog", lambda dialog: pytest.fail(f"asked in a {dialog.type}"))
-    with page.expect_request(lambda r: r.url.endswith("/api/places")):
+    with _saving(page):
         _star_stop_4(page)
 
-    with page.expect_request(lambda r: r.url.endswith("/api/places")):
+    with _saving(page):
         _star_stop_4(page)
     playwright.expect(page.get_by_role("alertdialog")).to_have_count(0)
     assert _places_kept(page) == {"Stop 4": pytest.approx(END, abs=1e-3)}
@@ -605,7 +620,7 @@ def test_an_end_of_the_way_is_saved_under_a_name_asked_in_the_page(page):
     playwright.expect(field).to_be_focused()
     playwright.expect(asked.get_by_role("button", name="Save")).to_be_disabled()
     field.fill(" Hall ")
-    with page.expect_request(lambda r: r.url.endswith("/api/places")):
+    with _saving(page):
         asked.get_by_role("button", name="Save").click()
 
     playwright.expect(asked).not_to_be_visible()
