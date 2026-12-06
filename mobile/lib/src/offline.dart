@@ -7,6 +7,10 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path_provider/path_provider.dart';
+
+import 'api.dart';
+
 /// What `Planner.departures` does, from the bundle: the timetable's
 /// departures of [route] from [stop] (feed ids) on the service day [now]
 /// falls in, with yesterday's still running past midnight but none of
@@ -103,5 +107,26 @@ class OfflineStore {
     await tmp.writeAsString(body, flush: true);
     await tmp.rename(_file.path);
     if (etag != null) await _tag.writeAsString(etag);
+  }
+}
+
+/// The bundle on disk, revalidated when older than [maxAge] (a day): the
+/// ETag makes a fresh server a bodiless 304, so this costs nothing when the
+/// city has not changed. Fire and forget at startup; a missing or stale
+/// bundle only means offline departures wait for the next launch.
+Future<void> ensureOfflineBundle(
+  Api api, {
+  Duration maxAge = const Duration(days: 1),
+}) async {
+  try {
+    final store = OfflineStore(await getApplicationSupportDirectory());
+    final held = store.load();
+    final built = held?['built'] as int?;
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    if (built != null && now - built < maxAge.inSeconds) return;
+    final got = await api.offlineBundle(store.tag);
+    if (got.body != null) await store.save(got.body!, got.etag);
+  } on Exception {
+    // Offline or server trouble: the held bundle, if any, stays.
   }
 }

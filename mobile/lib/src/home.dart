@@ -18,6 +18,7 @@ import 'basemap_style.dart';
 import 'follow.dart'
     show Catch, CatchKind, Progress, Stage, StageKind, replacing;
 import 'legs.dart' show LivePlan, betterPlan, liveRows, samePlan, underWay;
+import 'offline.dart' show ensureOfflineBundle;
 import 'replan.dart';
 import 'follow_card.dart';
 import 'followed.dart';
@@ -280,6 +281,9 @@ class _HomeScreenState extends State<HomeScreen> {
             catalog.routesAt(widget.api.watched ?? active?.routes ?? const []),
           );
       });
+      // The offline city revalidates itself in the background: a fresh
+      // server answers 304 and nothing is downloaded.
+      unawaited(ensureOfflineBundle(widget.api));
       _push();
       _resume();
       await _carryOldPins(catalog, sets.pins);
