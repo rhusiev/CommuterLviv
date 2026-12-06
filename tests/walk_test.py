@@ -148,6 +148,83 @@ def test_the_tags_of_roads_with_their_pavement_apart_are_fetched(key):
     assert f'way.walk["{key}"="separate"];' in footpaths.query((0, 0, 1, 1))
 
 
+FENCE = 20      # the id of the way along a fence north of the north pavement
+YARD = 21       # and of the path in the yard beyond it
+
+
+def _walled(fence=None):
+    """The street with a line `GAP_M + 1` north of its north pavement - a
+    fence by default - and a footpath in the yard `GAP_M + 4` north. A point
+    between the two is nearer the pavement, but the line is in the way."""
+    raw = _overpass()
+    nodes = {6: _at(0, GAP_M + 1), 7: _at(LENGTH_M, GAP_M + 1),
+             8: _at(0, GAP_M + 4), 9: _at(LENGTH_M, GAP_M + 4)}
+    raw["elements"] += [{"type": "node", "id": i, "lat": a, "lon": o}
+                        for i, (a, o) in nodes.items()]
+    raw["elements"] += [
+        {"type": "way", "id": FENCE, "nodes": [6, 7],
+         "tags": fence or {"barrier": "fence"}},
+        {"type": "way", "id": YARD, "nodes": [8, 9]},
+    ]
+    return raw
+
+
+def _walled_walk(fence=None):
+    raw = _walled(fence)
+    return footpaths.Walk(*footpaths.compile_graph(raw),
+                          wall=footpaths.compile_walls(raw))
+
+
+BETWEEN = _at(LENGTH_M / 2, GAP_M + 1.5)
+
+
+def test_a_walker_steps_over_no_fence_to_the_nearer_pavement():
+    walk = _walled_walk()
+
+    # 1.5 m to the pavement across the fence, 2.5 m to the yard path
+    assert walk.attach(*BETWEEN).lat == pytest.approx(_at(0, GAP_M + 4)[0])
+
+
+def test_without_the_fence_the_nearer_pavement_is_joined():
+    raw = _walled()
+    raw["elements"] = [el for el in raw["elements"]
+                       if el.get("id") != FENCE]
+    walk = footpaths.Walk(*footpaths.compile_graph(raw),
+                          wall=footpaths.compile_walls(raw))
+
+    assert walk.attach(*BETWEEN).lat == pytest.approx(_at(0, GAP_M)[0])
+
+
+@pytest.mark.parametrize("key", footpaths.SIDEWALKS)
+def test_a_road_with_its_pavement_apart_is_a_wall_too(key):
+    walk = _walled_walk({"highway": "secondary", key: "separate"})
+
+    assert walk.attach(*BETWEEN).lat == pytest.approx(_at(0, GAP_M + 4)[0])
+
+
+def test_the_lines_a_walk_cannot_cross_are_fetched():
+    asked = footpaths.query((0, 0, 1, 1))
+
+    assert 'way["barrier"~"^(fence|wall|hedge)$"](0,0,1,1);' in asked
+
+
+def test_a_fence_is_held_as_a_wall_and_kept_out_of_the_walk():
+    raw = _walled()
+    walk, walls = footpaths.compile_graph(raw), footpaths.compile_walls(raw)
+
+    assert walls.tolist() == [list(_at(0, GAP_M + 1))
+                              + list(_at(LENGTH_M, GAP_M + 1))]
+    assert _at(0, GAP_M + 1)[0] not in walk[0]
+
+
+def test_the_walls_are_saved_with_the_walk(tmp_path):
+    raw = _walled()
+    path = footpaths.save(tmp_path / "walk.npz", raw)
+
+    assert footpaths.Walk.load(path).wall.tolist() == \
+        footpaths.compile_walls(raw).tolist()
+
+
 def test_transfers_saved_with_stops_on_nodes_are_rebuilt(net, tmp_path):
     tt, walk, _ = streets.load(net, tmp_path)
     old = tmp_path / "old.npz"
