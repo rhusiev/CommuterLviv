@@ -77,10 +77,10 @@ void main() {
     final walk = _walk(root);
     final fixture = root['reach'] as Map<String, dynamic>;
     final sources = [
-      for (final e in fixture['ends'] as List)
+      for (final List<dynamic> e in fixture['ends'] as List<dynamic>)
         (
-          ((e as List)[0] as num).toInt(),
-          ((e as List)[1] as num).toDouble(),
+          (e[0] as num).toInt(),
+          (e[1] as num).toDouble(),
         ),
     ];
     final seen = walk.reach(sources, (fixture['limit'] as num).toDouble());
@@ -100,10 +100,10 @@ void main() {
     final walk = _walk(root);
     final fixture = root['reach'] as Map<String, dynamic>;
     final sources = [
-      for (final e in fixture['ends'] as List)
+      for (final List<dynamic> e in fixture['ends'] as List<dynamic>)
         (
-          ((e as List)[0] as num).toInt(),
-          ((e as List)[1] as num).toDouble(),
+          (e[0] as num).toInt(),
+          (e[1] as num).toDouble(),
         ),
     ];
     final seen = walk.reach(sources, 0);

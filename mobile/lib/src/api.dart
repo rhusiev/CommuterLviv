@@ -353,7 +353,7 @@ class Api {
     final res = await _send(
       'GET',
       '/api/offline',
-      headers: {if (tag != null) 'If-None-Match': tag},
+      headers: {if (tag case final t) 'If-None-Match': t},
     );
     if (res.statusCode == 304) {
       await res.drain<void>();
