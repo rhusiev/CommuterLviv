@@ -350,11 +350,10 @@ class Api {
   /// [tag] is the held bundle's ETag; a match answers 304 with a null body,
   /// so revalidating costs nothing. The body parses with `OfflineStore`.
   Future<({String? body, String? etag})> offlineBundle(String? tag) async {
-    final res = await _send(
-      'GET',
-      '/api/offline',
-      headers: {if (tag case final t) 'If-None-Match': t},
-    );
+    final headers = <String, String>{};
+    final held = tag;
+    if (held != null) headers['If-None-Match'] = held;
+    final res = await _send('GET', '/api/offline', headers: headers);
     if (res.statusCode == 304) {
       await res.drain<void>();
       return (body: null, etag: tag);
