@@ -70,14 +70,14 @@ class Stands {
     List<double> ds(String k) => [
       for (final x in at[k] as List) (x as num).toDouble(),
     ];
-    List<int> is(String k) => [
+    List<int> ints(String k) => [
       for (final x in at[k] as List) (x as num).toInt(),
     ];
     return Stands(
       lat: ds('lat'),
       lon: ds('lon'),
-      u: is('u'),
-      v: is('v'),
+      u: ints('u'),
+      v: ints('v'),
       t: ds('t'),
       edge: ds('edge'),
       off: ds('off'),

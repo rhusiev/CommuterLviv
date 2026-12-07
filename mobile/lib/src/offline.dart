@@ -41,7 +41,9 @@ List<int> bundleDepartures(
     final weekly =
         (bundle['calendar'] as Map)['weekly'] as Map<String, dynamic>;
     final row = weekly[service] as List?;
-    if (row == null) return true;
+    // A service the weekly table never names runs nothing — unless the
+    // feed has no calendar at all, when everything runs. Like the server.
+    if (row == null) return weekly.isEmpty && changed.isEmpty;
     final days = [for (final d in row[0] as List) d as int];
     final first = row[1] as String;
     final last = row[2] as String;

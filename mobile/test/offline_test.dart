@@ -66,6 +66,26 @@ void main() {
     expect(bundleDepartures(bundle(), 'r1', 'nope', monday), isEmpty);
   });
 
+  test('a service the weekly table never names runs nothing', () {
+    final dated = bundle();
+    (dated['patterns'] as List).add({
+      'r': 'r1',
+      's': ['s0', 's1'],
+      't': [
+        [10 * 3600, 10 * 3600 + 600],
+      ],
+      'v': [2],
+    });
+    (dated['services'] as List).add('ghost');
+
+    expect(bundleDepartures(dated, 'r1', 's0', monday), isNotEmpty);
+    expect(
+      bundleDepartures(dated, 'r1', 's0', monday),
+      isNot(contains(DateTime(2026, 6, 15).millisecondsSinceEpoch ~/ 1000 +
+          10 * 3600)),
+    );
+  });
+
   test('the store keeps a downloaded bundle whole or not at all', () async {
     final dir = await Directory.systemTemp.createTemp('offline');
     final store = OfflineStore(dir);

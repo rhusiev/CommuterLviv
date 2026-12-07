@@ -794,7 +794,10 @@ void main() {
     await pumpUntil(tester, () => asked.isNotEmpty);
 
     expect(asked.single.path, '/api/plan');
-    expect(asked.single.queryParameters.keys.toSet(), {'veh', 'to', 'speed'});
+    expect(
+      asked.single.queryParameters.keys.toSet(),
+      {'veh', 'to', 'speed', 'pack'},
+    );
     expect(asked.single.queryParameters['veh'], '12');
   });
 
