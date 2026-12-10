@@ -485,7 +485,9 @@ walk to that stop is at most 800 m (`HURRY_WALK_M`, chosen, not derived), and
 the journey would still beat walking the whole way had the walk taken its usual
 time (`scan._worth_hurrying`). Otherwise it is a route nobody would plan with
 time to spare, and running should not put it under somebody's nose. A ride only
-waving catches is the same walk ten seconds short, so neither applies to it.
+waving catches is the same walk ten seconds short when nobody hurries, so
+neither applies then; one reached at the hurry pace is a dash like any other,
+and both apply.
 From [49.8187, 24.0310] at 20:09 at 5.5 km/h, westbound А16 left
 Енергетична 7 s before the walk got there and reached the door at 20:33; the
 calm option, А16 the other way and a change to А41, at 20:43.
