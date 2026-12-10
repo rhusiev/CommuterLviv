@@ -86,7 +86,11 @@ local one. For a real check,
 `python -m commuterlviv plan --parity OUT --count 200` writes the same file
 from the production data; setting `CLV_PLAN_CASES=OUT` makes both client test
 suites read it instead. Keep a real corpus out of the repository: its bundle
-is about 20 MB.
+is about 20 MB. Bit parity needs the latitude cosine rounded to 12 decimals
+(`walk.cos_lat`, `_cosDeg`, `round12`) and a correctly rounded `hypot`: glibc,
+Android's bionic and browser engines differ in `cos`'s last bit, and that bit
+picks the direction of a sloped segment on a tie. A one-second walk difference
+means a tie flipped, not that the test should allow a tolerance.
 
 ## The version
 
