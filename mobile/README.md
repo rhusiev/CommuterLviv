@@ -386,7 +386,9 @@ city, and a client test reads it through `CLV_PLAN_CASES`. Scheduled only:
 aboard and live planning stay on the server, and a local answer carries no
 report id, so the panel hides "Report it". The bundle's `planner.v` names the
 semantics it carries; the port refuses one it does not know and checks the
-constants before it plans.
+constants before it plans. Home builds the local planner when
+`SearchMode.private` is chosen and the store holds a v2 bundle; the visible
+switch, the map pack and the guest home are S3.
 
 ## What is saved
 
