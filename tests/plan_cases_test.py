@@ -167,3 +167,23 @@ def test_a_search_with_live_arrivals_still_answers_the_same_shape(planner):
                                frozenset(), False)
 
     assert answer["options"]
+
+
+def test_the_parity_tool_writes_the_same_shape(planner, tmp_path):
+    """`python -m commuterlviv plan --parity` writes what a client's port is
+    measured against on the real city; on the made-up one it must agree with
+    the committed fixture's shape."""
+    from commuterlviv.plan.cli import _write_parity
+
+    out = tmp_path / "parity.json"
+    _write_parity(planner, out, 3, NOW)
+    got = json.loads(out.read_text())
+
+    assert got["bundle"]["v"] == 2
+    assert got["days"] == ["2026-10-04", "2026-10-05", "2026-10-06"]
+    assert len(got["cases"]) == 3
+    for case in got["cases"]:
+        assert set(case) == {"name", "from", "to", "at", "speed", "hurry",
+                             "avoid", "close", "answer"}
+        for opt in case["answer"]["options"]:
+            assert all("pts" not in leg for leg in opt["legs"])
