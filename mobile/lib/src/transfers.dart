@@ -12,11 +12,7 @@ import 'walk.dart';
 /// The transfer matrix: `to`/`cost` in CSR over `start`, `cost` in seconds of
 /// walking. Mirrors `plan/transfers.py` (`Transfers.near`, `Transfers.paced`).
 class Transfers {
-  const Transfers({
-    required this.to,
-    required this.cost,
-    required this.start,
-  });
+  const Transfers({required this.to, required this.cost, required this.start});
 
   factory Transfers.fromJson(Map<String, dynamic> j) {
     final t = j['transfers'] as Map<String, dynamic>;
@@ -35,21 +31,18 @@ class Transfers {
   /// order (the timetable's).
   int get length => start.length - 1;
 
-  /// `(stop, seconds)` walked to from stop [i], like `Transfers.near`.
-  /// Empty off the table.
-  Iterable<(int, double)> near(int i) sync* {
+  /// `(stop, seconds)` walked to from stop [i] within [limit] seconds, like
+  /// `Transfers.near`. Empty off the table.
+  Iterable<(int, double)> near(int i, [double limit = double.infinity]) sync* {
     if (i < 0 || i + 1 >= start.length) return;
     for (var k = start[i]; k < start[i + 1]; k++) {
-      yield (to[k], cost[k]);
+      if (cost[k] <= limit) yield (to[k], cost[k]);
     }
   }
 
   /// The table for somebody walking [pace] times as long.
-  Transfers paced(double pace) => Transfers(
-    to: to,
-    cost: [for (final c in cost) c * pace],
-    start: start,
-  );
+  Transfers paced(double pace) =>
+      Transfers(to: to, cost: [for (final c in cost) c * pace], start: start);
 }
 
 /// Where points step onto the footpaths, as arrays: the bundle's `at`
@@ -128,8 +121,7 @@ class Stands {
         // Along the shared edge itself, which the graph cannot see:
         // `Spot.along`, with the reach's start as self.
         final tp = u[i] == spot.u ? t[i] : 1 - t[i];
-        final along =
-            spot.off + off[i] + spot.edge * (spot.t - tp).abs();
+        final along = spot.off + off[i] + spot.edge * (spot.t - tp).abs();
         if (along < best) best = along;
       }
       out[i] = best;
