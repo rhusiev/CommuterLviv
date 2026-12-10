@@ -7,6 +7,7 @@ import time
 from itertools import zip_longest
 
 from .. import localtime, network, walk as footpaths
+from . import bundled
 from .cache import load
 from .search import journeys
 from .timetable import Timetable, _seconds_since_midnight
@@ -95,16 +96,14 @@ def _write_parity(planner, out, count, now):
         speed = rng.choice([4.5, 4.5, 5.0, 6.5])
         hurry = rng.choice([None, None, 10.0])
         close = rng.random() < 0.25
-        answer, _ = planner.search(origin, dest, None, at, speed, hurry,
-                                   frozenset(), close)
+        answer, _ = bundled.answer(
+            planner, bundle, origin=tuple(origin), dest=tuple(dest), at=at,
+            speed=speed, hurry=hurry, avoid=frozenset(), close=close)
         cases.append({
             "name": f"{k}: {a['name']} to {b['name']}",
             "from": list(origin), "to": list(dest), "at": at,
             "speed": speed, "hurry": hurry, "avoid": [], "close": close,
-            "answer": {"t": answer["t"], "options": [
-                {**opt, "legs": [{k: v for k, v in leg.items() if k != "pts"}
-                                 for leg in opt["legs"]]}
-                for opt in answer["options"]]},
+            "answer": bundled.strip_pts(answer),
         })
         if (k + 1) % 25 == 0:
             print(f"{k + 1} of {count}")
