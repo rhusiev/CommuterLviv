@@ -113,6 +113,7 @@ def _write_parity(planner, out, count, now):
         "days": [(day + datetime.timedelta(days=d)).isoformat()
                  for d in (-1, 0, 1)],
         "bundle": bundle,
+        "catalog": json.loads(planner.cat.body),
         "cases": cases,
         "departures": [],
     }

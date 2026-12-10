@@ -119,6 +119,7 @@ def fixture_data(planner):
         "days": [(day + datetime.timedelta(days=d)).isoformat()
                  for d in (-1, 0, 1)],
         "bundle": bundle,
+        "catalog": json.loads(planner.cat.body),
         "cases": cases,
         "departures": departures,
     }

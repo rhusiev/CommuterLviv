@@ -29,18 +29,23 @@ interface Fixture {
   midnight: number;
   days: [string, string, string];
   bundle: Parameters<typeof LocalPlanner.fromBundle>[0];
+  catalog?: Catalog;
   cases: FixtureCase[];
   departures: { route: string; stop: string; now: number; dep: number[] }[];
 }
 
-const fixture = JSON.parse(
-  readFileSync(new URL("../../../../tests/plan_cases.json", import.meta.url), "utf-8"),
-) as Fixture;
+/** `CLV_PLAN_CASES` points the same test at a real-city parity file from
+ *  `python -m commuterlviv plan --parity`; nothing in the test changes. */
+const casesPath =
+  process.env.CLV_PLAN_CASES ??
+  new URL("../../../../tests/plan_cases.json", import.meta.url).pathname;
 
-/** The fixture city runs one bus line (`tests/city.py`); the bundle carries
- * no route types, so the catalog types every route a bus. Stop positions come
- * from the bundle's own `at`, one per stop id in order. */
+const fixture = JSON.parse(readFileSync(casesPath, "utf-8")) as Fixture;
+
+/** The fixture carries the catalog the server answered with, so wire indexes
+ * match; a hand-built one keeps older fixture files readable. */
 function fixtureCatalog(): Catalog {
+  if (fixture.catalog) return fixture.catalog;
   const routes = [...new Set(fixture.bundle.patterns.map((p) => p.r))].map((id) => ({
     id,
     short: id,
