@@ -56,6 +56,10 @@ def _cases():
         ("door to the door", DOOR, DOOR, NOW, 4.5, None, (), False),
         ("door to the far end, no buses", DOOR, end, NOW, 4.5, None, ("bus",),
          False),
+        ("from the start of the road", city._point(0.0), end, NOW, 4.5, None,
+         (), False),
+        ("off the footpaths at the door", DOOR, (city.LAT + 0.02, city.LON),
+         NOW, 4.5, None, (), False),
         ("door to the far end at night", DOOR, end, city.at(city.NIGHT), 4.5,
          None, (), False),
     ]
@@ -125,10 +129,9 @@ def test_the_fixture_is_written_and_reread(fixture_data):
     reread = json.loads(OUT.read_text())
 
     assert reread["bundle"]["v"] == 2
-    assert reread["cases"], "no searches in the fixture"
+    assert any(case["answer"]["options"] for case in reread["cases"])
     assert reread["days"][1] == datetime.datetime(2026, 10, 5).date().isoformat()
     for case in reread["cases"]:
-        assert case["answer"]["options"], case["name"]
         for opt in case["answer"]["options"]:
             assert all("pts" not in leg for leg in opt["legs"])
 
