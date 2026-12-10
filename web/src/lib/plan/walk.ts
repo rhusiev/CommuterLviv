@@ -19,12 +19,16 @@ export const SPEED = 1.25;
 /** Grid cell in degrees, about 200 m */
 const CELL = 0.002;
 
+/** The server rounds the cosine to 12 decimals (`walk.cos_lat`), so a
+ * tie between the two directions of a segment is the same everywhere. */
+const round12 = (v: number): number => Math.round(v * 1e12) / 1e12;
+
 /** Equirectangular distance in metres, exact enough over a city block. The
  * cosine of the mean latitude; the coordinates themselves stay in degrees. */
 export function metres(lat1: number, lon1: number, lat2: number, lon2: number): number {
   // math.cos and math.hypot in the Python; both V8 builtins can sit 1 ulp
   // off and flip a nearest-edge tie.
-  const k = LAT_M * cosGlibc(((lat1 + lat2) / 2) * (Math.PI / 180));
+  const k = LAT_M * round12(cosGlibc(((lat1 + lat2) / 2) * (Math.PI / 180)));
   const dLat = (lat2 - lat1) * LAT_M;
   const dLon = (lon2 - lon1) * k;
   return hypotExact(dLat, dLon);
@@ -922,7 +926,7 @@ export class Walk {
         es.push(e);
       }
     }
-    const k = LAT_M * cosGlibc(lat * (Math.PI / 180));
+    const k = LAT_M * round12(cosGlibc(lat * (Math.PI / 180)));
     const ts = new Array<number>(us.length);
     const dists = new Array<number>(us.length);
     for (let i = 0; i < us.length; i++) {
@@ -1026,7 +1030,7 @@ export class Walk {
     if (this.wall.length === 0) return this.wall;
     // A cell is narrower east to west than north to south, so a join up to
     // `within` long needs more cells across than along.
-    const across = CELL * LAT_M * cosGlibc(lat * (Math.PI / 180));
+    const across = CELL * LAT_M * round12(cosGlibc(lat * (Math.PI / 180)));
     const r = Math.trunc(within / Math.min(CELL * LAT_M, across)) + 1;
     const cy = Math.trunc(lat / CELL);
     const cx = Math.trunc(lon / CELL);

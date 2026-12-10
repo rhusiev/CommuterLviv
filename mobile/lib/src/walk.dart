@@ -12,11 +12,18 @@ import 'package:latlong2/latlong.dart';
 /// Equirectangular distance in metres, exact enough over a city block. The
 /// cosine of the mean latitude; the coordinates themselves stay in degrees.
 double metres(double lat1, double lon1, double lat2, double lon2) {
-  final k = math.cos((lat1 + lat2) / 2 * (math.pi / 180));
+  final k = _cosDeg((lat1 + lat2) / 2);
   final dLat = (lat2 - lat1) * Walk.latM;
   final dLon = (lon2 - lon1) * Walk.latM * k;
   return _hypot(dLat, dLon);
 }
+
+/// The cosine of a latitude in degrees, rounded to 12 decimals, as the
+/// server's `walk.cos_lat` rounds it: the last bit of `cos` differs between
+/// platforms, and a tie between two directions of a sloped segment then picks
+/// a different one.
+double _cosDeg(double degrees) =>
+    (math.cos(degrees * (math.pi / 180)) * 1e12).roundToDouble() / 1e12;
 
 /// `hypot(x, y)` rounded once, like the C library numpy calls: the two
 /// directions of one segment tie in exact arithmetic, and the naive
@@ -324,7 +331,7 @@ class Walk {
         es.add(e);
       }
     }
-    final k = latM * math.cos(lat * (math.pi / 180));
+    final k = latM * _cosDeg(lat);
     final here = LatLng(lat, lon);
     final ts = List<double>.filled(us.length, 0);
     final dists = List<double>.filled(us.length, 0);
@@ -510,7 +517,7 @@ class Walk {
     if (wall.isEmpty) return const [];
     // A cell is narrower east to west than north to south, so a join up to
     // `within` long needs more cells across than along.
-    final across = cell * latM * math.cos(lat * (math.pi / 180));
+    final across = cell * latM * _cosDeg(lat);
     final r = (within / math.min(cell * latM, across)).toInt() + 1;
     final cy = (lat / cell).toInt();
     final cx = (lon / cell).toInt();
