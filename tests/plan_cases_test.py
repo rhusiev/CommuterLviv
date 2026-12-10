@@ -14,10 +14,12 @@ client computes.
 import datetime
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
-from commuterlviv import localtime, plan
+from commuterlviv import gtfs, localtime, plan
 from commuterlviv.live.state import Arrivals
 
 from . import city
@@ -35,6 +37,89 @@ def _stripped(answer):
                 for leg in opt["legs"]]
         options.append({**opt, "legs": legs})
     return {"t": answer["t"], "options": options}
+
+
+class _Day:
+    """A timetable stand-in built from the bundle; identity hashing, as
+    `Timetable.on` caches by the timetable."""
+
+
+def _bundle_city(planner, bundle):
+    """The city as a client reads it from the bundle: the rounded footpaths,
+    the transfer table, the stops and the calendar. Planning on this is what
+    exact parity means, since no client has the full-precision originals."""
+    from commuterlviv import walk as footpaths
+
+    w = bundle["walk"]
+    walk = footpaths.Walk(
+        np.array(w["lat"], dtype=np.float64),
+        np.array(w["lon"], dtype=np.float64),
+        np.array(w["to"], dtype=np.int32),
+        np.array(w["secs"], dtype=np.float64) * footpaths.SPEED,
+        np.array(w["start"], dtype=np.int64),
+        wall=np.array(w["wall"], dtype=np.float64).reshape(-1, 4),
+    )
+    # the bundle's secs are what a client walks by; the cost above only made
+    # the constructor, which divides by SPEED
+    walk.secs = np.array(w["secs"], dtype=np.float64)
+
+    at = bundle["at"]
+    stands = footpaths.Stands(*(
+        np.array(at[k], dtype=dtype) for k, dtype in
+        zip(("lat", "lon", "u", "v", "t", "edge", "off"),
+            footpaths.STAND_TYPES)))
+    tr = bundle["transfers"]
+    transfers = plan.Transfers(
+        stands, np.array(tr["to"], dtype=np.int32),
+        np.array(tr["cost"], dtype=np.float64),
+        np.array(tr["start"], dtype=np.int64), "", "", "")
+
+    cal = gtfs.Calendar()
+    cal.weekly = {s: (set(days), first, last)
+                  for s, (days, first, last) in
+                  bundle["calendar"]["weekly"].items()}
+    cal.changed = {d: dict(rows)
+                   for d, rows in bundle["calendar"]["changed"].items()}
+    stop_i = {s: i for i, s in enumerate(bundle["stopIds"])}
+    patterns = [
+        plan.Pattern(p["r"], [stop_i[s] for s in p["s"]],
+                     np.array(p["t"], dtype=np.float64),
+                     np.array(p["v"], dtype=np.int32))
+        for p in bundle["patterns"]]
+    tt = _Day()
+    tt.patterns = patterns
+    tt.services = list(bundle["services"])
+    tt.calendar = cal
+    tt.stops = list(bundle["stopIds"])
+    tt.stop_i = stop_i
+    tt.net = planner.tt.net
+    tt.lat = np.array([planner.tt.lat[stop_i[s]] for s in bundle["stopIds"]])
+    tt.lon = np.array([planner.tt.lon[stop_i[s]] for s in bundle["stopIds"]])
+    tt.by_route = {}
+    for pat in patterns:
+        tt.by_route.setdefault(pat.route, []).append(pat)
+    from commuterlviv.plan.timetable import _day
+    tt.on = lambda midnight: _day(tt, midnight)
+    return walk, transfers, tt
+
+
+def _answer_from_bundle(planner, bundle, case):
+    """The server's planned answer on the bundle's own data: the contract the
+    client ports are held to, walk times included."""
+    walk, transfers, tt = _bundle_city(planner, bundle)
+    saved = (planner.tt, planner.walk, planner.transfers)
+    planner.tt, planner.walk, planner.transfers = tt, walk, transfers
+    try:
+        ways = planner.journeys(
+            tuple(case["from"]), tuple(case["to"]), None, case["at"],
+            case["speed"], True, case["hurry"], frozenset(case["avoid"]),
+            case["close"])
+        answer = {"t": case["at"], "options": [
+            planner.wire(j, None, lambda leg: planner._between(leg, None))
+            for j in ways]}
+    finally:
+        planner.tt, planner.walk, planner.transfers = saved
+    return _stripped(answer)
 
 
 def _cases():
@@ -92,9 +177,7 @@ def fixture_data(planner):
     day = datetime.datetime.fromtimestamp(midnight, localtime.TZ).date()
     cases = []
     for name, origin, dest, at, speed, hurry, avoid, close in _cases():
-        answer, _ = planner.search(origin, dest, None, at, speed, hurry,
-                                   frozenset(avoid), close)
-        cases.append({
+        case = {
             "name": name,
             "from": list(origin),
             "to": list(dest),
@@ -103,8 +186,9 @@ def fixture_data(planner):
             "hurry": hurry,
             "avoid": list(avoid),
             "close": close,
-            "answer": _stripped(answer),
-        })
+        }
+        case["answer"] = _answer_from_bundle(planner, bundle, case)
+        cases.append(case)
     departures = [
         {"route": route, "stop": stop, "now": now,
          "dep": planner.departures(route, stop, now)}
@@ -140,11 +224,44 @@ def test_the_local_answer_is_stable_across_runs(planner, fixture_data):
     """The same search twice, as the fixture carries it: nothing in a scheduled
     search depends on the wall clock."""
     case = fixture_data["cases"][0]
-    answer, _ = planner.search(tuple(case["from"]), tuple(case["to"]), None,
-                               case["at"], case["speed"], case["hurry"],
-                               frozenset(case["avoid"]), case["close"])
 
-    assert _stripped(answer) == case["answer"]
+    once = _answer_from_bundle(planner, fixture_data["bundle"], case)
+    twice = _answer_from_bundle(planner, fixture_data["bundle"], case)
+
+    assert once == case["answer"]
+    assert twice == once
+
+
+def test_the_bundle_answer_is_the_full_answer_up_to_walk_rounding(planner,
+                                                                  fixture_data):
+    """The bundle rounds a footpath's coordinates and seconds, so a walk can
+    land on the other side of a whole second. Everything a ride decides - the
+    options, their order, stops, rides and rides' times - must still agree
+    with the full-precision search, and no walk may move by more than a
+    second."""
+    for case in fixture_data["cases"]:
+        full, _ = planner.search(
+            tuple(case["from"]), tuple(case["to"]), None, case["at"],
+            case["speed"], case["hurry"], frozenset(case["avoid"]),
+            case["close"])
+        full = _stripped(full)
+        packed = case["answer"]
+        assert len(full["options"]) == len(packed["options"]), case["name"]
+        for want, got in zip(full["options"], packed["options"]):
+            for key in ("dep", "rides", "live", "confidence", "backup",
+                        "aboard", "hurry"):
+                assert want.get(key) == got.get(key), (case["name"], key)
+            # a walk-only option's arrival is its walk's, rounded with it
+            slack = 1 if want["legs"][-1]["kind"] == "walk" else 0
+            assert abs(want["arr"] - got["arr"]) <= slack, case["name"]
+            for a, b in zip(want["legs"], got["legs"]):
+                assert (a["kind"], a["a"], a["b"]) == \
+                    (b["kind"], b["a"], b["b"]), case["name"]
+                if a["kind"] == "walk":
+                    assert abs(a["arr"] - b["arr"]) <= 1, case["name"]
+                else:
+                    for key in ("dep", "arr", "route", "veh", "live"):
+                        assert a[key] == b[key], (case["name"], key)
 
 
 def test_a_scheduled_search_stands_on_the_timetable(planner):

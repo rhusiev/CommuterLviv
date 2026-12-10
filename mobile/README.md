@@ -377,7 +377,10 @@ is the backend above; `lib/src/plan/` is the scheduled one built from the
 offline bundle, read in the same shape `commuterlviv/plan/` reads. Its parity
 contract is `tests/plan_cases.json`, written by
 `tests/plan_cases_test.py`: the same searches on the made-up city, answered
-exactly as the server answers them, with `pts` left out. `python -m
+exactly as the server's planner answers them on the bundle's own rounded data,
+with `pts` left out. The bundle rounds footpath coordinates and seconds, so a
+walk can cross a whole second against the full-precision originals; the
+fixture plans from the bundle, which is all a client ever has. `python -m
 commuterlviv plan --parity OUT --count 200` writes the same file from the real
 city, and a client test reads it through `CLV_PLAN_CASES`. Scheduled only:
 aboard and live planning stay on the server, and a local answer carries no
