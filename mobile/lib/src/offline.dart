@@ -95,6 +95,19 @@ class OfflineStore {
     }
   }
 
+  /// When the bundle on disk was written, or null when none is.
+  DateTime? get written {
+    try {
+      return _file.statSync().modified;
+    } on Exception {
+      return null;
+    }
+  }
+
+  /// Whether a bundle and its ETag are both on disk. Says nothing about the
+  /// format: `load` refuses one this build does not read.
+  bool get holds => written != null && tag != null;
+
   /// The held bundle's ETag, for revalidation.
   String? get tag {
     try {
@@ -117,21 +130,24 @@ class OfflineStore {
 /// The bundle on disk, revalidated when older than [maxAge] (a day): the
 /// ETag makes a fresh server a bodiless 304, so this costs nothing when the
 /// city has not changed. Fire and forget at startup; returns whether a bundle
-/// is held afterwards. A missing or stale bundle only means offline
-/// departures wait for the next launch.
+/// is held afterwards. The body is not parsed here - twenty megabytes would
+/// stall the frame - only read when somebody plans from it. A missing or
+/// stale bundle only means offline departures wait for the next launch.
 Future<bool> ensureOfflineBundle(
   Api api, {
   Duration maxAge = const Duration(days: 1),
 }) async {
   try {
     final store = OfflineStore(await getApplicationSupportDirectory());
-    final held = store.load();
-    final built = held?['built'] as int?;
-    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    if (built != null && now - built < maxAge.inSeconds) return true;
+    final written = store.written;
+    if (written != null &&
+        DateTime.now().difference(written) < maxAge &&
+        store.holds) {
+      return true;
+    }
     final got = await api.offlineBundle(store.tag);
     if (got.body != null) await store.save(got.body!, got.etag);
-    return store.load() != null;
+    return store.holds;
   } on Exception {
     // Offline or server trouble: the held bundle, if any, stays.
     return false;
