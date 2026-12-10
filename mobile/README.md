@@ -449,9 +449,10 @@ service, and `POST_NOTIFICATIONS` is asked for on Android 13 and up only when
 following away is turned on. `ACCESS_BACKGROUND_LOCATION` is not needed and not
 declared: a foreground service started while the app is open runs on the
 while-in-use grant.
-The fix stays on the phone: `lib/src/here.dart` holds it, the layer draws it,
-the journey follower reads it, and nothing sends it to the service, which has
-no use for it.
+The fix stays on the phone unless the rider plans from it, rebuilds a followed
+way or turns on route updates: those searches send it. Following itself sends
+none. `lib/src/here.dart` holds it, the layer draws it, and the journey
+follower reads it.
 
 **The iOS half is unbuilt.** It is written but has never been through a
 compiler: there is no Mac here, and `flutter build ios` needs one. Read it as a

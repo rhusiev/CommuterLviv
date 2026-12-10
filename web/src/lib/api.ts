@@ -1,3 +1,4 @@
+import { allows, PrivateRequest, searchMode } from "./mode";
 import { readJson, writeJson } from "./storage";
 import type {
   Catalog,
@@ -47,7 +48,9 @@ function csrf(): string {
 }
 
 async function call<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const unsafe = options.method !== undefined && options.method !== "GET";
+  const method = options.method ?? "GET";
+  if (!allows(searchMode(), method, path)) throw new PrivateRequest(method, path);
+  const unsafe = method !== "GET";
   const res = await fetch(BASE + path, {
     ...options,
     credentials: "include",
@@ -151,6 +154,7 @@ const tags = new Map<string, string>();
 /** Cached in local storage against the service's ETag: the usual request comes
  * back 304 with no body. */
 async function held<T>(path: string, key: string): Promise<T> {
+  if (!allows(searchMode(), "GET", path)) throw new PrivateRequest("GET", path);
   const had = readJson<{ tag: string; data: T }>(key);
   const res = await fetch(BASE + path, {
     credentials: "include",

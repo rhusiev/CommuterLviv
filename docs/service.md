@@ -463,11 +463,9 @@ each riding no vehicle a way found or kept before it rides. On the report of
 from a 377 m one at 18:01, which beats it on every count; the search took 250 ms
 against 237 (median of 5, on the dev server).
 
-With `&pack=1` every ride leg of every option also lists its next five
-departures at the stop boarded, the ridden one first (`PACK_LATER`, chosen,
-not derived): the fallback pack the phone keeps for the tunnel ahead, so a
-missed connection is the next departure, not another search. Same answer
-without it, down to the byte.
+A ride leg lists the departure ridden, not the ones after it. Later
+departures are computed on the client from the offline bundle, so the server
+never sends a fallback pack (`&pack=1` was removed in #63).
 
 A bus that leaves the first stop just before somebody walking there arrives is
 an option too, flagged `hurry: true` (`_Profile.hurrying`): one caught at the

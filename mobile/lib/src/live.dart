@@ -122,6 +122,12 @@ class Live extends ChangeNotifier {
 
   Future<void> _connect() async {
     if (_closed) return;
+    // Private mode sends no watch: the socket would name the lines followed
+    if (_api.searchMode == SearchMode.private) {
+      connection = Connection.offline;
+      notifyListeners();
+      return;
+    }
     try {
       final socket = await WebSocket.connect(
         _api.socketUri().toString(),

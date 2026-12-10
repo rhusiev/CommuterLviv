@@ -21,6 +21,28 @@ const appOrigin = 'app://commuterlviv';
 /// what is polled is asked for again on it
 const epoch = Duration(seconds: 60);
 
+/// What this device may ask of the server. [online] sends every request the
+/// app has always sent. [private] sends only versioned city data and the
+/// account itself: no fix, destination, journey, saved place or report.
+enum SearchMode {
+  online,
+  private;
+
+  static SearchMode named(String? name) =>
+      values.asNameMap()[name] ?? SearchMode.online;
+}
+
+/// A request [SearchMode.private] refuses, raised before anything is sent.
+class PrivateRequest implements Exception {
+  PrivateRequest(this.method, this.path);
+
+  final String method;
+  final String path;
+
+  @override
+  String toString() => 'private mode does not send $method $path';
+}
+
 /// Overridden for development with
 /// `--dart-define=COMMUTERLVIV_BASE=http://10.0.2.2:8099`, the host machine as
 /// the Android emulator sees it.
@@ -45,7 +67,7 @@ class ApiError implements Exception {
 }
 
 class Api {
-  Api._(this._prefs, this._base, this._cookies);
+  Api._(this._prefs, this._base, this._cookies, this._mode);
 
   static const _baseKey = 'commuterlviv.base';
   static const _jarKey = 'commuterlviv.cookies';
@@ -72,6 +94,7 @@ class Api {
       jar == null
           ? <String, String>{}
           : (jsonDecode(jar) as Map<String, dynamic>).cast<String, String>(),
+      SearchMode.named(prefs.getString('commuterlviv.searchMode')),
     );
   }
 
@@ -79,8 +102,52 @@ class Api {
   final HttpClient _http = HttpClient();
   final Map<String, String> _cookies;
   String _base;
+  SearchMode _mode;
 
   String get base => _base;
+
+  /// What this device may ask of the server. Online until a rider chooses
+  /// otherwise; the switch that does is S3.
+  SearchMode get searchMode => _mode;
+
+  Future<void> setSearchMode(SearchMode mode) async {
+    await _keep('searchMode', mode.name);
+    _mode = mode;
+  }
+
+  /// The paths [SearchMode.private] may send. They carry versioned city data,
+  /// the map pack or the account: none carries a fix, a destination, a journey
+  /// or a saved place. `/api/live` is the anonymous snapshot S4 adds and
+  /// `/tiles/pack` the whole map S3 downloads once.
+  static const privateReads = {
+    '/api/health',
+    '/api/me',
+    '/api/catalog',
+    '/api/shapes',
+    '/api/traffic/streets',
+    '/api/offline',
+    '/api/live',
+  };
+
+  /// Account actions that carry no rider data, so a private download can
+  /// still sign in on a server with mandatory accounts.
+  static const privateWrites = {
+    '/api/login',
+    '/api/logout',
+    '/api/register',
+    '/api/password',
+  };
+
+  /// Whether [method] [path] may leave the device in [mode]. The one place
+  /// private mode is decided; every call to [_send] passes through it.
+  static bool allows(SearchMode mode, String method, String path) {
+    if (mode == SearchMode.online) return true;
+    final at = Uri.parse(path).path;
+    if (method == 'GET' || method == 'HEAD') {
+      return privateReads.contains(at) || at.startsWith('/tiles/pack');
+    }
+    return privateWrites.contains(at) || at.startsWith('/api/register/');
+  }
 
   /// What to tell the user about [e], thrown by a call to this server: its own
   /// message, or that it could not be reached.
@@ -108,6 +175,9 @@ class Api {
   };
 
   Uri socketUri() {
+    if (!allows(_mode, 'GET', '/ws')) {
+      throw PrivateRequest('GET', '/ws');
+    }
     final u = Uri.parse('$_base/ws');
     return u.replace(scheme: u.scheme == 'https' ? 'wss' : 'ws');
   }
@@ -144,6 +214,9 @@ class Api {
     Object? body,
     Map<String, String> headers = const {},
   }) async {
+    if (!allows(_mode, method, path)) {
+      throw PrivateRequest(method, path);
+    }
     final req = await _http.openUrl(method, Uri.parse('$_base$path'));
     req.headers.set('Origin', appOrigin);
     if (_cookies.isNotEmpty) req.headers.set('Cookie', _cookieHeader);
@@ -274,10 +347,8 @@ class Api {
   /// per search. [at] is unix seconds, up to 30 days ahead; null is now.
   /// [speed] is how fast you walk on the level, in km/h, and [hurry] how fast
   /// you would to catch a bus, null for not at all. [close] also offers ways
-  /// another beats only narrowly. [pack] lists each ride leg's next
-  /// departures at its board stop, so a missed connection is the next
-  /// departure rather than another search. [report] is the id to [reportPlan]
-  /// this search by, while the server still holds it.
+  /// another beats only narrowly. [report] is the id to [reportPlan] this
+  /// search by, while the server still holds it.
   Future<({List<Journey> options, String? report})> plan(
     LatLng? from,
     LatLng to, {
@@ -287,7 +358,6 @@ class Api {
     double? hurry,
     Set<String> avoid = const {},
     bool close = false,
-    bool pack = true,
   }) async {
     // On board, only the vehicle's id leaves the device
     final origin = aboard != null
@@ -300,8 +370,7 @@ class Api {
           '${hurry == null ? '' : '&hurry=$hurry'}'
           '${at == null ? '' : '&at=$at'}'
           '${avoid.isEmpty ? '' : '&avoid=${avoid.join(',')}'}'
-          '${close ? '&close=1' : ''}'
-          '${pack ? '&pack=1' : ''}',
+          '${close ? '&close=1' : ''}',
     ) as Map<String, dynamic>;
     return (
       options: [

@@ -1,5 +1,6 @@
 /// Where the phone thinks it is. Nothing is asked of the OS until the button
-/// is pressed, and the fix never leaves the device.
+/// is pressed. Following sends no fix, but planning from here, rebuilding a
+/// followed way and route updates do send it to the server.
 ///
 /// The platform half is hand-written (`MainActivity.kt`, `ios/Runner/Here.swift`)
 /// rather than `geolocator`, which would pull Play services and bar F-Droid.

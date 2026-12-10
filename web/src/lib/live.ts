@@ -1,4 +1,5 @@
 import { BASE, catalogTag } from "./api";
+import { searchMode } from "./mode";
 import type { Arrival } from "./types";
 import { decode, DELTA, SNAPSHOT } from "./wire";
 
@@ -115,6 +116,12 @@ export class Live {
   }
 
   private connect() {
+    // Private mode sends no watch: the socket would name the lines followed
+    if (searchMode() === "private") {
+      this.connection = "offline";
+      this.changed();
+      return;
+    }
     const url = new URL(BASE + "/ws", location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(url);

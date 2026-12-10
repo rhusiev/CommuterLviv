@@ -454,8 +454,9 @@ The one cost of that rule is paid by the locate-me button, which is a
 hand-written channel - AOSP's `LocationManager` on Android, `CoreLocation` on
 iOS - rather than the usual package, which brings Play Services with it; see
 `mobile/README.md`. The app asks for the internet permission, and
-for location on the first press of that button or of Follow; the fix never
-leaves the phone.
+for location on the first press of that button or of Follow. Following sends
+no fix; planning from where you are, rebuilding a followed way and route
+updates send it to the planner.
 
 The service needs one line for it: `app://commuterlviv` in `COMMUTERLVIV_ORIGINS`. The
 app is not a web page and has no web origin, and that scheme is one no browser

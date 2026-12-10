@@ -53,24 +53,9 @@ def test_a_next_stop_further_off_than_any_walk_still_stays_on(planner):
     assert (ride.kind, ride.veh, ride.b) == ("ride", VEH, _stop(planner, MIDDLE))
 
 
-def test_a_packed_search_lists_each_rides_next_departures(planner):
-    from commuterlviv.live.state import Arrivals
-
-    end = city._point(city.LENGTH)
-    found, _ = planner.search(DOOR, end, Arrivals(NOW), NOW, pack=True)
-
-    rides = [leg for opt in found["options"] for leg in opt["legs"]
-             if leg["kind"] == "ride"]
-    assert rides
-    for leg in rides:
-        later = leg["later"]
-        assert later == sorted(later) and len(later) <= planner.PACK_LATER
-        assert all(d >= leg["dep"] for d in later)
-        assert later[0] in planner.departures(
-            planner.cat.routes[leg["route"]], planner.cat.stops[leg["a"]], NOW)
-
-
-def test_a_search_without_pack_lists_no_later_departures(planner):
+def test_a_search_lists_no_later_departures(planner):
+    """The wire carries what to ride, not what could be ridden next: later
+    departures belong to a client that plans from the offline bundle."""
     from commuterlviv.live.state import Arrivals
 
     end = city._point(city.LENGTH)
