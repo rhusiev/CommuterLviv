@@ -272,15 +272,23 @@ class Api {
   );
 
   /// Registration mode: `open`, `code` or `closed`. Also settles the tile
-  /// origin and the basemap's generation, so it must run before the map
-  /// builds: the tile cache is kept per generation.
+  /// origin, the basemap's generation and whether the city needs an account,
+  /// so it must run before the map builds: the tile cache is kept per
+  /// generation.
   Future<String> health() async {
     final h = await _call('GET', '/api/health') as Map<String, dynamic>;
+    _accounts = h['accounts'] as bool? ?? true;
     final origin = h['tiles'] == true ? '$_base/tiles' : null;
     setTileOrigin(origin);
     setTileGeneration(origin == null ? null : await _generation(origin));
     return h['registration'] as String? ?? 'code';
   }
+
+  bool _accounts = true;
+
+  /// Whether the server wants an account for city data. False lets a rider
+  /// go on as a guest: everything local works, nothing syncs.
+  bool get accountsRequired => _accounts;
 
   /// The basemap's generation where the deployment keeps its own tiles, which
   /// it moves whenever the tiles change. Null where it does not say: the cache

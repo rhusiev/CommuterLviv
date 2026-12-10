@@ -70,6 +70,11 @@ async function call<T>(path: string, options: RequestInit = {}): Promise<T> {
 const post = <T>(path: string, body?: unknown) =>
   call<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
+/** What a client asks before anyone is signed in: does the city need an
+ * account? False lets a rider go on as a guest, with nothing synced. */
+let accounts = true;
+export const accountsRequired = () => accounts;
+
 export const api = {
   me: (): Promise<Me> => call("/api/me"),
   login: (username: string, password: string, remember: boolean): Promise<{ sets: Sets }> =>
@@ -88,8 +93,11 @@ export const api = {
       remember,
     }),
   /** The one endpoint readable before sign-in */
-  health: (): Promise<{ registration?: string; tiles?: boolean }> =>
-    call("/api/health"),
+  health: async (): Promise<{ registration?: string; tiles?: boolean; accounts?: boolean }> => {
+    const h = await call<{ registration?: string; tiles?: boolean; accounts?: boolean }>("/api/health");
+    accounts = h.accounts ?? true;
+    return h;
+  },
   logout: () => post<void>("/api/logout"),
   password: (oldPassword: string, newPassword: string) =>
     post<void>("/api/password", { old: oldPassword, new: newPassword }),

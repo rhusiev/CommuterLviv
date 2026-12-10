@@ -740,13 +740,14 @@ async def active(request, session):
 
 
 async def health(request):
-    """Public and deliberately thin; `registration` and `tiles` are here
-    because a client needs both before anyone is signed in."""
+    """Public and deliberately thin; `registration`, `tiles` and `accounts` are
+    here because a client needs them before anyone is signed in."""
     app = request.app.state
     return JSONResponse({"ok": app.svc.live.epochs > 0 or app.svc.polls > 0,
                          "uptime": round(time.time() - app.started, 1),
                          "version": __version__,
                          "registration": app.settings.registration,
+                         "accounts": app.settings.require_account,
                          "tiles": app.settings.self_tiles})
 
 

@@ -67,6 +67,7 @@ def _plan_url():
 
 def test_a_guest_reads_the_city_but_owns_nothing(open_client):
     assert open_client.get("/api/health").status_code == 200
+    assert open_client.get("/api/health").json()["accounts"] is False
     assert open_client.get("/api/catalog").status_code == 200
     assert open_client.get("/api/offline").status_code == 200
 
