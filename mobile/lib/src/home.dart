@@ -10,6 +10,7 @@ import 'package:flutter/material.dart' hide Theme;
 import 'package:flutter/material.dart' as material show Theme;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:vector_map_tiles/vector_map_tiles.dart';
 
 import 'api.dart';
@@ -18,7 +19,9 @@ import 'basemap_style.dart';
 import 'follow.dart'
     show Catch, CatchKind, Progress, Stage, StageKind, replacing;
 import 'legs.dart' show LivePlan, betterPlan, liveRows, samePlan, underWay;
-import 'offline.dart' show ensureOfflineBundle;
+import 'offline.dart' show OfflineStore, ensureOfflineBundle;
+import 'plan/local.dart';
+import 'planner.dart';
 import 'replan.dart';
 import 'follow_card.dart';
 import 'followed.dart';
@@ -36,7 +39,6 @@ import 'mine_tab.dart';
 import 'models.dart';
 import 'password_dialog.dart';
 import 'place_card.dart';
-import 'planner.dart';
 import 'quiet_banner.dart';
 import 'refresh.dart';
 import 'server_dialog.dart';
@@ -164,13 +166,49 @@ class _HomeScreenState extends State<HomeScreen> {
   /// One search at a time
   bool _refreshing = false;
 
-  /// The search's answers: the server's, or the offline bundle's once S3
-  /// offers the switch. The screen does not know which.
-  late final Planner _finder = ServerPlanner(widget.api);
+  /// The search's answers: the server's, or the offline bundle's when the
+  /// rider chose private mode and a bundle is held. The screen does not know
+  /// which.
+  late final Planner _serverFinder = ServerPlanner(widget.api);
+  Planner? _localFinder;
+  Planner get _finder => _localFinder ?? _serverFinder;
 
   /// An offline city is held, so times shown without a connection are the
   /// timetable's
   bool _offlineReady = false;
+
+  /// Builds the scheduled planner from the held bundle when private mode is
+  /// chosen. Parsing is synchronous for now; S3 moves it to a worker. A
+  /// bundle that does not load leaves the server planner in place.
+  Future<void> _loadLocal(Catalog catalog) async {
+    if (widget.api.searchMode != SearchMode.private) return;
+    try {
+      final store = OfflineStore(await getApplicationSupportDirectory());
+      final bundle = store.load();
+      if (bundle == null) return;
+      final now = DateTime.now();
+      final day = DateTime(now.year, now.month, now.day);
+      String iso(DateTime d) =>
+          '${d.year.toString().padLeft(4, '0')}-'
+          '${d.month.toString().padLeft(2, '0')}-'
+          '${d.day.toString().padLeft(2, '0')}';
+      final planner = LocalPlanner.fromBundle(
+        bundle,
+        catalog,
+        midnight: day.millisecondsSinceEpoch ~/ 1000,
+        days: [
+          iso(day.subtract(const Duration(days: 1))),
+          iso(day),
+          iso(day.add(const Duration(days: 1))),
+        ],
+      );
+      if (!mounted || widget.api.searchMode != SearchMode.private) return;
+      setState(() => _localFinder = planner);
+    } on Exception {
+      // The server planner stays: a bundle this code cannot read is no reason
+      // to refuse a search that can reach the server.
+    }
+  }
 
   /// A missed ride was said before the progress was known, so the search waits
   /// for the next fix
@@ -295,8 +333,12 @@ class _HomeScreenState extends State<HomeScreen> {
       unawaited(
         ensureOfflineBundle(widget.api).then((ready) {
           if (mounted) setState(() => _offlineReady = ready);
+          if (ready) unawaited(_loadLocal(catalog));
         }),
       );
+      if (widget.api.searchMode == SearchMode.private) {
+        unawaited(_loadLocal(catalog));
+      }
       _push();
       _resume();
       await _carryOldPins(catalog, sets.pins);

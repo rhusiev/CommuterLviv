@@ -84,10 +84,15 @@ class OfflineStore {
   File get _file => File('${dir.path}/offline.json');
   File get _tag => File('${dir.path}/offline.etag');
 
-  /// The bundle held, or null when none was ever downloaded whole.
+  /// The bundle held, or null when none was ever downloaded whole or it names
+  /// a format this build does not read. A client that plans from it checks
+  /// `planner.v` too, before trusting a single time.
   Map<String, dynamic>? load() {
     try {
-      return jsonDecode(_file.readAsStringSync()) as Map<String, dynamic>;
+      final held = jsonDecode(_file.readAsStringSync()) as Map<String, dynamic>;
+      final planner = held['planner'];
+      if (held['v'] != 2 || planner is! Map || planner['v'] != 1) return null;
+      return held;
     } on Exception {
       return null;
     }

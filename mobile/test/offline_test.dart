@@ -91,8 +91,26 @@ void main() {
     final store = OfflineStore(dir);
 
     expect(store.load(), isNull);
-    await store.save('{"v": 1}', 'etag-1');
-    expect(store.load(), {'v': 1});
+    await store.save('{"v": 2, "planner": {"v": 1}}', 'etag-1');
+    expect(store.load(), {
+      'v': 2,
+      'planner': {'v': 1},
+    });
     expect(store.tag, 'etag-1');
+  });
+
+  test('a bundle in a format this build does not read is missing', () async {
+    final dir = await Directory.systemTemp.createTemp('offline');
+    final store = OfflineStore(dir);
+
+    for (final body in [
+      '{"v": 1}',
+      '{"v": 2}',
+      '{"v": 2, "planner": {"v": 2}}',
+      'not json',
+    ]) {
+      await store.save(body, 'etag');
+      expect(store.load(), isNull, reason: body);
+    }
   });
 }
