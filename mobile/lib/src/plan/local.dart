@@ -21,7 +21,13 @@ import 'wire.dart';
 
 /// Plans scheduled journeys from the offline bundle.
 class LocalPlanner implements Planner {
-  LocalPlanner._(this.catalog, this.data, this.routeTypes, this.ctx);
+  LocalPlanner._(
+    this.catalog,
+    this.data,
+    this.routeTypes,
+    this.ctx,
+    this._dayOf,
+  );
 
   final Catalog catalog;
   final BundleData data;
@@ -30,6 +36,10 @@ class LocalPlanner implements Planner {
 
   /// Day views by service-day midnight, as `Timetable.on` caches them.
   final Map<int, List<Pattern>> _days = {};
+
+  /// How a search's instant names its service day. Null is the device's local
+  /// one; a test injects the city's, so nothing depends on the runner's zone.
+  final ({int midnight, List<String> days}) Function(double now)? _dayOf;
 
   /// The last answer's journeys, kept for [backup], by answer identity.
   final Map<PlanAnswer, _Kept> _kept = {};
@@ -47,6 +57,7 @@ class LocalPlanner implements Planner {
     Catalog catalog, {
     required int midnight,
     required List<String> days,
+    ({int midnight, List<String> days}) Function(double now)? dayOf,
   }) {
     final data = readBundle(bundle);
     final planner = LocalPlanner._(
@@ -63,6 +74,7 @@ class LocalPlanner implements Planner {
             ]),
         ],
       ),
+      dayOf,
     );
     planner._days[midnight] = dayPatterns(data, days);
     return planner;
@@ -72,21 +84,30 @@ class LocalPlanner implements Planner {
   /// as it runs on it. Midnight is the device-local one, which keeps the
   /// city's time where the city is, as `bundleDepartures` does.
   (int, List<Pattern>) _on(double now) {
+    final named = _dayOf?.call(now) ?? _localDay(now);
+    final patterns = _days.putIfAbsent(
+      named.midnight,
+      () => dayPatterns(data, named.days),
+    );
+    return (named.midnight, patterns);
+  }
+
+  /// The device's local day, which keeps the city's time where the city is.
+  ({int midnight, List<String> days}) _localDay(double now) {
     final at = DateTime.fromMillisecondsSinceEpoch((now * 1000).toInt());
     final day = DateTime(at.year, at.month, at.day);
-    final midnight = day.millisecondsSinceEpoch ~/ 1000;
-    final patterns = _days.putIfAbsent(midnight, () {
-      String iso(DateTime d) =>
-          '${d.year.toString().padLeft(4, '0')}-'
-          '${d.month.toString().padLeft(2, '0')}-'
-          '${d.day.toString().padLeft(2, '0')}';
-      return dayPatterns(data, [
+    String iso(DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-'
+        '${d.month.toString().padLeft(2, '0')}-'
+        '${d.day.toString().padLeft(2, '0')}';
+    return (
+      midnight: day.millisecondsSinceEpoch ~/ 1000,
+      days: [
         iso(day.subtract(const Duration(days: 1))),
         iso(day),
         iso(day.add(const Duration(days: 1))),
-      ]);
-    });
-    return (midnight, patterns);
+      ],
+    );
   }
 
   @override

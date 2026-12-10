@@ -93,11 +93,33 @@ void main() {
     catalog = _catalog(fixture);
   });
 
+  /// The fixture's service day, whatever zone the test runner is in: the
+  /// planner derives a day per search, so the test states which one it means.
+  ({int midnight, List<String> days}) dayOf(double now) {
+    final base = (fixture['midnight'] as num).toInt();
+    final days = [for (final d in fixture['days'] as List) d as String];
+    final k = ((now - base) / 86400).floor();
+    final day = DateTime.parse(days[1]).add(Duration(days: k));
+    String iso(DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-'
+        '${d.month.toString().padLeft(2, '0')}-'
+        '${d.day.toString().padLeft(2, '0')}';
+    return (
+      midnight: base + k * 86400,
+      days: [
+        iso(day.subtract(const Duration(days: 1))),
+        iso(day),
+        iso(day.add(const Duration(days: 1))),
+      ],
+    );
+  }
+
   LocalPlanner makePlanner() => LocalPlanner.fromBundle(
     bundle,
     catalog,
     midnight: (fixture['midnight'] as num).toInt(),
     days: [for (final d in fixture['days'] as List) d as String],
+    dayOf: dayOf,
   );
 
   LatLng latLng(List<dynamic> p) =>
@@ -127,18 +149,17 @@ void main() {
   test('departures come from the bundle the way they do on the server', () {
     for (final d in fixture['departures'] as List) {
       final dep = d as Map<String, dynamic>;
-      final now = DateTime.fromMillisecondsSinceEpoch(
-        ((dep['now'] as num) * 1000).toInt(),
-      );
+      final days = fixture['days'] as List;
       expect(
         bundleDepartures(
           bundle,
           dep['route'] as String,
           dep['stop'] as String,
-          now,
+          midnight: (fixture['midnight'] as num).toInt(),
+          days: [days[0] as String, days[1] as String],
         ),
         equals([for (final t in dep['dep'] as List) t as int]),
-        reason: '${dep['route']} ${dep['stop']} $now',
+        reason: '${dep['route']} ${dep['stop']}',
       );
     }
   });

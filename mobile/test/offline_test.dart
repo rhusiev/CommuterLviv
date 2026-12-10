@@ -39,31 +39,44 @@ Map<String, dynamic> bundle() => {
   ],
 };
 
-/// A Monday noon, in the device's zone: trip A left today, trip B runs at
-/// the weekend.
-final monday = DateTime(2026, 6, 15, 12);
+/// The service day of the test: a Monday, and the ISO days before and on it.
+final midnight = DateTime(2026, 6, 15).millisecondsSinceEpoch ~/ 1000;
+const days = ['2026-06-14', '2026-06-15'];
 
 void main() {
   test('departures come from the services running that day', () {
-    final at = bundleDepartures(bundle(), 'r1', 's0', monday);
-    final midnight = DateTime(2026, 6, 15);
-
+    final at = bundleDepartures(
+      bundle(),
+      'r1',
+      's0',
+      midnight: midnight,
+      days: days,
+    );
     // Monday: the weekday trip, plus the weekend trip the changed map puts
     // on this Monday as well.
     expect(
       at.map((t) => DateTime.fromMillisecondsSinceEpoch(t * 1000).hour),
       containsAll([8, 9]),
     );
-    expect(at.first, midnight.millisecondsSinceEpoch ~/ 1000 + 8 * 3600);
+    expect(at.first, midnight + 8 * 3600);
   });
 
   test('a pattern ending at the stop does not leave it', () {
-    expect(bundleDepartures(bundle(), 'r1', 's1', monday), isEmpty);
+    expect(
+      bundleDepartures(bundle(), 'r1', 's1', midnight: midnight, days: days),
+      isEmpty,
+    );
   });
 
   test('an unknown route or stop has no departures', () {
-    expect(bundleDepartures(bundle(), 'nope', 's0', monday), isEmpty);
-    expect(bundleDepartures(bundle(), 'r1', 'nope', monday), isEmpty);
+    expect(
+      bundleDepartures(bundle(), 'nope', 's0', midnight: midnight, days: days),
+      isEmpty,
+    );
+    expect(
+      bundleDepartures(bundle(), 'r1', 'nope', midnight: midnight, days: days),
+      isEmpty,
+    );
   });
 
   test('a service the weekly table never names runs nothing', () {
@@ -78,11 +91,13 @@ void main() {
     });
     (dated['services'] as List).add('ghost');
 
-    expect(bundleDepartures(dated, 'r1', 's0', monday), isNotEmpty);
     expect(
-      bundleDepartures(dated, 'r1', 's0', monday),
-      isNot(contains(DateTime(2026, 6, 15).millisecondsSinceEpoch ~/ 1000 +
-          10 * 3600)),
+      bundleDepartures(dated, 'r1', 's0', midnight: midnight, days: days),
+      isNotEmpty,
+    );
+    expect(
+      bundleDepartures(dated, 'r1', 's0', midnight: midnight, days: days),
+      isNot(contains(midnight + 10 * 3600)),
     );
   });
 

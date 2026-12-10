@@ -12,28 +12,23 @@ import 'package:path_provider/path_provider.dart';
 import 'api.dart';
 
 /// What `Planner.departures` does, from the bundle: the timetable's
-/// departures of [route] from [stop] (feed ids) on the service day [now]
-/// falls in, with yesterday's still running past midnight but none of
+/// departures of [route] from [stop] (feed ids) on the service day [midnight]
+/// starts, with yesterday's still running past midnight but none of
 /// tomorrow's, soonest first. A pattern ending at the stop does not leave it.
 ///
-/// Midnight is the device's local one; the timetable's days are the city's,
-/// which is what the device keeps where the city is.
+/// [midnight] is the service day's unix midnight and [days] its yesterday and
+/// today as ISO dates, so the answer does not depend on the device's zone.
 List<int> bundleDepartures(
   Map<String, dynamic> bundle,
   String route,
-  String stop,
-  DateTime now,
-) {
-  final midnight = DateTime(now.year, now.month, now.day);
-  final days = [
-    (day: midnight.subtract(const Duration(days: 1)), shift: -86400),
-    (day: midnight, shift: 0),
-  ];
+  String stop, {
+  required int midnight,
+  required List<String> days,
+}) {
+  final shifts = [(day: days[0], shift: -86400), (day: days[1], shift: 0)];
   final services = [for (final s in bundle['services'] as List) s as String];
-  bool runs(String service, DateTime day) {
-    final key = '${day.year.toString().padLeft(4, '0')}'
-        '${day.month.toString().padLeft(2, '0')}'
-        '${day.day.toString().padLeft(2, '0')}';
+  bool runs(String service, String iso) {
+    final key = iso.replaceAll('-', '');
     final changed =
         (bundle['calendar'] as Map)['changed'] as Map<String, dynamic>;
     final override = (changed[key] as Map?)?[service] as bool?;
@@ -44,13 +39,15 @@ List<int> bundleDepartures(
     // A service the weekly table never names runs nothing — unless the
     // feed has no calendar at all, when everything runs. Like the server.
     if (row == null) return weekly.isEmpty && changed.isEmpty;
-    final days = [for (final d in row[0] as List) d as int];
+    final weekdays = [for (final d in row[0] as List) d as int];
     final first = row[1] as String;
     final last = row[2] as String;
     // DateTime.weekday is 1 Monday .. 7 Sunday; the feed counts 0 Monday.
-    return days.contains(day.weekday - 1) && first.compareTo(key) <= 0 &&
+    return weekdays.contains(DateTime.parse(iso).weekday - 1) &&
+        first.compareTo(key) <= 0 &&
         key.compareTo(last) <= 0;
   }
+
   final out = <int>{};
   for (final p in bundle['patterns'] as List) {
     final pat = p as Map<String, dynamic>;
@@ -61,11 +58,11 @@ List<int> bundleDepartures(
       if (stops[col] != stop) continue;
       final rows = pat['t'] as List;
       final duty = pat['v'] as List;
-      for (final (:day, :shift) in days) {
+      for (final (:day, :shift) in shifts) {
         for (var row = 0; row < rows.length; row++) {
           if (!runs(services[duty[row] as int], day)) continue;
           final at = (((rows[row] as List)[col] as num) + shift).toInt();
-          if (at >= 0) out.add(at + midnight.millisecondsSinceEpoch ~/ 1000);
+          if (at >= 0) out.add(at + midnight);
         }
       }
     }
