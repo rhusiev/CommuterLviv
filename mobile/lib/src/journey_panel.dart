@@ -17,6 +17,7 @@ import 'end_field.dart';
 import 'eta.dart';
 import 'journey_option.dart';
 import 'models.dart';
+import 'planner.dart';
 import 'route_badge.dart';
 import 'sheets.dart';
 import 'strings.dart';
@@ -27,6 +28,7 @@ class JourneyPanel extends StatefulWidget {
   const JourneyPanel({
     super.key,
     required this.api,
+    required this.planner,
     required this.catalog,
     required this.from,
     this.aboard,
@@ -50,6 +52,10 @@ class JourneyPanel extends StatefulWidget {
   });
 
   final Api api;
+
+  /// Answers the searches, from the server or from the offline bundle
+  final Planner planner;
+
   final Catalog catalog;
   final LatLng? from;
 
@@ -100,14 +106,13 @@ class _JourneyPanelState extends State<JourneyPanel> {
   String? _report;
   String? _reportSaid;
 
-  /// The search's name for its backups, which reporting it leaves alone; the
-  /// backups fetched as options of their own, by the option, leg and backup
-  /// they came from; and the option of the search's each was built from
-  ({String? id, Map<String, Journey> built, Map<Journey, int> from}) _held = (
-    id: null,
-    built: {},
-    from: {},
-  );
+  /// The answer shown, which names its backups while the server or the bundle
+  /// still holds it; the backups fetched as options of their own, by the
+  /// option, leg and backup they came from; and the option of the answer's
+  /// each was built from
+  PlanAnswer? _answer;
+  Map<String, Journey> _built = {};
+  Map<Journey, int> _from = {};
 
   /// What the points picked by name were called, so they keep reading so
   final _names = <LatLng, String>{};
@@ -163,7 +168,9 @@ class _JourneyPanelState extends State<JourneyPanel> {
     _options = null;
     _failed = null;
     _report = _reportSaid = null;
-    _held = (id: null, built: {}, from: {});
+    _answer = null;
+    _built = {};
+    _from = {};
     _show(null);
   }
 
@@ -250,7 +257,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
       _failed = null;
     });
     try {
-      final got = await widget.api.plan(
+      final got = await widget.planner.plan(
         from,
         to,
         aboard: aboard,
@@ -265,7 +272,9 @@ class _JourneyPanelState extends State<JourneyPanel> {
         _options = got.options;
         _report = got.report;
         _reportSaid = null;
-        _held = (id: got.report, built: {}, from: {});
+        _answer = got;
+        _built = {};
+        _from = {};
       });
       _show(null);
     } on Exception catch (e) {
@@ -290,22 +299,21 @@ class _JourneyPanelState extends State<JourneyPanel> {
     final options = _options ?? const <Journey>[];
     final riding = j.legs[pick.leg].backups[pick.n].option;
     if (riding >= 0) return _showNow(options[riding]);
-    final kept = _held;
-    final option = kept.from[j] ?? options.indexOf(j);
+    final kept = _answer;
+    final option = _from[j] ?? options.indexOf(j);
     final way = '$option ${pick.leg} ${pick.n}';
-    var got = kept.built[way];
+    var got = _built[way];
     if (got == null) {
-      final id = kept.id;
-      if (id == null) return txt.searchAgain;
+      if (kept == null) return txt.searchAgain;
       try {
-        got = await widget.api.backup(id, option, pick.leg, pick.n);
+        got = await widget.planner.backup(kept, option, pick.leg, pick.n);
       } on Exception catch (e) {
         return widget.api.failure(e);
       }
       // a search made meanwhile has options of its own
-      if (!mounted || !identical(_held.built, kept.built)) return null;
-      kept.built[way] = got;
-      kept.from[got] = option;
+      if (!mounted || !identical(_answer, kept)) return null;
+      _built[way] = got;
+      _from[got] = option;
       _options = [...options, got];
     }
     return _showNow(got);
