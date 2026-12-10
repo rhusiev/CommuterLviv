@@ -110,7 +110,7 @@ void main() {
       final answer = await planner.plan(
         latLng(caseMap['from'] as List),
         latLng(caseMap['to'] as List),
-        at: (caseMap['at'] as num).toInt(),
+        at: (caseMap['at'] as num).toDouble(),
         speed: (caseMap['speed'] as num).toDouble(),
         hurry: (caseMap['hurry'] as num?)?.toDouble(),
         avoid: {for (final a in caseMap['avoid'] as List) a as String},
@@ -200,7 +200,7 @@ void main() {
     final answer = await planner.plan(
       latLng(caseMap['from'] as List),
       latLng(caseMap['to'] as List),
-      at: (caseMap['at'] as num).toInt(),
+      at: (caseMap['at'] as num).toDouble(),
       speed: (caseMap['speed'] as num).toDouble(),
       hurry: (caseMap['hurry'] as num?)?.toDouble(),
       avoid: {for (final a in caseMap['avoid'] as List) a as String},

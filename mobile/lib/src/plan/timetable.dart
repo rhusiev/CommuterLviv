@@ -66,17 +66,18 @@ bool runsOn(
   Map<String, List<dynamic>> weekly,
   Map<String, Map<String, bool>> changed,
 ) {
-  final override = changed[day]?[service];
+  final key = day.replaceAll('-', '');
+  final override = changed[key]?[service];
   if (override != null) return override;
   final row = weekly[service];
   if (row == null) return weekly.isEmpty && changed.isEmpty;
   final days = [for (final d in row[0] as List) (d as num).toInt()];
   final first = row[1] as String;
   final last = row[2] as String;
-  // The bundle counts 0 Monday; the ISO date compares as a string.
+  // The bundle counts 0 Monday; the undashed date compares as a string.
   return days.contains(_weekday(day)) &&
-      first.compareTo(day) <= 0 &&
-      day.compareTo(last) <= 0;
+      first.compareTo(key) <= 0 &&
+      key.compareTo(last) <= 0;
 }
 
 /// Monday is 0, Sunday 6, from an ISO `yyyy-MM-dd` date.

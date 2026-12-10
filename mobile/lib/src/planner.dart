@@ -24,7 +24,9 @@ abstract interface class Planner {
     LatLng? from,
     LatLng to, {
     Aboard? aboard,
-    int? at,
+    // Unix seconds, fractional: the search runs on exactly this instant.
+    // Whole seconds from the panel; the server wire takes whole seconds.
+    num? at,
     required double speed,
     double? hurry,
     Set<String> avoid = const {},
@@ -47,7 +49,7 @@ class ServerPlanner implements Planner {
     LatLng? from,
     LatLng to, {
     Aboard? aboard,
-    int? at,
+    num? at,
     required double speed,
     double? hurry,
     Set<String> avoid = const {},
@@ -57,7 +59,7 @@ class ServerPlanner implements Planner {
       from,
       to,
       aboard: aboard,
-      at: at,
+      at: at?.toInt(),
       speed: speed,
       hurry: hurry,
       avoid: avoid,

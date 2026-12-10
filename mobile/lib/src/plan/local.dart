@@ -21,21 +21,15 @@ import 'wire.dart';
 
 /// Plans scheduled journeys from the offline bundle.
 class LocalPlanner implements Planner {
-  LocalPlanner._(
-    this.catalog,
-    this.data,
-    this.patterns,
-    this.routeTypes,
-    this.ctx,
-    this.midnight,
-  );
+  LocalPlanner._(this.catalog, this.data, this.routeTypes, this.ctx);
 
   final Catalog catalog;
   final BundleData data;
-  final List<Pattern> patterns;
   final Map<String, String> routeTypes;
   final WireContext ctx;
-  final int midnight;
+
+  /// Day views by service-day midnight, as `Timetable.on` caches them.
+  final Map<int, List<Pattern>> _days = {};
 
   /// The last answer's journeys, kept for [backup], by answer identity.
   final Map<PlanAnswer, _Kept> _kept = {};
@@ -44,9 +38,10 @@ class LocalPlanner implements Planner {
   ///
   /// Throws a [StateError] naming the first thing it refuses: a bundle or
   /// planner format it does not know, or constants its own code does not
-  /// share. [midnight] is the service day's unix midnight and [days] its
-  /// yesterday, today and tomorrow as ISO dates, so the port never guesses
-  /// a timezone.
+  /// share. [midnight] and [days] warm the day cache for that service day;
+  /// every search still derives its own service day from its time, so a
+  /// search days out runs on that day's timetable, as `Planner.journeys`
+  /// does through `Timetable.on`.
   factory LocalPlanner.fromBundle(
     Map<String, dynamic> bundle,
     Catalog catalog, {
@@ -54,11 +49,9 @@ class LocalPlanner implements Planner {
     required List<String> days,
   }) {
     final data = readBundle(bundle);
-    final patterns = dayPatterns(data, days);
-    return LocalPlanner._(
+    final planner = LocalPlanner._(
       catalog,
       data,
-      patterns,
       {for (final r in catalog.routes) r.id: r.type},
       WireContext(
         catalog: catalog,
@@ -70,8 +63,30 @@ class LocalPlanner implements Planner {
             ]),
         ],
       ),
-      midnight,
     );
+    planner._days[midnight] = dayPatterns(data, days);
+    return planner;
+  }
+
+  /// The service day [now] falls in: its unix midnight and the timetable
+  /// as it runs on it. Midnight is the device-local one, which keeps the
+  /// city's time where the city is, as `bundleDepartures` does.
+  (int, List<Pattern>) _on(double now) {
+    final at = DateTime.fromMillisecondsSinceEpoch((now * 1000).toInt());
+    final day = DateTime(at.year, at.month, at.day);
+    final midnight = day.millisecondsSinceEpoch ~/ 1000;
+    final patterns = _days.putIfAbsent(midnight, () {
+      String iso(DateTime d) =>
+          '${d.year.toString().padLeft(4, '0')}-'
+          '${d.month.toString().padLeft(2, '0')}-'
+          '${d.day.toString().padLeft(2, '0')}';
+      return dayPatterns(data, [
+        iso(day.subtract(const Duration(days: 1))),
+        iso(day),
+        iso(day.add(const Duration(days: 1))),
+      ]);
+    });
+    return (midnight, patterns);
   }
 
   @override
@@ -79,7 +94,7 @@ class LocalPlanner implements Planner {
     LatLng? from,
     LatLng to, {
     Aboard? aboard,
-    int? at,
+    num? at,
     required double speed,
     double? hurry,
     Set<String> avoid = const {},
@@ -90,12 +105,12 @@ class LocalPlanner implements Planner {
         'aboard searches ride a tracked vehicle: live planning stays on the server in this release',
       );
     }
-    final now = (at ?? DateTime.now().millisecondsSinceEpoch ~/ 1000)
-        .toDouble();
+    final now = (at ?? DateTime.now().millisecondsSinceEpoch / 1000).toDouble();
+    final (midnight, day) = _on(now);
     final pace = usualKmh / speed;
     final pacedStands = _pacedStands(data.stands, pace);
     final found = search.planJourneys(
-      patterns: patterns,
+      patterns: day,
       walk: data.walk.paced(pace),
       transfers: data.transfers.paced(pace),
       stands: pacedStands,

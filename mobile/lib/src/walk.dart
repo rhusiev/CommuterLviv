@@ -5,16 +5,110 @@
 library;
 
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:latlong2/latlong.dart';
 
 /// Equirectangular distance in metres, exact enough over a city block. The
 /// cosine of the mean latitude; the coordinates themselves stay in degrees.
 double metres(double lat1, double lon1, double lat2, double lon2) {
-  final k = math.cos((lat1 + lat2) / 2 * math.pi / 180);
+  final k = math.cos((lat1 + lat2) / 2 * (math.pi / 180));
   final dLat = (lat2 - lat1) * Walk.latM;
   final dLon = (lon2 - lon1) * Walk.latM * k;
-  return math.sqrt(dLat * dLat + dLon * dLon);
+  return _hypot(dLat, dLon);
+}
+
+/// `hypot(x, y)` rounded once, like the C library numpy calls: the two
+/// directions of one segment tie in exact arithmetic, and the naive
+/// `sqrt(x*x + y*y)` rounds twice and can put the reverse edge nearer,
+/// which then walks the segment's directional Tobler seconds the wrong way.
+/// The squares are exact in [BigInt]; the root is correctly rounded.
+double _hypot(double x, double y) {
+  if (x.isNaN || y.isNaN) return double.nan;
+  final ax = x.abs();
+  final ay = y.abs();
+  if (ax.isInfinite || ay.isInfinite) return double.infinity;
+  if (ax == 0.0) return ay;
+  if (ay == 0.0) return ax;
+  final (mx, ex) = _frexp(ax);
+  final (my, ey) = _frexp(ay);
+  final ex2 = 2 * ex;
+  final ey2 = 2 * ey;
+  final k = ex2 < ey2 ? ex2 : ey2;
+  final s = (mx * mx << (ex2 - k)) + (my * my << (ey2 - k));
+  final BigInt n;
+  final int q;
+  if (k.isEven) {
+    n = s;
+    q = k ~/ 2;
+  } else {
+    n = s << 1;
+    q = (k - 1) ~/ 2;
+  }
+  // sqrt(n) * 2^q: the root of `n << 128` to the unit, the dropped 64 bits
+  // plus the remainder settling the last bit below.
+  const p = 64;
+  final m = n << (2 * p);
+  final r = _isqrt(m);
+  final rem = m - r * r;
+  final l = r.bitLength;
+  var e2 = q + l - 1 - p;
+  if (e2 > 1023) return double.infinity;
+  if (e2 < -1022) {
+    // Denormal range, only for tiny inputs, so scaling up is exact and the
+    // way down rounds the single inexact step, as IEEE asks.
+    const up = 600;
+    return _hypot(ax * _pow2(up), ay * _pow2(up)) / _pow2(up);
+  }
+  final drop = l - 54;
+  final kept = (r >> drop).toInt();
+  final sticky =
+      (r & ((BigInt.one << drop) - BigInt.one)) != BigInt.zero ||
+      rem != BigInt.zero;
+  var m53 = kept >> 1;
+  if ((kept & 1) == 1 && (sticky || (m53 & 1) == 1)) {
+    m53 += 1;
+    if (m53 == (1 << 53)) {
+      m53 = 1 << 52;
+      e2 += 1;
+      if (e2 > 1023) return double.infinity;
+    }
+  }
+  final bits = ((e2 + 1023) << 52) | (m53 - (1 << 52));
+  final bd = ByteData(8)..setUint64(0, bits);
+  return bd.getFloat64(0);
+}
+
+/// [v] as an exact integer mantissa times a power of two.
+(BigInt, int) _frexp(double v) {
+  final bd = ByteData(8)..setFloat64(0, v);
+  final u = bd.getUint64(0);
+  final e = (u >> 52) & 0x7ff;
+  final f = u & 0xFFFFFFFFFFFFF;
+  if (e == 0) return (BigInt.from(f), -1074);
+  return (BigInt.from(f | 0x10000000000000), e - 1075);
+}
+
+/// The floor of the square root of [n].
+BigInt _isqrt(BigInt n) {
+  if (n <= BigInt.zero) return BigInt.zero;
+  var x = BigInt.one << ((n.bitLength + 1) >> 1);
+  for (;;) {
+    final y = (x + n ~/ x) >> 1;
+    if (y >= x) {
+      while (x * x > n) {
+        x -= BigInt.one;
+      }
+      return x;
+    }
+    x = y;
+  }
+}
+
+/// 2.0 raised to [s], exact.
+double _pow2(int s) {
+  final bd = ByteData(8)..setUint64(0, (1023 + s) << 52);
+  return bd.getFloat64(0);
 }
 
 double _orient(
@@ -61,8 +155,7 @@ class Spot {
   /// Seconds from this spot's point to the other's along their shared edge,
   /// which the graph cannot see, or infinity on different edges.
   double along(Spot other) {
-    if (!((u == other.u && v == other.v) ||
-        (u == other.v && v == other.u))) {
+    if (!((u == other.u && v == other.v) || (u == other.v && v == other.u))) {
       return double.infinity;
     }
     final t2 = other.u == u ? other.t : 1 - other.t;
@@ -202,22 +295,8 @@ class Walk {
         w[2],
         w[3],
       );
-      final d3 = _orient(
-        w[0],
-        w[1],
-        w[2],
-        w[3],
-        a.latitude,
-        a.longitude,
-      );
-      final d4 = _orient(
-        w[0],
-        w[1],
-        w[2],
-        w[3],
-        b.latitude,
-        b.longitude,
-      );
+      final d3 = _orient(w[0], w[1], w[2], w[3], a.latitude, a.longitude);
+      final d4 = _orient(w[0], w[1], w[2], w[3], b.latitude, b.longitude);
       if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) &&
           ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
         return true;
@@ -245,7 +324,7 @@ class Walk {
         es.add(e);
       }
     }
-    final k = latM * math.cos(lat * math.pi / 180);
+    final k = latM * math.cos(lat * (math.pi / 180));
     final here = LatLng(lat, lon);
     final ts = List<double>.filled(us.length, 0);
     final dists = List<double>.filled(us.length, 0);
@@ -260,10 +339,13 @@ class Walk {
       ts[i] = t;
       final ex = ux + t * dx;
       final ey = uy + t * dy;
-      dists[i] = math.sqrt(ex * ex + ey * ey);
+      dists[i] = _hypot(ex, ey);
     }
     final walls = _walls(lat, lon, within);
-    // Nearest first; ties keep the lower edge, like the stable argsort.
+    // Nearest first; `_hypot` rounds once like numpy's, so distances compare
+    // exactly as the stable argsort in `walk.attach` compares them, and the
+    // candidate index settles the exact ties between the two directions of
+    // one segment.
     final order = List<int>.generate(us.length, (i) => i)
       ..sort((a, b) {
         final c = dists[a].compareTo(dists[b]);
@@ -428,7 +510,7 @@ class Walk {
     if (wall.isEmpty) return const [];
     // A cell is narrower east to west than north to south, so a join up to
     // `within` long needs more cells across than along.
-    final across = cell * latM * math.cos(lat * math.pi / 180);
+    final across = cell * latM * math.cos(lat * (math.pi / 180));
     final r = (within / math.min(cell * latM, across)).toInt() + 1;
     final cy = (lat / cell).toInt();
     final cx = (lon / cell).toInt();

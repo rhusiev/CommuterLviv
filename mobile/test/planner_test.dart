@@ -23,7 +23,7 @@ class _Planner implements Planner {
     LatLng? from,
     LatLng to, {
     Aboard? aboard,
-    int? at,
+    num? at,
     required double speed,
     double? hurry,
     Set<String> avoid = const {},
