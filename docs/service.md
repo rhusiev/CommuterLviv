@@ -108,7 +108,9 @@ seconds since the service day's midnight, stops and routes feed ids, services
 index into `services`; the calendar carries the weekly rows and the date
 exceptions `Calendar.runs` reads. `patterns` hold every pattern's stops, times
 and services; `transfers` the stop-to-stop table; `at` each stop's step onto
-the footpaths; `walk` the footpath graph itself (`lat`, `lon`, `to`, `start`,
+the footpaths (a stop off the graph has `u` -1 and its own latitude and
+longitude, since the body is strict JSON); `walk` the footpath graph itself
+(`lat`, `lon`, `to`, `start`,
 wall segments `wall`, and `secs`, each edge's seconds bent by Tobler
 slopes, so the phone needs no elevation). Coordinates are rounded to a
 centimetre, seconds to a hundredth. `planner` names the local planner's
