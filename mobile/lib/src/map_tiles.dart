@@ -1,6 +1,6 @@
-/// Where the basemap is kept between runs. `vector_map_tiles` defaults to the
-/// temporary directory, which on Android the system empties at will, so tiles
-/// go under application support instead.
+/// Where the basemap is kept between runs. Tiles are downloaded again when
+/// the application cache is wiped, which costs only time; and that is the
+/// cache "Clear cache" empties, without the logout that "Clear data" causes.
 library;
 
 import 'dart:io';
@@ -19,8 +19,17 @@ const tileDiskBytes = 200 * 1024 * 1024;
 const tileMemoryBytes = 32 * 1024 * 1024;
 const tileMemoryCount = 50;
 
-Future<Directory> tileCache() async =>
-    tileCacheIn(await getApplicationSupportDirectory());
+Future<Directory> tileCache() async {
+  // Tiles kept under application support before this move would sit there
+  // unread, up to the whole 200 MB allowance
+  final support = await getApplicationSupportDirectory();
+  try {
+    await Directory('${support.path}/tiles').delete(recursive: true);
+  } on FileSystemException {
+    // nothing kept there
+  }
+  return tileCacheIn(await getApplicationCacheDirectory());
+}
 
 /// The cache of the basemap's current generation, under [base], with the tiles
 /// of every other generation dropped: they are of a map nobody is served now.

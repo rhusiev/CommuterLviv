@@ -268,16 +268,17 @@ zoom tested first. Rotation's win set is widened to `MultiFingerGesture.all`,
 because the default lets a won rotation lock zooming out until the fingers
 lift. `test/map_gestures_test.dart` drives two pointers through both cases.
 
-**The basemap outlives the cache directory.** `vector_map_tiles` keeps its
-rendered tiles under the temporary directory by default, which on Android is
-the cache the system empties whenever it wants space - so the city a rider
-downloaded yesterday is gone exactly when there is no signal to fetch it again.
-`lib/src/map_tiles.dart` points `cacheFolder` at a `tiles` folder under
-application support instead, 200 MB kept for 90 days, with 32 MB of tile bytes
-and 50 parsed tiles in memory. `flutter analyze` calls that assignment an error
-and is wrong: it resolves the package's conditional export to the web stub,
-where `Directory` is a `String`, while the compiler picks the `dart:io` one.
-Hence the `ignore` comment at the call in `home.dart`.
+**The basemap lives in the application cache.** `vector_map_tiles` keeps its
+rendered tiles under the temporary directory by default;
+`lib/src/map_tiles.dart` points `cacheFolder` at a `tiles` folder under the
+application cache instead, 200 MB kept for 90 days, with 32 MB of tile bytes
+and 50 parsed tiles in memory. Tiles are downloaded again whenever the cache is
+wiped, which costs only time. The account and the offline bundle live outside
+the cache, so Android's "Clear cache" empties the map and leaves them; "Clear
+data" wipes both and logs the rider out. `flutter analyze` calls that
+assignment an error and is wrong: it resolves the package's conditional export
+to the web stub, where `Directory` is a `String`, while the compiler picks the
+`dart:io` one. Hence the `ignore` comment at the call in `home.dart`.
 
 **The language switches without a restart.** `txt` is a top-level value, not an
 inherited widget, so a widget says whatever `txt` said when it was last built.
