@@ -36,6 +36,7 @@ import 'mine_tab.dart';
 import 'models.dart';
 import 'password_dialog.dart';
 import 'place_card.dart';
+import 'planner.dart';
 import 'quiet_banner.dart';
 import 'refresh.dart';
 import 'server_dialog.dart';
@@ -163,6 +164,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// One search at a time
   bool _refreshing = false;
 
+  /// The search's answers: the server's, or the offline bundle's once S3
+  /// offers the switch. The screen does not know which.
+  late final Planner _finder = ServerPlanner(widget.api);
+
   /// An offline city is held, so times shown without a connection are the
   /// timetable's
   bool _offlineReady = false;
@@ -288,11 +293,9 @@ class _HomeScreenState extends State<HomeScreen> {
       // The offline city revalidates itself in the background: a fresh
       // server answers 304 and nothing is downloaded.
       unawaited(
-        ensureOfflineBundle(widget.api).then(
-          (ready) {
-            if (mounted) setState(() => _offlineReady = ready);
-          },
-        ),
+        ensureOfflineBundle(widget.api).then((ready) {
+          if (mounted) setState(() => _offlineReady = ready);
+        }),
       );
       _push();
       _resume();
@@ -673,9 +676,9 @@ class _HomeScreenState extends State<HomeScreen> {
       _follow(next);
       return;
     }
-    final ({List<Journey> options, String? report}) answer;
+    final PlanAnswer answer;
     try {
-      answer = await widget.api.plan(
+      answer = await _finder.plan(
         here,
         followed.to,
         speed: widget.api.walkSpeed,
@@ -735,9 +738,9 @@ class _HomeScreenState extends State<HomeScreen> {
         ).lastOrNull?.arr ??
         followed.journey.arr;
     _refreshing = true;
-    final ({List<Journey> options, String? report}) answer;
+    final PlanAnswer answer;
     try {
-      answer = await widget.api.plan(
+      answer = await _finder.plan(
         veh == null ? here!.point : null,
         followed.to,
         aboard: veh == null
@@ -1484,6 +1487,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: JourneyPanel(
           key: _plannerKey,
           api: widget.api,
+          planner: _finder,
           catalog: catalog,
           from: _from,
           aboard: _aboard,
