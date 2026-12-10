@@ -151,8 +151,11 @@ class Api {
 
   /// What to tell the user about [e], thrown by a call to this server: its own
   /// message, or that it could not be reached.
-  String failure(Exception e) =>
-      e is ApiError ? e.message : txt.unreachable(_base);
+  String failure(Exception e) => switch (e) {
+    ApiError() => e.message,
+    PrivateRequest() => txt.privateNoCity,
+    _ => txt.unreachable(_base),
+  };
 
   /// Drops everything held for the old server. False when the address did not change.
   Future<bool> setBase(String value) async {

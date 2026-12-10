@@ -38,6 +38,10 @@ void main() {
     );
   });
 
+  test('a request private mode refused names the missing offline city', () {
+    expect(api.failure(PrivateRequest('GET', '/api/plan')), txt.privateNoCity);
+  });
+
   test(
     'the search mode is online until chosen, and kept once chosen',
     () async {

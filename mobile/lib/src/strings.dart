@@ -58,6 +58,7 @@ class Strings {
     required this.findStop,
     required this.tryAgain,
     required this.offlineLabel,
+    required this.privateNoCity,
     required this.filterRoutes,
     required this.clear,
     required this.saveAsSet,
@@ -300,6 +301,7 @@ class Strings {
   /// Shown while the socket is away and a journey is followed: times are
   /// the timetable's, not tracked.
   final String offlineLabel;
+  final String privateNoCity;
   final String filterRoutes;
   final String clear;
   final String saveAsSet;
@@ -579,6 +581,7 @@ const _en = Strings(
   findStop: 'Find a stop or a place',
   tryAgain: 'Try again',
   offlineLabel: 'Offline – scheduled times',
+  privateNoCity: 'Private mode: the offline city is not downloaded yet',
   filterRoutes: 'Filter routes',
   clear: 'Clear',
   saveAsSet: 'Save as a set',
@@ -883,6 +886,7 @@ const _uk = Strings(
   findStop: 'Зупинка або місце',
   tryAgain: 'Спробувати ще',
   offlineLabel: 'Офлайн — за розкладом',
+  privateNoCity: 'Приватний режим: офлайн-місто ще не завантажено',
   filterRoutes: 'Пошук маршруту',
   clear: 'Очистити',
   saveAsSet: 'Зберегти як набір',
