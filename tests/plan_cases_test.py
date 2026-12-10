@@ -1,0 +1,166 @@
+"""The offline bundle and the planner's answers on the made-up city, as the
+clients' ports are checked against: one file both the Dart and the TypeScript
+planner tests read. Writes `tests/plan_cases.json`.
+
+Each case is a search the local planner must answer exactly as the server's
+does - same options, order, legs, stops, backups and times. `pts` is left out:
+where a leg is drawn is a rendering concern, and the ports draw from the same
+walk graph separately.
+
+The bundle carries the planner's constants, and this test checks them against
+the modules, so a changed limit breaks here before it silently changes what a
+client computes.
+"""
+import datetime
+import json
+from pathlib import Path
+
+import pytest
+
+from commuterlviv import localtime, plan
+from commuterlviv.live.state import Arrivals
+
+from . import city
+from .streets import DOOR
+
+NOW = city.at(city.SEARCH_AT)
+OUT = Path(__file__).parent.parent / "tests" / "plan_cases.json"
+
+
+def _stripped(answer):
+    """The answer as the clients compare it: every leg without its points."""
+    options = []
+    for opt in answer["options"]:
+        legs = [{k: v for k, v in leg.items() if k != "pts"}
+                for leg in opt["legs"]]
+        options.append({**opt, "legs": legs})
+    return {"t": answer["t"], "options": options}
+
+
+def _cases():
+    end = city._point(city.LENGTH)
+    middle = city._point(city.GAP_M * (city.STOPS // 2))
+    near = city._point(city.GAP_M)
+    out = [
+        ("door to the far end", DOOR, end, NOW, 4.5, None, (), False),
+        ("door to the far end, hurrying", DOOR, end, NOW, 4.5, 10.0, (),
+         False),
+        ("door to the far end, walking fast", DOOR, end, NOW, 6.5, None, (),
+         False),
+        ("door to the far end, leaving later", DOOR, end, NOW + 1800, 4.5,
+         None, (), False),
+        ("door to the far end, close options", DOOR, end, NOW, 4.5, None, (),
+         True),
+        ("door to the middle stop", DOOR, middle, NOW, 4.5, None, (), False),
+        ("door to the next stop", DOOR, near, NOW, 4.5, None, (), False),
+        ("door to the door", DOOR, DOOR, NOW, 4.5, None, (), False),
+        ("door to the far end, no buses", DOOR, end, NOW, 4.5, None, ("bus",),
+         False),
+        ("door to the far end at night", DOOR, end, city.at(city.NIGHT), 4.5,
+         None, (), False),
+    ]
+    return out
+
+
+@pytest.fixture
+def fixture_data(planner):
+    bundle = planner.bundle(NOW)
+    assert bundle["v"] == 2
+    assert bundle["planner"]["v"] == 1
+    constants = bundle["planner"]["constants"]
+    assert constants == {
+        "changeAhead": list(plan.CHANGE_AHEAD),
+        "changeSlack": list(plan.CHANGE_SLACK),
+        "backupWindow": plan.BACKUP_WINDOW,
+        "grace": plan.GRACE,
+        "hurryWalkM": plan.HURRY_WALK_M,
+        "nearTie": plan.NEAR_TIE,
+        "closeS": plan.CLOSE_S,
+        "detour": plan.DETOUR,
+        "firstWalk": plan.FIRST_WALK,
+        "longestWalk": plan.LONGEST_WALK,
+        "rounds": plan.ROUNDS,
+        "walkCaps": list(plan.WALK_CAPS),
+        "transferCap": plan.TRANSFER_CAP,
+        "keep": plan.KEEP,
+    }
+    _, midnight = plan._seconds_since_midnight(NOW)
+    day = datetime.datetime.fromtimestamp(midnight, localtime.TZ).date()
+    cases = []
+    for name, origin, dest, at, speed, hurry, avoid, close in _cases():
+        answer, _ = planner.search(origin, dest, None, at, speed, hurry,
+                                   frozenset(avoid), close)
+        cases.append({
+            "name": name,
+            "from": list(origin),
+            "to": list(dest),
+            "at": at,
+            "speed": speed,
+            "hurry": hurry,
+            "avoid": list(avoid),
+            "close": close,
+            "answer": _stripped(answer),
+        })
+    departures = [
+        {"route": route, "stop": stop, "now": now,
+         "dep": planner.departures(route, stop, now)}
+        for route, stop, now in [
+            ("r1", "s0", NOW), ("r1", "s2", NOW), ("r1", "s4", NOW),
+            ("r1", "s0", city.at(city.NIGHT)),
+        ]
+    ]
+    return {
+        "now": NOW,
+        "midnight": midnight,
+        "days": [(day + datetime.timedelta(days=d)).isoformat()
+                 for d in (-1, 0, 1)],
+        "bundle": bundle,
+        "cases": cases,
+        "departures": departures,
+    }
+
+
+def test_the_fixture_is_written_and_reread(fixture_data):
+    OUT.write_text(json.dumps(fixture_data, separators=(",", ":")))
+    reread = json.loads(OUT.read_text())
+
+    assert reread["bundle"]["v"] == 2
+    assert reread["cases"], "no searches in the fixture"
+    assert reread["days"][1] == datetime.datetime(2026, 10, 5).date().isoformat()
+    for case in reread["cases"]:
+        assert case["answer"]["options"], case["name"]
+        for opt in case["answer"]["options"]:
+            assert all("pts" not in leg for leg in opt["legs"])
+
+
+def test_the_local_answer_is_stable_across_runs(planner, fixture_data):
+    """The same search twice, as the fixture carries it: nothing in a scheduled
+    search depends on the wall clock."""
+    case = fixture_data["cases"][0]
+    answer, _ = planner.search(tuple(case["from"]), tuple(case["to"]), None,
+                               case["at"], case["speed"], case["hurry"],
+                               frozenset(case["avoid"]), case["close"])
+
+    assert _stripped(answer) == case["answer"]
+
+
+def test_a_scheduled_search_stands_on_the_timetable(planner):
+    end = city._point(city.LENGTH)
+    answer, _ = planner.search(DOOR, end, None, NOW, 4.5, None, frozenset(),
+                               False)
+
+    confidences = {leg.get("confidence") for opt in answer["options"]
+                   for leg in opt["legs"] if leg["kind"] == "ride"}
+    assert confidences <= {"schedule"}
+    assert all(leg.get("live") is False for opt in answer["options"]
+               for leg in opt["legs"] if leg["kind"] == "ride")
+
+
+def test_a_search_with_live_arrivals_still_answers_the_same_shape(planner):
+    """S4's snapshot feeds the same search; with none, the timetable alone is
+    enough (the parity contract the clients are held to)."""
+    end = city._point(city.LENGTH)
+    answer, _ = planner.search(DOOR, end, Arrivals(NOW), NOW, 4.5, None,
+                               frozenset(), False)
+
+    assert answer["options"]

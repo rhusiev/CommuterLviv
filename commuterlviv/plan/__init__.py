@@ -23,10 +23,10 @@ keeps working.
 from .cache import load
 from .cli import _clock, main
 from .journey import CONFIDENCE, Aboard, Backup, Journey, Leg
-from .ranking import NEAR_TIE
-from .scan import (BACKUP_WINDOW, CHANGE_AHEAD, CHANGE_SLACK, GRACE, _Profile,
-                   change_slack)
-from .search import (DETOUR, FIRST_WALK, LONGEST_WALK, ROUNDS, WALK_CAPS,
+from .ranking import CLOSE_S, NEAR_TIE
+from .scan import (BACKUP_WINDOW, CHANGE_AHEAD, CHANGE_SLACK, GRACE,
+                   HURRY_WALK_M, _Profile, change_slack)
+from .search import (DETOUR, FIRST_WALK, KEEP, LONGEST_WALK, ROUNDS, WALK_CAPS,
                      _rushed, journeys)
 # `Pattern` too: a timetable cached before the split names it as `plan.Pattern`
 from .timetable import Pattern, Timetable, _seconds_since_midnight

@@ -869,8 +869,10 @@ saved-data routes - `/api/me`, `/api/pins`, `/api/places`, `/api/sets*`,
 `/api/report`, `/api/backup`, `/api/password`, `/api/logout` and
 `/api/status`: those keep answering 401 "Sign in", and `/api/me` invents no
 guest account. A guest's socket is never rechecked, since there is no session
-to lose. The per-IP API guard still binds a guest, and the search guard binds
-them by address, so an open city still refuses to be hurried.
+to lose, and all guests together hold at most 64 sockets (`MAX_GUESTS`) so an
+open server still refuses to be crowded. The per-IP API guard still binds a
+guest, and the search guard binds them by address, so an open city still
+refuses to be hurried.
 
 Registration is `COMMUTERLVIV_REGISTRATION=open|code|closed`, `code` by default.
 Under `code` there is no way in without a link an admin minted: `admin invite`

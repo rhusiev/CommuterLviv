@@ -26,7 +26,10 @@ HURRIED = 1     # the leg a hurried journey hurries to: the ride after its first
 USUAL_KMH = footpaths.SPEED * 3.6   # the pace the footpaths are timed at, in km/h
 # the offline bundle's format, as `bundle` writes it and the phone reads it;
 # bump when a key changes meaning, and say so in docs/service.md
-BUNDLE_VERSION = 1
+BUNDLE_VERSION = 2
+# the planner semantics the bundle's constants describe; a client that plans
+# from the bundle refuses one it does not know
+PLANNER_VERSION = 1
 # a walk is drawn along the footpath found within its timed seconds times
 # DRAWN_SLACK, plus DRAWN_EXTRA s
 DRAWN_SLACK = 1.5
@@ -133,6 +136,29 @@ class Planner:
                             for d, rows in cal.changed.items()},
             },
             "stopIds": list(tt.stops),
+            # The local planner's own limits and tie-breaks: a client keeps
+            # them in code and checks them against these, so a server that
+            # changes how it plans names a new PLANNER_VERSION
+            "planner": {
+                "v": PLANNER_VERSION,
+                "walkKmh": USUAL_KMH,
+                "constants": {
+                    "changeAhead": list(plan.CHANGE_AHEAD),
+                    "changeSlack": list(plan.CHANGE_SLACK),
+                    "backupWindow": plan.BACKUP_WINDOW,
+                    "grace": plan.GRACE,
+                    "hurryWalkM": plan.HURRY_WALK_M,
+                    "nearTie": plan.NEAR_TIE,
+                    "closeS": plan.CLOSE_S,
+                    "detour": plan.DETOUR,
+                    "firstWalk": plan.FIRST_WALK,
+                    "longestWalk": plan.LONGEST_WALK,
+                    "rounds": plan.ROUNDS,
+                    "walkCaps": list(plan.WALK_CAPS),
+                    "transferCap": plan.TRANSFER_CAP,
+                    "keep": plan.KEEP,
+                },
+            },
             "patterns": [
                 {"r": pat.route,
                  "s": [tt.stops[i] for i in pat.stops.tolist()],

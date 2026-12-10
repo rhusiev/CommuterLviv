@@ -22,6 +22,7 @@ MSG_BURST = 60.0
 MSG_ABUSE = 500         # messages refused before the socket is closed
 
 MAX_PER_USER = 8        # sockets one account may hold open at once
+MAX_GUESTS = 64         # sockets all guests together may hold when accounts are optional
 
 RENEWED = 1012          # "service restart": the city changed under the socket
 
@@ -125,9 +126,13 @@ class Hub:
 
     async def serve(self, ws, user_id):
         """One connection, until it goes away. A guest (`user_id` None) takes
-        no slot of the per-account cap."""
-        if user_id is not None and \
-                sum(c.user_id == user_id for c in self.clients) >= MAX_PER_USER:
+        no slot of the per-account cap, but a bounded share of the guests
+        together: an open server still refuses to be crowded."""
+        if user_id is None:
+            if sum(c.user_id is None for c in self.clients) >= MAX_GUESTS:
+                await ws.close(code=1013)
+                return
+        elif sum(c.user_id == user_id for c in self.clients) >= MAX_PER_USER:
             await ws.close(code=1013)
             return
         live = self.live
