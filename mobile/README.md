@@ -200,6 +200,8 @@ refused and the map stays empty while everything else works.
 | `lib/src/map_controls.dart`  | zoom, and the compass that shows up off north                           |
 | `lib/src/eta.dart`           | an arrival's absolute time, said as a countdown                         |
 | `lib/src/journey_panel.dart` | two points, and the ways between them                                   |
+| `lib/src/planner.dart`       | the search seam: a server backend now, the offline bundle's later       |
+| `lib/src/plan/`              | the scheduled planner port: timetable, hops, profile scan, ranking, wire |
 | `lib/src/journey_option.dart` | one of those ways, folded to one tap target or opened into its legs    |
 | `lib/src/walk_speed.dart`    | how fast you walk, per search and as the usual                          |
 | `lib/src/map_tiles.dart`     | where the basemap is kept between runs                                  |
@@ -369,6 +371,19 @@ horizon every ride is the schedule's guess, and it says so rather than looking
 equally certain. A walk between two rides is its own row with its own duration,
 because that is how it arrives. A server without the planner caches answers
 503; the panel shows the message.
+
+The panel asks a `Planner`, not `Api` (`lib/src/planner.dart`). `ServerPlanner`
+is the backend above; `lib/src/plan/` is the scheduled one built from the
+offline bundle, read in the same shape `commuterlviv/plan/` reads. Its parity
+contract is `tests/plan_cases.json`, written by
+`tests/plan_cases_test.py`: the same searches on the made-up city, answered
+exactly as the server answers them, with `pts` left out. `python -m
+commuterlviv plan --parity OUT --count 200` writes the same file from the real
+city, and a client test reads it through `CLV_PLAN_CASES`. Scheduled only:
+aboard and live planning stay on the server, and a local answer carries no
+report id, so the panel hides "Report it". The bundle's `planner.v` names the
+semantics it carries; the port refuses one it does not know and checks the
+constants before it plans.
 
 ## What is saved
 
