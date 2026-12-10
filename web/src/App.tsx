@@ -16,6 +16,7 @@ import { Menu } from "./components/Menu";
 import { StopSearch } from "./components/StopSearch";
 import { VehicleCard } from "./components/VehicleCard";
 import { api, catalog as fetchCatalog, catalogTag } from "./lib/api";
+import { serverPlanner } from "./lib/planner";
 import { pointLabel, useIndex, usePositions } from "./lib/catalog";
 import { replaces, samePlace, saved, type Shown } from "./lib/places";
 import { loadFlag, loadTheme, saveFlag, saveTheme, type Theme } from "./lib/theme";
@@ -655,6 +656,7 @@ export function App() {
         >
           <JourneyPanel
             catalog={cat}
+            planner={serverPlanner}
             from={planner.from}
             to={planner.to}
             picking={planner.picking}

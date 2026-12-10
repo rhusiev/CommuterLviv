@@ -25,6 +25,8 @@ import { RouteBadge } from "./RouteBadge";
 import { Speed } from "./Speed";
 import { StopSearch } from "./StopSearch";
 import type { Aboard, Catalog, Journey, Place } from "../lib/types";
+import type { Plan } from "../lib/types";
+import type { Planner } from "../lib/planner";
 
 /** `name` is what it was called where it was chosen, outside the planner */
 export type Point = { lat: number; lon: number; name?: string };
@@ -45,16 +47,17 @@ function keyOf(j: Journey) {
 
 const key = (p: Point) => `${p.lat},${p.lon}`;
 
-/** What the panel keeps of a search beyond its options: its name for its
- *  backups, which reporting it leaves alone; the backups fetched as options of
- *  their own, by the option, leg and backup they came from; and the option of
- *  the search's each was built from */
-type Held = { id: string | null; built: Map<string, Journey>; from: Map<Journey, number> };
+/** What the panel keeps of a search beyond its options: the answer itself,
+ *  which names its backups while the server or the bundle still holds it; the
+ *  backups fetched as options of their own, by the option, leg and backup they
+ *  came from; and the option of the search's each was built from */
+type Held = { plan: Plan | null; built: Map<string, Journey>; from: Map<Journey, number> };
 
-const fresh = (id: string | null): Held => ({ id, built: new Map(), from: new Map() });
+const fresh = (plan: Plan | null): Held => ({ plan, built: new Map(), from: new Map() });
 
 export function JourneyPanel({
   catalog,
+  planner,
   from,
   to,
   picking,
@@ -74,6 +77,8 @@ export function JourneyPanel({
   onFold,
 }: {
   catalog: Catalog;
+  /** Answers the searches, from the server or from the offline bundle */
+  planner: Planner;
   from: Origin | null;
   to: Point | null;
   /** The end waiting on a click on the map; the panel folds out of its way */
@@ -148,7 +153,7 @@ export function JourneyPanel({
     show(null);
     try {
       // On board is now: the vehicle is tracked only as it goes
-      const got = await api.plan(
+      const got = await planner.plan(
         "veh" in from ? { veh: from.veh } : [from.lat, from.lon],
         [to.lat, to.lon],
         aboard ? null : at,
@@ -159,7 +164,7 @@ export function JourneyPanel({
       );
       setFound(got.options);
       setReportable(got.report ?? null);
-      held.current = fresh(got.report ?? null);
+      held.current = fresh(got);
     } catch (err) {
       setFailure(
         err instanceof ApiError && err.preparing
@@ -215,8 +220,8 @@ export function JourneyPanel({
     const way = `${option} ${pick.leg} ${pick.n}`;
     let got = kept.built.get(way);
     if (!got) {
-      if (!kept.id) throw new Error(t.searchAgain);
-      got = await api.backup(kept.id, option, pick.leg, pick.n);
+      if (!kept.plan) throw new Error(t.searchAgain);
+      got = await planner.backup(kept.plan, option, pick.leg, pick.n);
       // a search made meanwhile has options of its own
       if (held.current !== kept) return;
       kept.built.set(way, got);
