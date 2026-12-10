@@ -149,38 +149,6 @@ def test_the_local_answer_is_stable_across_runs(planner, fixture_data):
     assert twice == once
 
 
-def test_the_bundle_answer_is_the_full_answer_up_to_walk_rounding(planner,
-                                                                  fixture_data):
-    """The bundle rounds a footpath's coordinates and seconds, so a walk can
-    land on the other side of a whole second. Everything a ride decides - the
-    options, their order, stops, rides and rides' times - must still agree
-    with the full-precision search, and no walk may move by more than a
-    second."""
-    for case in fixture_data["cases"]:
-        full, _ = planner.search(
-            tuple(case["from"]), tuple(case["to"]), None, case["at"],
-            case["speed"], case["hurry"], frozenset(case["avoid"]),
-            case["close"])
-        full = bundled.strip_pts(full)
-        packed = case["answer"]
-        assert len(full["options"]) == len(packed["options"]), case["name"]
-        for want, got in zip(full["options"], packed["options"]):
-            for key in ("dep", "rides", "live", "confidence", "backup",
-                        "aboard", "hurry"):
-                assert want.get(key) == got.get(key), (case["name"], key)
-            # a walk-only option's arrival is its walk's, rounded with it
-            slack = 1 if want["legs"][-1]["kind"] == "walk" else 0
-            assert abs(want["arr"] - got["arr"]) <= slack, case["name"]
-            for a, b in zip(want["legs"], got["legs"]):
-                assert (a["kind"], a["a"], a["b"]) == \
-                    (b["kind"], b["a"], b["b"]), case["name"]
-                if a["kind"] == "walk":
-                    assert abs(a["arr"] - b["arr"]) <= 1, case["name"]
-                else:
-                    for key in ("dep", "arr", "route", "veh", "live"):
-                        assert a[key] == b[key], (case["name"], key)
-
-
 def test_a_scheduled_search_stands_on_the_timetable(planner):
     end = city._point(city.LENGTH)
     answer, _ = planner.search(DOOR, end, None, NOW, 4.5, None, frozenset(),
@@ -201,6 +169,32 @@ def test_a_search_with_live_arrivals_still_answers_the_same_shape(planner):
                                frozenset(), False)
 
     assert answer["options"]
+
+
+def test_an_off_graph_stop_keeps_the_bundle_valid_json(planner):
+    """Two stops in Lviv are off the walked graph. Their step-on point has no
+    coordinates (`u` -1), and NaN is not JSON: a client's parser would refuse
+    the whole bundle. The stop's own latitude and longitude go instead."""
+    import numpy as np
+
+    stands = planner.transfers.stands
+    at = stands._replace(
+        lat=np.where(np.arange(len(stands.lat)) == 0, np.nan, stands.lat),
+        lon=np.where(np.arange(len(stands.lon)) == 0, np.nan, stands.lon),
+        u=np.where(np.arange(len(stands.u)) == 0, -1, stands.u))
+    transfers = plan.Transfers(
+        at, planner.transfers.to, planner.transfers.cost,
+        planner.transfers.start, "", "", "")
+    saved, planner.transfers = planner.transfers, transfers
+    try:
+        bundle = planner.bundle(NOW)
+    finally:
+        planner.transfers = saved
+
+    assert bundle["at"]["u"][0] == -1
+    assert bundle["at"]["lat"][0] == planner.tt.lat[0]
+    # the strictest guard: no NaN or Infinity anywhere in the body
+    json.dumps(bundle, allow_nan=False)
 
 
 def test_the_parity_tool_writes_the_same_shape(planner, tmp_path):

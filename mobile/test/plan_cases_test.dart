@@ -14,9 +14,12 @@ import 'package:commuterlviv/src/models.dart';
 import 'package:commuterlviv/src/offline.dart';
 import 'package:commuterlviv/src/plan/plan.dart';
 
-Map<String, dynamic> _fixture() =>
-    jsonDecode(File('../tests/plan_cases.json').readAsStringSync())
-        as Map<String, dynamic>;
+/// `CLV_PLAN_CASES` points the same test at a real-city parity file from
+/// `python -m commuterlviv plan --parity`; nothing in the test changes.
+Map<String, dynamic> _fixture() => jsonDecode(
+  File(Platform.environment['CLV_PLAN_CASES'] ?? '../tests/plan_cases.json')
+      .readAsStringSync(),
+) as Map<String, dynamic>;
 
 /// The test city's catalog, as the fixture carries it, so the wire's
 /// catalog positions match the fixture's.

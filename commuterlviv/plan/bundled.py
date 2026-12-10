@@ -75,7 +75,9 @@ def city(bundle, net):
 def answer(planner, bundle, *, origin, dest, at, speed, hurry, avoid,
            close):
     """`Planner.search` as a client would answer it from `bundle`: the options
-    without their drawn points, plus the journeys behind them."""
+    without their drawn points, plus the journeys behind them. `hurry` is in
+    km/h, as the wire takes it; `Planner.journeys` turns it into the share of
+    the walk's time."""
     walk, transfers, tt = city(bundle, planner.tt.net)
     saved = (planner.tt, planner.walk, planner.transfers)
     planner.tt, planner.walk, planner.transfers = tt, walk, transfers

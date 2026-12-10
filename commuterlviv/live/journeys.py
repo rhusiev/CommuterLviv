@@ -51,7 +51,8 @@ class Planner:
         # renewed city swaps both together
         self.offline_tag = f'W/"{cat.tag}-{transfers.graph}"'
         self.offline_body = json.dumps(
-            self.bundle(time.time()), separators=(",", ":")).encode()
+            self.bundle(time.time()), separators=(",", ":"),
+            allow_nan=False).encode()
 
     @classmethod
     def maybe(cls, net, cat, log):
@@ -119,7 +120,6 @@ class Planner:
         this exactly the way `departures` does from the timetable."""
         tt = self.tt
         cal = tt.calendar
-        stands = self.transfers.stands
         return {
             "v": BUNDLE_VERSION,
             "built": int(now),
@@ -171,8 +171,7 @@ class Planner:
                 "cost": self.transfers.cost.tolist(),
                 "start": self.transfers.start.tolist(),
             },
-            "at": {k: getattr(stands, k).tolist() for k in
-                   ("lat", "lon", "u", "v", "t", "edge", "off")},
+            "at": self._at(),
             "walk": {
                 # centimetre-rounded: 1e-6 degrees is ~10 cm here, far under
                 # the 150 m an attach reaches. secs is the search's edge
@@ -187,6 +186,20 @@ class Planner:
                          for seg in self.walk.wall.tolist()],
             },
         }
+
+    def _at(self):
+        """Where each stop steps onto the footpaths, as JSON. A stop off the
+        graph has no step-on point (`u` -1): its latitude and longitude are
+        then the stop's own, since NaN is not JSON and a client's parser
+        refuses the whole bundle."""
+        stands = self.transfers.stands
+        out = {k: getattr(stands, k).tolist() for k in
+               ("lat", "lon", "u", "v", "t", "edge", "off")}
+        for i, u in enumerate(out["u"]):
+            if u < 0:
+                out["lat"][i] = float(self.tt.lat[i])
+                out["lon"][i] = float(self.tt.lon[i])
+        return out
 
     def backup(self, origin, dest, arrivals, speed, hurry_kmh, j, leg, n):
         """Journey `j` taking the `n`-th backup of its `leg`-th leg as sent,

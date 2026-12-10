@@ -118,7 +118,7 @@ def _write_parity(planner, out, count, now):
         "departures": [],
     }
     with open(out, "w") as fh:
-        json.dump(payload, fh, separators=(",", ":"))
+        json.dump(payload, fh, separators=(",", ":"), allow_nan=False)
     print(f"{count} searches written to {out}")
 
 
