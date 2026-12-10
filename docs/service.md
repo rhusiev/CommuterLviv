@@ -24,6 +24,7 @@ export COMMUTERLVIV_DATABASE_URL=postgresql://commuterlviv:...@127.0.0.1:5432/co
 export COMMUTERLVIV_ORIGINS=https://commuterlviv.r1a.nl,app://commuterlviv   # the web app, and the phone app
 export COMMUTERLVIV_WEB_BASE=https://commuterlviv.r1a.nl     # optional; defaults to the first origin
 export COMMUTERLVIV_VARIANT=profile                  # which predictor answers
+export COMMUTERLVIV_REQUIRE_ACCOUNT=true             # false opens city data to guests
 python3 -m commuterlviv admin invite                 # a registration link, printed once
 python3 -m commuterlviv serve
 ```
@@ -102,19 +103,24 @@ is renewed.
 
 `GET /api/offline` answers the static city for offline use: timetable,
 transfers and the digests they were built from, versioned so the phone swaps
-it atomically (`Planner.bundle`, format `BUNDLE_VERSION`). Times are seconds
-since the service day's midnight, stops and routes feed ids, services index
-into `services`; the calendar carries the weekly rows and the date exceptions
-`Calendar.runs` reads. `patterns` hold every pattern's stops, times and
-services; `transfers` the stop-to-stop table; `at` each stop's step onto the
-footpaths; `walk` the footpath graph itself (`lat`, `lon`, `to`, `start`,
+it atomically (`Planner.bundle`, format `BUNDLE_VERSION`, now 2). Times are
+seconds since the service day's midnight, stops and routes feed ids, services
+index into `services`; the calendar carries the weekly rows and the date
+exceptions `Calendar.runs` reads. `patterns` hold every pattern's stops, times
+and services; `transfers` the stop-to-stop table; `at` each stop's step onto
+the footpaths; `walk` the footpath graph itself (`lat`, `lon`, `to`, `start`,
 wall segments `wall`, and `secs`, each edge's seconds bent by Tobler
 slopes, so the phone needs no elevation). Coordinates are rounded to a
-centimetre, seconds to a hundredth. The phone answers departures from it
-exactly the way `Planner.departures` does from the timetable. The ETag
-names the city (catalog tag and footpath digest), and a match is a bodiless
-304. The body is serialised once beside the planner, so a renewed city
-swaps both together.
+centimetre, seconds to a hundredth. `planner` names the local planner's
+semantics (`v`, `walkKmh`) and the constants and tie-breaks it must keep
+(`constants`: change slack, backup window, grace, hurry distance, near tie,
+close window, detour bounds, rounds, walk caps, transfer cap, keep). A client
+that plans from the bundle refuses a `planner.v` it does not know, and checks
+the constants against its own. The phone answers departures from it exactly
+the way `Planner.departures` does from the timetable, and plans scheduled
+journeys from it without asking the service. The ETag names the city (catalog
+tag and footpath digest), and a match is a bodiless 304. The body is
+serialised once beside the planner, so a renewed city swaps both together.
 
 ## Seconds to each stop, corrected
 
@@ -513,9 +519,10 @@ takes over on its own.
 ### Reporting a search
 
 A wrong answer usually cannot be seen again afterwards: it ran on predictions
-that are gone a minute later. So every search is held in memory for 30 minutes
+that are gone a minute later. So every signed-in search is held in memory for 30 minutes
 (`reports.KEEP`, at most 300 at once) with the arrivals it ran on, and its
-answer carries a `report` id. Nothing is written unless the one who searched
+answer carries a `report` id. A guest's answer carries none and nothing is
+held for it, so `/api/backup` stays signed in only. Nothing is written unless the one who searched
 taps "Something looks wrong? Report it" under the options, which sends
 `POST /api/report` with `{"id", "note"}` - the note is optional, up to 1000
 characters. That writes one compressed file to `data/reports/`: the request,
@@ -832,7 +839,8 @@ fitted models are not kept: they are fitted again on start.
 
 ## Accounts and registration
 
-Accounts are required for everything except `/api/health`, for two reasons,
+Accounts are required for everything except `/api/health` while
+`COMMUTERLVIV_REQUIRE_ACCOUNT` is true, which it is by default, for two reasons,
 neither of them capacity. They carry a person's named route sets and pinned
 stops between their devices, both stored as feed ids so that a rebuilt catalog
 cannot quietly move them. And a watching client costs only bytes - the model runs once for the
@@ -847,10 +855,22 @@ every remember-me token, its own included, is dropped. It answers 403 unless
 account has a second way to prove who owns it, a stolen session could change the
 password and lock the owner out. `/api/me` says which (`password_change`), so
 the clients offer the change only where it works. Migrations apply themselves at
-boot and there is no down direction. The socket is not signed in once and
+boot and there is no down direction. A signed-in socket is not signed in once and
 trusted forever: it re-asks about its session every minute and closes with 4401
 when it has gone, it takes five messages a second with a burst of sixty, and it
 hangs up on a client that spends 500 messages past that.
+
+With `COMMUTERLVIV_REQUIRE_ACCOUNT=false` a guest without a session cookie
+reads every city-data route - `/api/catalog`, `/api/shapes`, `/api/traffic`,
+`/api/traffic/streets`, `/api/arrivals`, `/api/vehicle`, `/api/plan`,
+`/api/departures`, `/api/offline` and `/api/search` - and opens `/ws` with
+its `routes` and `stops` watches. A guest may not use the account or
+saved-data routes - `/api/me`, `/api/pins`, `/api/places`, `/api/sets*`,
+`/api/report`, `/api/backup`, `/api/password`, `/api/logout` and
+`/api/status`: those keep answering 401 "Sign in", and `/api/me` invents no
+guest account. A guest's socket is never rechecked, since there is no session
+to lose. The per-IP API guard still binds a guest, and the search guard binds
+them by address, so an open city still refuses to be hurried.
 
 Registration is `COMMUTERLVIV_REGISTRATION=open|code|closed`, `code` by default.
 Under `code` there is no way in without a link an admin minted: `admin invite`

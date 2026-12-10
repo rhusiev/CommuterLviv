@@ -203,6 +203,37 @@ def protected(handler, unsafe=True):
     return inner
 
 
+def city_data(handler, unsafe=True):
+    """Wrap a city-data handler in rules 1 and 3, and rule 2 where it applies.
+
+    Like `protected`, but a session is only required while `REQUIRE_ACCOUNT`
+    is true. A guest reads nothing held per account: handlers needing a user
+    id take the guest path themselves. Unsafe methods, of which city data has
+    none, keep the origin and CSRF checks where a session exists."""
+    async def inner(request):
+        app = request.app.state
+        g = app.guard
+        if not g.api.take(g.ip(request)):
+            return error("Slow down", 429)
+        session, issue = await resolve(request)
+        if issue == "theft":
+            resp = error("This session was ended for safety; sign in again", 401)
+            g.clear(resp)
+            return resp
+        if session is None:
+            if app.settings.require_account:
+                return error("Sign in", 401)
+        elif unsafe and request.method not in ("GET", "HEAD"):
+            if not g.origin_ok(request):
+                return error("Bad origin", 403)
+            if not g.csrf_ok(request, session):
+                return error("Bad csrf token", 403)
+        resp = await handler(request, session)
+        apply_issue(resp, g, issue, app.settings)
+        return resp
+    return inner
+
+
 async def me(request, session):
     app = request.app.state
     return JSONResponse({"username": session["username"],
@@ -497,6 +528,9 @@ async def journey(request, session):
     if failed is not None:
         return failed
     found, ways = searched
+    if session is None:
+        # a guest holds nothing to report or to draw a backup from
+        return JSONResponse(found)
     rid = app.recent.hold(session["user_id"], {
         "from": origin, "to": dest, "t": found["t"], "asked": asked,
         "speed": speed, "hurry": hurry, "avoid": avoid, "close": close,
@@ -617,7 +651,10 @@ async def places_near(request, session):
     shortest, longest = PLACE_QUERY
     if len(q) < shortest:
         return JSONResponse({"places": []})
-    if not app.guard.search.take(session["user_id"]):
+    # a guest has no user id; the guard still binds them, by address
+    if not app.guard.search.take(session["user_id"]
+                                 if session is not None
+                                 else app.guard.ip(request)):
         return error("Slow down", 429)
     try:
         found = await asyncio.to_thread(app.geocoder.find, q[:longest])
@@ -738,10 +775,15 @@ async def socket(ws):
     raw = ws.cookies.get(g.name(SESSION_COOKIE))
     session = await auth.load_session(
         app.pool, raw, app.settings.session_idle, app.settings.session_max)
-    if session is None:
+    if session is None and app.settings.require_account:
         await ws.close(code=4401)
         return
     await ws.accept()
+    if session is None:
+        # nothing to recheck: the socket stays until the client goes
+        with contextlib.suppress(WebSocketDisconnect):
+            await app.hub.serve(ws, None)
+        return
     watch = asyncio.create_task(expire(ws, app, raw))
     try:
         with contextlib.suppress(WebSocketDisconnect):
@@ -773,20 +815,20 @@ def routes():
         Route("/api/logout", protected(logout), methods=["POST"]),
         Route("/api/password", protected(password), methods=["POST"]),
         Route("/api/me", protected(me), methods=["GET"]),
-        Route("/api/catalog", protected(catalog), methods=["GET"]),
-        Route("/api/traffic", protected(traffic_now, unsafe=False)),
-        Route("/api/traffic/streets", protected(traffic_streets, unsafe=False)),
-        Route("/api/shapes", protected(shapes), methods=["GET"]),
-        Route("/api/arrivals", protected(arrivals), methods=["GET"]),
-        Route("/api/vehicle", protected(vehicle), methods=["GET"]),
-        Route("/api/plan", protected(journey), methods=["GET"]),
+        Route("/api/catalog", city_data(catalog), methods=["GET"]),
+        Route("/api/traffic", city_data(traffic_now, unsafe=False)),
+        Route("/api/traffic/streets", city_data(traffic_streets, unsafe=False)),
+        Route("/api/shapes", city_data(shapes), methods=["GET"]),
+        Route("/api/arrivals", city_data(arrivals), methods=["GET"]),
+        Route("/api/vehicle", city_data(vehicle), methods=["GET"]),
+        Route("/api/plan", city_data(journey), methods=["GET"]),
         Route("/api/report", protected(report), methods=["POST"]),
         Route("/api/backup", protected(backup), methods=["GET"]),
-        Route("/api/departures", protected(departures), methods=["GET"]),
-        Route("/api/offline", protected(offline), methods=["GET"]),
+        Route("/api/departures", city_data(departures), methods=["GET"]),
+        Route("/api/offline", city_data(offline), methods=["GET"]),
         Route("/api/pins", protected(pins), methods=["GET", "POST"]),
         Route("/api/places", protected(places), methods=["GET", "POST"]),
-        Route("/api/search", protected(places_near, unsafe=False)),
+        Route("/api/search", city_data(places_near, unsafe=False)),
         Route("/api/sets", protected(sets), methods=["GET", "POST"]),
         Route("/api/sets/active", protected(active), methods=["POST"]),
         Route("/api/sets/{sid:uuid}", protected(one_set),

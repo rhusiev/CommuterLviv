@@ -124,8 +124,10 @@ class Hub:
                              return_exceptions=True)
 
     async def serve(self, ws, user_id):
-        """One connection, until it goes away."""
-        if sum(c.user_id == user_id for c in self.clients) >= MAX_PER_USER:
+        """One connection, until it goes away. A guest (`user_id` None) takes
+        no slot of the per-account cap."""
+        if user_id is not None and \
+                sum(c.user_id == user_id for c in self.clients) >= MAX_PER_USER:
             await ws.close(code=1013)
             return
         live = self.live
