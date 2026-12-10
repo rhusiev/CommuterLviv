@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 
 import { bundleDepartures } from "./departures";
-import { LocalPlanner } from "./local";
+import { fixtureDayOf, LocalPlanner } from "./local";
 import type { Catalog, Journey, Plan } from "../types";
 
 interface FixtureCase {
@@ -65,11 +65,14 @@ function fixtureCatalog(): Catalog {
   };
 }
 
+/** The service day pinned to the fixture: whole days from its midnight, ISO
+ * dates from its today, so the test passes in any runner zone. */
+const dayOf = fixtureDayOf(fixture.midnight, fixture.days[1]!);
+
 const planner = () =>
   LocalPlanner.fromBundle(fixture.bundle, fixtureCatalog(), {
-    midnight: fixture.midnight,
-    days: fixture.days,
     clock: () => fixture.now,
+    dayOf,
   });
 
 const stripPts = (plan: Plan): Plan => ({
@@ -102,9 +105,8 @@ describe("plan cases", () => {
     expect(() => planner().bundleVersion).not.toThrow();
     expect(() =>
       LocalPlanner.fromBundle({ ...fixture.bundle, v: 1 }, fixtureCatalog(), {
-        midnight: fixture.midnight,
-        days: fixture.days,
         clock: () => fixture.now,
+        dayOf,
       }),
     ).toThrow(/bundle v is 1/);
   });
@@ -120,7 +122,7 @@ describe("plan cases", () => {
           },
         },
         fixtureCatalog(),
-        { midnight: fixture.midnight, days: fixture.days, clock: () => fixture.now },
+        { clock: () => fixture.now, dayOf },
       ),
     ).toThrow(/constant backupWindow/);
   });

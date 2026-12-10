@@ -15,19 +15,64 @@ import type { Catalog, Journey, Plan } from "../types";
 import { Walk } from "./walk";
 import { HURRIED, wireJourney, type WireContext } from "./wire";
 
-export interface LocalOpts {
-  /** Unix seconds the bundle's service day starts at */
+/** The service day a search runs on: the unix seconds its midnight starts at
+ * and its yesterday/today/tomorrow as ISO dates. */
+export interface ServiceDay {
   midnight: number;
-  /** ISO dates `[yesterday, today, tomorrow]` of the city's service day */
   days: [string, string, string];
+}
+
+/** Resolves the service day for a search at `now` (unix seconds). The
+ * default is the page's local day; tests pin it to the fixture. */
+export type DayResolver = (now: number) => ServiceDay;
+
+const pad2 = (n: number): string => String(n).padStart(2, "0");
+
+const isoOf = (d: Date): string => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+/** The page's local day for `now`: local midnight and its ISO dates. */
+export function localDay(now: number): ServiceDay {
+  const at = new Date(now * 1000);
+  const base = new Date(at.getFullYear(), at.getMonth(), at.getDate());
+  const midnight = base.getTime() / 1000;
+  const days: [string, string, string] = [
+    isoOf(new Date(base.getFullYear(), base.getMonth(), base.getDate() - 1)),
+    isoOf(base),
+    isoOf(new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1)),
+  ];
+  return { midnight, days };
+}
+
+/** A day resolver pinned to a fixture: whole 86400 s steps from the
+ * fixture's midnight, ISO dates advanced from its today, so a search days
+ * out still lands right whatever zone the runner keeps. */
+export function fixtureDayOf(fixtureMidnight: number, fixtureToday: string): DayResolver {
+  return (now: number) => {
+    const step = Math.floor((now - fixtureMidnight) / 86400);
+    const [y, m, d] = fixtureToday.split("-").map(Number) as [number, number, number];
+    const at = (n: number): string => {
+      const dt = new Date(Date.UTC(y!, m! - 1, d!) + n * 86400 * 1000);
+      return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+    };
+    return {
+      midnight: fixtureMidnight + step * 86400,
+      days: [at(step - 1), at(step), at(step + 1)],
+    };
+  };
+}
+
+export interface LocalOpts {
   /** The clock `plan` reads when `at` is null */
   clock: () => number;
+  /** The service day each search runs on; the page's local day by default */
+  dayOf?: DayResolver;
 }
 
 interface Held {
   journeys: DomainJourney[];
   speed: number;
   hurryKmh: number | null;
+  day: ServiceDay;
 }
 
 /** The scheduled planner from the offline bundle. Build it with `fromBundle`,
@@ -36,8 +81,7 @@ export class LocalPlanner implements Planner {
   private readonly walk: Walk;
   private readonly transfers: Transfers;
   private readonly timetable: Timetable;
-  private readonly midnight: number;
-  private readonly days: [string, string, string];
+  private readonly dayOf: DayResolver;
   private readonly clock: () => number;
   private readonly catStop: Map<string, number>;
   private readonly catRoute: Map<string, number>;
@@ -54,8 +98,7 @@ export class LocalPlanner implements Planner {
     this.walk = walk;
     this.transfers = transfers;
     this.timetable = timetable;
-    this.midnight = opts.midnight;
-    this.days = opts.days;
+    this.dayOf = opts.dayOf ?? localDay;
     this.clock = opts.clock;
     this.catStop = new Map(catalog.stops.map((s, i) => [s.id, i] as const));
     this.catRoute = new Map(catalog.routes.map((r, i) => [r.id, i] as const));
@@ -105,12 +148,15 @@ export class LocalPlanner implements Planner {
   ): Promise<Plan> {
     if (!Array.isArray(from)) throw new Error("planning from on board stays on the server in this release");
     const now = at ?? this.clock();
+    // The service day is resolved per search: a tab kept open over midnight
+    // plans on the new day, and a departure weeks out on its own.
+    const day = this.dayOf(now);
     const pace = USUAL_KMH / speed;
-    const day = this.timetable.on(this.midnight, [this.days[0], this.days[1], this.days[2]]);
-    const ctx = this.wireContext(day);
+    const view = this.timetable.on(day.midnight, day.days);
+    const ctx = this.wireContext(view);
     const found = journeys(
-      day,
-      this.midnight,
+      view,
+      day.midnight,
       this.walk.paced(pace),
       this.transfers.paced(pace),
       from,
@@ -121,7 +167,7 @@ export class LocalPlanner implements Planner {
     );
     const options = found.map((j) => wireJourney(j, ctx));
     const plan: Plan = { t: now, options };
-    this.held.set(plan, { journeys: found, speed, hurryKmh: hurry });
+    this.held.set(plan, { journeys: found, speed, hurryKmh: hurry, day });
     return plan;
   }
 
@@ -146,10 +192,10 @@ export class LocalPlanner implements Planner {
             ...kept.slice(1),
           ]
         : kept;
-    const day = this.timetable.on(this.midnight, [this.days[0], this.days[1], this.days[2]]);
+    const view = this.timetable.on(rec.day.midnight, rec.day.days);
     return wireJourney(
       makeJourney([...legs, ...backupLegs(b.rides, b.walks)], j.backups.slice(0, leg), hurried),
-      this.wireContext(day),
+      this.wireContext(view),
     );
   }
 }

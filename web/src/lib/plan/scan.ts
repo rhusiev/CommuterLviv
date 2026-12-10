@@ -187,9 +187,10 @@ export class Profile {
     const rounds = this.rounds;
     let steps = this.steps.get(v);
     if (!steps) {
-      const all: [number, number][] = [[0.0, v], ...this.transfers.near(v, this.caps[0]!)];
+      // (stop, seconds), as elsewhere; the self step leads with 0 s walked.
+      const all: [number, number][] = [[v, 0.0], ...this.transfers.near(v, this.caps[0]!)];
       steps = all
-        .map(([walk, w]) => ({ walk, w, ok: this.caps.filter((cap) => walk <= cap).length }))
+        .map(([w, walk]) => ({ walk, w, ok: this.caps.filter((cap) => walk <= cap).length }))
         .sort((p, q) => (p.walk === q.walk ? p.w - q.w : p.walk - q.walk));
       this.steps.set(v, steps);
     }
@@ -301,9 +302,10 @@ export class Profile {
         }
       }
     }
+    // Insertion order, as the Python reads `best.items()`: reassignment keeps
+    // a slot's first place, and later stages break score ties by it.
     const found = new Map<string, [Journey, Way]>();
-    for (const i of [...best.keys()].sort((a, b) => a - b)) {
-      const { u, t, c } = best.get(i)!;
+    for (const [i, { u, t, c }] of best) {
       const way = this.chain(c, i);
       const key = JSON.stringify([u, way]);
       if (!found.has(key)) found.set(key, [this.journey(u, t, now, way), way]);
@@ -528,7 +530,7 @@ export class Profile {
       }
       // Whatever beats a way sorts before it, so the kept ones are all it
       // needs checking against.
-      scored.sort((p, q) => compareBackupScoreDesc(p.score, q.score, p.back, q.back));
+      scored.sort((p, q) => compareBackupScoreDesc(p.score, q.score, p.back, q.back, p.planned, q.planned));
       const kept: { score: number[]; back: Way; planned: number[] }[] = [];
       for (const s of scored) {
         if (!kept.some((k) => beats(k.score, s.score))) kept.push(s);
@@ -571,28 +573,50 @@ export function beats(a: number[], b: number[]): boolean {
   );
 }
 
-/** Sort by departure descending, then the rest ascending; the way itself
- * settles a full tie, so the order is total. */
-function compareBackupScoreDesc(a: number[], b: number[], aw: Way, bw: Way): number {
+/** Numeric tuple order, as Python compares `back` and `planned`: element by
+ * element, a prefix losing to the longer one. A JSON-string key misorders
+ * multi-digit indexes (`"[12,..."` before `"[9,..."`). */
+function compareWay(a: Way, b: Way): number {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    for (let k = 0; k < 3; k++) {
+      if (a[i]![k] !== b[i]![k]) return a[i]![k]! - b[i]![k]!;
+    }
+  }
+  return a.length - b.length;
+}
+
+function compareInts(a: number[], b: number[]): number {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    if (a[i] !== b[i]) return a[i]! - b[i]!;
+  }
+  return a.length - b.length;
+}
+
+/** Sort by departure descending, then the rest ascending, then the way and
+ * the planned indexes numerically, as Python's tuple sort does. */
+function compareBackupScoreDesc(
+  a: number[],
+  b: number[],
+  aw: Way,
+  bw: Way,
+  ap: number[],
+  bp: number[],
+): number {
   if (a[0] !== b[0]) return b[0]! - a[0]!;
   for (let i = 1; i < a.length; i++) {
     if (a[i] !== b[i]) return a[i]! - b[i]!;
   }
-  const ak = wayKey(aw);
-  const bk = wayKey(bw);
-  return ak === bk ? 0 : ak < bk ? -1 : 1;
+  return compareWay(aw, bw) || compareInts(ap, bp);
 }
 
 function compareBackupScoreAsc(
-  p: { score: number[]; back: Way },
-  q: { score: number[]; back: Way },
+  p: { score: number[]; back: Way; planned: number[] },
+  q: { score: number[]; back: Way; planned: number[] },
 ): number {
   for (let i = 0; i < p.score.length; i++) {
     if (p.score[i] !== q.score[i]) return p.score[i]! - q.score[i]!;
   }
-  const pk = wayKey(p.back);
-  const qk = wayKey(q.back);
-  return pk === qk ? 0 : pk < qk ? -1 : 1;
+  return compareWay(p.back, q.back) || compareInts(p.planned, q.planned);
 }
 
 function compareScore(a: number[], b: number[]): number {
