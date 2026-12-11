@@ -23,7 +23,7 @@ from starlette.websockets import WebSocketDisconnect
 from .. import __version__, localtime, network, plan
 from ..logs import brief, log
 from . import (auth, db, geocode, hub, journeys, prefs, refresh, reports,
-               security, service, settings)
+               security, service, settings, snapshot)
 
 SESSION_COOKIE = "lp_sess"
 CSRF_COOKIE = "lp_csrf"
@@ -404,6 +404,40 @@ async def vehicle(request, session):
         {"stop": int(r["stop"]), "route": int(r["route"]), "t": int(r["t"]),
          **({"planned": True} if r["planned"] else {})}
         for r in rows]})
+
+
+def _live_frame(app):
+    """The epoch's snapshot body and tag, serialised once per epoch and then
+    read as-is: the body depends only on the epoch, so every rider gets the
+    same bytes. Single event loop, so no lock; two polls racing on a new
+    epoch only serialise the same state twice."""
+    live = app.svc.live
+    epoch = int(live.arrivals.t)
+    if not epoch:
+        return None
+    if app.live_epoch != epoch:
+        body = snapshot.encode(epoch, live.cat.tag, live.positions,
+                               live.arrivals)
+        app.live_epoch, app.live_body = epoch, body
+        app.live_etag = f'W/"{epoch}-{len(body)}"'
+    return app.live_body, app.live_etag
+
+
+async def live_snapshot(request, session):
+    """The whole city in one binary body per epoch: every vehicle and, per
+    stop, the soonest arrivals. No query - the body is the same for every
+    rider - and nothing is held for a report."""
+    if request.query_params:
+        return error("Live takes no query")
+    framed = _live_frame(request.app.state)
+    if framed is None:
+        return error("The live data is getting ready", 503)
+    body, tag = framed
+    headers = {"ETag": tag,
+               "Cache-Control": "public, max-age=60, stale-while-revalidate=60"}
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304, headers=headers)
+    return Response(body, media_type="application/octet-stream", headers=headers)
 
 
 def _point(raw):
@@ -837,6 +871,7 @@ def routes():
         Route("/api/shapes", city_data(shapes), methods=["GET"]),
         Route("/api/arrivals", city_data(arrivals), methods=["GET"]),
         Route("/api/vehicle", city_data(vehicle), methods=["GET"]),
+        Route("/api/live", city_data(live_snapshot), methods=["GET"]),
         Route("/api/plan", city_data(journey), methods=["GET"]),
         Route("/api/report", protected(report), methods=["POST"]),
         Route("/api/backup", protected(backup), methods=["GET"]),
@@ -883,6 +918,7 @@ def build(st=None, net=None):
         s.hub = hub.Hub(s.svc.live)
         s.planning = asyncio.Semaphore(PLAN_WORKERS)
         s.recent = reports.Recent()
+        s.live_epoch, s.live_body, s.live_etag = 0, b"", ""
         s.tasks = [*await s.svc.start(s.hub), asyncio.create_task(sweeper(s.pool))]
         if s.planner is None and st.build_planner:
             s.tasks.append(asyncio.create_task(

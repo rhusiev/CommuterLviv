@@ -128,6 +128,24 @@ client accepts it, under its own ETag, so a download never compresses on the
 event loop. The body is
 serialised once beside the planner, so a renewed city swaps both together.
 
+## One body per epoch
+
+`GET /api/live` is the whole city in one binary body per epoch: every vehicle
+as the socket's `wire.ROW` rows, then, per stop with rows, the soonest
+arrivals inside the horizon, at most four each (`commuterlviv/live/snapshot.py`).
+One serialisation per epoch, identical for every rider: the ETag is
+`W/"<epoch>-<len>"`, served `public, max-age=60, stale-while-revalidate=60`,
+and a matching `If-None-Match` is a bodiless 304. Before the first epoch it is
+a 503 - the live data is getting ready. It takes no query (any is a 400):
+there is nothing to ask, since the body is the same for every rider. And it
+carries nothing per user: no pins, no watch, no report hold - a guest reads it
+wherever city data is open, and nothing is written for the read.
+
+A synthetic city of 1054 stops at four arrivals each with 600 vehicles
+encodes to about 39 KB, so the budget is 60 KB, chosen, not derived; that is
+an estimate off made-up rows, not a production measurement. Past the horizon
+(45 minutes) or past four per stop, rows are dropped, not clipped.
+
 ## Seconds to each stop, corrected
 
 The pace model reads Lviv as faster than it is - over 2026-09-14..10-08 it
@@ -868,9 +886,9 @@ hangs up on a client that spends 500 messages past that.
 
 With `COMMUTERLVIV_REQUIRE_ACCOUNT=false` a guest without a session cookie
 reads every city-data route - `/api/catalog`, `/api/shapes`, `/api/traffic`,
-`/api/traffic/streets`, `/api/arrivals`, `/api/vehicle`, `/api/plan`,
-`/api/departures`, `/api/offline` and `/api/search` - and opens `/ws` with
-its `routes` and `stops` watches. A guest may not use the account or
+`/api/traffic/streets`, `/api/arrivals`, `/api/vehicle`, `/api/live`,
+`/api/plan`, `/api/departures`, `/api/offline` and `/api/search` - and opens
+`/ws` with its `routes` and `stops` watches. A guest may not use the account or
 saved-data routes - `/api/me`, `/api/pins`, `/api/places`, `/api/sets*`,
 `/api/report`, `/api/backup`, `/api/password`, `/api/logout` and
 `/api/status`: those keep answering 401 "Sign in", and `/api/me` invents no
