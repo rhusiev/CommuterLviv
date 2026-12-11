@@ -6,9 +6,9 @@ import { searchMode } from "./mode";
 import { clearLocalSets, emptySets, loadLocalSets, saveLocalSets } from "./localSets";
 import type { Me, Place, RouteSet, Sets } from "./types";
 
-/** The username last signed in with, kept on the device: private mode never
- * asks `/api/me` only for the name, so this is how its account area still
- * names who is signed in. Cleared on sign-out. */
+/** The username last signed in with, kept on the device: private mode asks
+ * `/api/me` only for the name, so this is how its account area still names
+ * who is signed in. Cleared on sign-out. */
 const USER_KEY = "commuterlviv.lastUser";
 
 const lastUser = (): string | null => {
@@ -103,7 +103,16 @@ export function useSession(linked: string[] | null) {
           setGuest(false);
           applyLocal(loadLocalSets(), who.username);
         },
-        local,
+        (err) => {
+          if (err instanceof ApiError && err.status === 401) {
+            // A remembered name outlasts its session. Stay a guest, so the
+            // account area offers a sign-in, and keep the lists on disk.
+            setGuest(true);
+            applyLocal(loadLocalSets(), lastUser() ?? "");
+            return;
+          }
+          local();
+        },
       );
     }
     return api.me().then((who) => {

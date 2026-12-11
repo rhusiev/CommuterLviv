@@ -1,6 +1,7 @@
 /** A guest where nobody is signed in: a 401 on an optional-accounts service,
- * or a dead network over a held catalog. Private mode never asks who is
- * signed in at all. Mounted for real, through `act`, with fetch mocked. */
+ * or a dead network over a held catalog. Private mode asks `/api/me` only
+ * for the name; its lists stay local. Mounted for real, through `act`, with
+ * fetch mocked. */
 
 import { createElement } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -95,6 +96,22 @@ describe("guest session", () => {
     const { session } = await mounted();
     expect(session().guest).toBe(true);
     expect(session().me).not.toBeNull();
+  });
+
+  test("a private session that expired is a guest, with the name kept", async () => {
+    setSearchMode("private");
+    localStorage.setItem("commuterlviv.lastUser", "olena");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => refused()),
+    );
+
+    const { session, asked } = await mounted();
+    expect(asked).toEqual(["/api/me"]);
+    // Nothing is signed in, so the account area offers a sign-in; the name
+    // stays for display, and the local lists are kept.
+    expect(session().guest).toBe(true);
+    expect(session().me?.username).toBe("olena");
   });
 
   test("private mode asks only who is signed in, never the lists", async () => {
