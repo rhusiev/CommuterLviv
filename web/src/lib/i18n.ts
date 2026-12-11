@@ -134,6 +134,7 @@ const en = {
   privateHint:
     "Plans on this device, sends no location or destination. The map comes from a downloaded pack, nothing syncs. Switching reloads the page.",
   privateChip: "Private - planned on this device",
+  liveAsOf: (at: string) => `Live as of ${at}`,
   offlineCity: "This city is not downloaded yet - connect once to download it",
   noBasemap: "Basemap not downloaded",
   downloadMap: "Download map (16 MB)",
@@ -419,6 +420,7 @@ const uk: Strings = {
   privateHint:
     "Рахує на цьому пристрої, не надсилає ні місця, ні пункту призначення. Мапа - із завантаженого пакета, нічого не синхронізується. Перемикання перезавантажує сторінку.",
   privateChip: "Приватно - рахується на пристрої",
+  liveAsOf: (at: string) => `Наживо станом на ${at}`,
   offlineCity: "Це місто ще не завантажено - підключіться один раз, щоб завантажити його",
   noBasemap: "Фонову мапу не завантажено",
   downloadMap: "Завантажити мапу (16 МБ)",

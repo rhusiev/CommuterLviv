@@ -1,5 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { api, EPOCH_MS } from "./api";
 import { Live } from "./live";
+import { searchMode } from "./mode";
+import { decodeSnapshot } from "./snapshot";
 
 /** Set across the reload a new catalog forces, so the page can say why */
 const RENEWED = "commuterlviv.renewed";
@@ -26,6 +29,43 @@ export function useLive() {
   );
 
   useEffect(() => {
+    // Private mode opens no socket - the watch would name the lines followed -
+    // and polls the anonymous snapshot instead
+    if (searchMode() === "private") {
+      let tag: string | undefined;
+      let stopped = false;
+      let busy = false;
+      const poll = async () => {
+        if (busy) return;
+        busy = true;
+        try {
+          const res = await api.liveSnapshot(tag);
+          if (stopped) return;
+          // A 304 answers null: the epoch did not turn, keep the current data
+          if (res !== null) {
+            if (res.tag) tag = res.tag;
+            live.applySnapshot(decodeSnapshot(res.bytes));
+          }
+        } catch {
+          // Keep the last snapshot; the next round tries again
+          if (!stopped) live.markOffline();
+        } finally {
+          busy = false;
+        }
+      };
+      void poll();
+      const timer = setInterval(() => void poll(), EPOCH_MS);
+      const onVisible = () => {
+        if (document.visibilityState === "visible") void poll();
+      };
+      document.addEventListener("visibilitychange", onVisible);
+      return () => {
+        stopped = true;
+        clearInterval(timer);
+        document.removeEventListener("visibilitychange", onVisible);
+        live.close();
+      };
+    }
     live.open();
     return () => live.close();
   }, [live]);

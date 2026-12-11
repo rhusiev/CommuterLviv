@@ -118,6 +118,20 @@ export const api = {
 
   vehicle: (veh: number): Promise<VehicleStops> =>
     call(`/api/vehicle?veh=${veh}`),
+  /** The anonymous live snapshot: one public body per epoch, identical for
+   *  every rider. `call` parses JSON, so this goes through `fetch` directly:
+   *  no query - any is a 400 - and a matching `If-None-Match` is a bodiless
+   *  304, which reads as null and keeps the current data. */
+  liveSnapshot: async (tag?: string): Promise<{ bytes: ArrayBuffer; tag: string | null } | null> => {
+    if (!allows(searchMode(), "GET", "/api/live")) throw new PrivateRequest("GET", "/api/live");
+    const res = await fetch(BASE + "/api/live", {
+      credentials: "include",
+      headers: tag ? { "If-None-Match": tag } : {},
+    });
+    if (res.status === 304) return null;
+    if (!res.ok) throw new ApiError(`/api/live ${res.status}`, res.status);
+    return { bytes: await res.arrayBuffer(), tag: res.headers.get("ETag") };
+  },
   /** The timetabled departures of a route from a stop today, unix seconds */
   departures: (route: number, stop: number): Promise<{ t: number; dep: number[] }> =>
     call(`/api/departures?route=${route}&stop=${stop}`),
