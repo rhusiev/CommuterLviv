@@ -567,6 +567,13 @@ class Api {
 
   Future<void> setShowLines(bool on) => _keep('lines', on);
 
+  /// Whether a private location starts from GPS alone, without the network
+  /// provider. On until turned off in private mode, off until turned on
+  /// online; Android only, as CoreLocation has no provider choice.
+  bool get gpsOnly => _setting('gpsOnly', _mode == SearchMode.private);
+
+  Future<void> setGpsOnly(bool on) => _keep('gpsOnly', on);
+
   /// Off unless asked for: it keeps location on with the app off the screen
   bool get followAway => _setting('followAway', false);
 

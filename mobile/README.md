@@ -478,8 +478,12 @@ that `here.dart` has one code path.
 which is AOSP. It asks both providers, GPS and network, because which one
 answers first differs indoors and out. Both feed one listener, after the last
 known fix, so the fixes do not arrive in the order they were taken; the journey
-follower goes by `t` and drops any fix no newer than the last. `ios/Runner/Here.swift` is the iOS half,
-over `CoreLocation`, which is part of the system; `AppDelegate.swift` owns it
+follower goes by `t` and drops any fix no newer than the last. In private mode
+the account sheet offers GPS-only: then only GPS is asked, so the first fix is
+slower and worse indoors - and switching it off does not promise the network
+provider never runs, only that both are asked as usual. `ios/Runner/Here.swift` is the iOS half,
+over `CoreLocation`, which is part of the system; it has no provider choice,
+so it offers no switch and cannot promise GPS-only either. `AppDelegate.swift` owns it
 and hands it the app's trips in and out of the background. Both stop the
 updates while the app is off screen - no fix is taken while the map is not on
 it - unless a journey is followed with "Follow with the app closed" turned on.
@@ -503,7 +507,8 @@ while-in-use grant.
 The fix stays on the phone unless the rider plans from it, rebuilds a followed
 way or turns on route updates: those searches send it. Following itself sends
 none. `lib/src/here.dart` holds it, the layer draws it, and the journey
-follower reads it.
+follower reads it. In private mode reporting is off as well: no search leaves
+the device, so there is nothing a report could send with it.
 
 **The iOS half is unbuilt.** It is written but has never been through a
 compiler: there is no Mac here, and `flutter build ios` needs one. Read it as a

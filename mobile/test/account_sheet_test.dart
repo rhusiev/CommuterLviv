@@ -16,6 +16,8 @@ Widget _sheet({
   bool privateMode = false,
   ValueChanged<bool>? onPrivateMode,
   bool guest = false,
+  bool? gpsOnly,
+  ValueChanged<bool>? onGpsOnly,
   bool offlineReady = true,
   String? citySize,
   VoidCallback? onDownloadCity,
@@ -33,6 +35,8 @@ Widget _sheet({
       onPrivateMode: onPrivateMode ?? (_) {},
       guest: guest,
       onSignIn: onSignIn ?? () {},
+      gpsOnly: gpsOnly,
+      onGpsOnly: onGpsOnly,
       offlineReady: offlineReady,
       citySize: citySize,
       onDownloadCity: onDownloadCity ?? () {},
@@ -126,6 +130,57 @@ void main() {
 
     expect(find.text(txt.privateMode), findsOneWidget);
     expect(find.text(txt.routeRefresh), findsNothing);
+  });
+
+  testWidgets('the GPS-only switch shows in private mode, and flips', (
+    tester,
+  ) async {
+    var on = false;
+    await tester.pumpWidget(
+      _sheet(
+        hurry: null,
+        privateMode: true,
+        gpsOnly: false,
+        onGpsOnly: (v) => on = v,
+      ),
+    );
+
+    expect(find.text(txt.gpsOnly), findsOneWidget);
+    expect(find.text(txt.gpsOnlyHint), findsOneWidget);
+    await tester.tap(find.text(txt.gpsOnly));
+
+    expect(on, isTrue);
+  });
+
+  testWidgets('the GPS-only switch hides without a choice, or online', (
+    tester,
+  ) async {
+    // No choice where the platform offers none, as on iOS.
+    await tester.pumpWidget(_sheet(hurry: null, privateMode: true));
+
+    expect(find.text(txt.gpsOnly), findsNothing);
+
+    // The switch belongs to the private section.
+    await tester.pumpWidget(
+      _sheet(
+        hurry: null,
+        privateMode: false,
+        gpsOnly: false,
+        onGpsOnly: (_) {},
+      ),
+    );
+
+    expect(find.text(txt.gpsOnly), findsNothing);
+  });
+
+  testWidgets('private mode says reports are off', (tester) async {
+    await tester.pumpWidget(_sheet(hurry: null, privateMode: true));
+
+    expect(find.text(txt.privateNoReports), findsOneWidget);
+
+    await tester.pumpWidget(_sheet(hurry: null, privateMode: false));
+
+    expect(find.text(txt.privateNoReports), findsNothing);
   });
 
   testWidgets('a guest is told nothing syncs, and signs in, not out', (

@@ -70,7 +70,7 @@ class _Here extends Here {
   int started = 0;
 
   @override
-  Future<LatLng?> start() async {
+  Future<LatLng?> start({bool gpsOnly = false}) async {
     started++;
     final at = this.at;
     if (at == null) {
@@ -88,6 +88,9 @@ class _Here extends Here {
 class _NoPlaces implements Api {
   @override
   List<Searched> get searched => const [];
+
+  @override
+  bool get gpsOnly => false;
 
   @override
   Future<List<Found>> find(String q) async => const [];

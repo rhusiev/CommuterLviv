@@ -32,6 +32,25 @@ void main() {
     expect(api.routeRefresh, isFalse);
   });
 
+  test('GPS-only is off online and on in private mode, until chosen', () async {
+    expect(api.gpsOnly, isFalse);
+
+    await api.setSearchMode(SearchMode.private);
+    expect(api.gpsOnly, isTrue);
+
+    await api.setGpsOnly(false);
+    expect(api.gpsOnly, isFalse);
+
+    await api.setSearchMode(SearchMode.online);
+    expect(api.gpsOnly, isFalse);
+
+    await api.setGpsOnly(true);
+    expect(api.gpsOnly, isTrue);
+
+    final reopened = await Api.open();
+    expect(reopened.gpsOnly, isTrue);
+  });
+
   test('a server that did not answer is told as unreachable', () {
     expect(
       api.failure(const SocketException('refused')),

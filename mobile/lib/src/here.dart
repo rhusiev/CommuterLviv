@@ -57,7 +57,12 @@ class Here extends ChangeNotifier {
   StreamSubscription<dynamic>? _stream;
   bool _first = true;
 
-  Future<LatLng?> start() async {
+  /// Asks the platform for fixes. With [gpsOnly] the Android half listens to
+  /// the GPS provider alone; elsewhere it listens to GPS and network.
+  /// CoreLocation has no provider choice, so the iOS half always starts as
+  /// now. Takes effect on the next start: an ongoing subscription keeps the
+  /// providers it began with.
+  Future<LatLng?> start({bool gpsOnly = false}) async {
     if (state == Locating.on) return fix?.point;
     if (_stream != null) return null;
 
@@ -73,7 +78,7 @@ class Here extends ChangeNotifier {
       },
     );
 
-    if (!await _call('start')) return _deny();
+    if (!await _call('start', {'gpsOnly': gpsOnly})) return _deny();
     return null;
   }
 

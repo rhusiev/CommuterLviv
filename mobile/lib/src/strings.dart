@@ -224,6 +224,9 @@ class Strings {
     required this.privateMode,
     required this.privateModeHint,
     required this.privateChip,
+    required this.gpsOnly,
+    required this.gpsOnlyHint,
+    required this.privateNoReports,
     required this.downloadCity,
     required this.downloadCityHint,
     required this.cityOnDevice,
@@ -527,6 +530,13 @@ class Strings {
   /// The pill shown over the map while private mode is on.
   final String privateChip;
 
+  /// The switch that starts a private location from GPS alone, Android only.
+  final String gpsOnly;
+  final String gpsOnlyHint;
+
+  /// Said in private mode, where a search leaves nothing to report.
+  final String privateNoReports;
+
   /// Fetches the offline city the private planner runs on.
   final String downloadCity;
   final String downloadCityHint;
@@ -797,6 +807,10 @@ const _en = Strings(
   privateMode: 'Private mode',
   privateModeHint: 'Plans on the device from the downloaded city, sends no location or destination, the map comes from a downloaded pack, nothing syncs.',
   privateChip: 'Private – planned on this device',
+  gpsOnly: 'GPS only',
+  gpsOnlyHint: 'Starts the location from GPS alone: a slower first fix, worse indoors. Android only.',
+  privateNoReports:
+      'Reports are off in private mode. Switch to online to report a search.',
   downloadCity: 'Download city data',
   downloadCityHint: 'For plans and times without a connection',
   cityOnDevice: _enCityOnDevice,
@@ -1121,6 +1135,9 @@ const _uk = Strings(
   privateMode: 'Приватний режим',
   privateModeHint: 'Планує на пристрої із завантаженого міста, не надсилає місце чи напрямок, мапа — із завантаженого пакета, нічого не синхронізується.',
   privateChip: 'Приватно — сплановано на цьому пристрої',
+  gpsOnly: 'Лише GPS',
+  gpsOnlyHint: 'Визначає місце лише за GPS: перше визначення повільніше, у приміщенні гірше. Лише Android.',
+  privateNoReports: 'У приватному режимі звіти вимкнено. Щоб повідомити про пошук, перейдіть в онлайн-режим.',
   downloadCity: 'Завантажити дані міста',
   downloadCityHint: 'Для планів і часу без зʼєднання',
   cityOnDevice: _ukCityOnDevice,

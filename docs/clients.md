@@ -469,7 +469,13 @@ iOS - rather than the usual package, which brings Play Services with it; see
 `mobile/README.md`. The app asks for the internet permission, and
 for location on the first press of that button or of Follow. Following sends
 no fix; planning from where you are, rebuilding a followed way and route
-updates send it to the planner.
+updates send it to the planner. In private mode the account sheet offers
+GPS-only on Android: the location then starts from the GPS provider alone,
+with a slower first fix and worse fixes indoors - and switching it off does
+not promise the network provider never runs, only that both are asked as
+usual. iOS has no provider choice, so it offers no switch and cannot promise
+it either. Reporting is off in private mode: the searches a report would send
+never leave the device.
 
 The service needs one line for it: `app://commuterlviv` in `COMMUTERLVIV_ORIGINS`. The
 app is not a web page and has no web origin, and that scheme is one no browser

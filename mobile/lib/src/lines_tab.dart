@@ -165,7 +165,7 @@ class _LinesTabState extends State<LinesTab> {
 
   void _toggleNear(bool on) {
     setState(() => _nearOnly = on);
-    if (on) unawaited(widget.here.start());
+    if (on) unawaited(widget.here.start(gpsOnly: widget.api.gpsOnly));
   }
 
   @override

@@ -5,7 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, listEquals, TargetPlatform;
 import 'package:flutter/material.dart' hide Theme;
 import 'package:flutter/material.dart' as material show Theme;
 import 'package:flutter_map/flutter_map.dart';
@@ -338,6 +339,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// guest, or private mode however signed in.
   bool get _local =>
       widget.guest || widget.api.searchMode == SearchMode.private;
+
+  /// Whether the platform offers no provider choice: CoreLocation starts as
+  /// it always does whatever Dart asks for, so the GPS-only row is hidden.
+  bool get _noGpsChoice => defaultTargetPlatform == TargetPlatform.iOS;
 
   /// The held bundle's size, such as "18.4 MB", when a file is on disk.
   String? _cityMb;
@@ -773,7 +778,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _leavePlanner();
     });
     _push();
-    unawaited(_here.start());
+    unawaited(_here.start(gpsOnly: widget.api.gpsOnly));
     _tracking.start();
   }
 
@@ -938,7 +943,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (held == null) return;
     setState(() => _followed = held);
     _push();
-    unawaited(_here.start());
+    unawaited(_here.start(gpsOnly: widget.api.gpsOnly));
     _tracking.start();
   }
 
@@ -1257,7 +1262,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// `Here` answers at once with an existing fix, else when the first lands,
   /// so the waiting end is remembered rather than awaited.
   Future<void> _hereFor(End which) async {
-    final at = await _here.start();
+    final at = await _here.start(gpsOnly: widget.api.gpsOnly);
     if (!mounted) return;
     if (at == null && _here.state == Locating.denied) {
       ScaffoldMessenger.of(context)
@@ -1433,6 +1438,16 @@ class _HomeScreenState extends State<HomeScreen> {
       },
       privateMode: widget.api.searchMode == SearchMode.private,
       onPrivateMode: (on) => _setPrivateMode(sheet, on),
+      // CoreLocation has no provider choice, so iOS gets no row.
+      gpsOnly: _noGpsChoice ? null : widget.api.gpsOnly,
+      onGpsOnly: _noGpsChoice
+          ? null
+          : (on) {
+              unawaited(widget.api.setGpsOnly(on));
+              // Takes effect on the next start; rebuild so the map's
+              // locate button reads the new choice.
+              setState(() {});
+            },
       guest: widget.guest,
       onSignIn: () {
         Navigator.pop(sheet);
@@ -1675,7 +1690,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 _Status(
                   live: live,
-                  offline: _offlineReady &&
+                  offline:
+                      _offlineReady &&
                       _followed != null &&
                       live.connection == Connection.offline,
                 ),

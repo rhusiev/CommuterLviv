@@ -223,7 +223,12 @@ class MapTab extends StatelessWidget {
                 alignment: Alignment.centerRight,
                 child: ExcludeSemantics(
                   excluding: covered,
-                  child: MapControls(map: map, here: here, onLocate: onLocate),
+                  child: MapControls(
+                    map: map,
+                    here: here,
+                    gpsOnly: api.gpsOnly,
+                    onLocate: onLocate,
+                  ),
                 ),
               ),
               ?card,

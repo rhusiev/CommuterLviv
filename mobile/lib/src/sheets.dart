@@ -277,6 +277,8 @@ class AccountSheet extends StatefulWidget {
     required this.onPrivateMode,
     required this.guest,
     required this.onSignIn,
+    this.gpsOnly,
+    this.onGpsOnly,
     required this.offlineReady,
     required this.citySize,
     required this.onDownloadCity,
@@ -313,6 +315,11 @@ class AccountSheet extends StatefulWidget {
   final bool guest;
   final VoidCallback onSignIn;
 
+  /// Whether a private location starts from GPS alone. Null where the
+  /// platform offers no provider choice (iOS), which hides the row.
+  final bool? gpsOnly;
+  final ValueChanged<bool>? onGpsOnly;
+
   /// Whether an offline city is held, its file of [citySize] such as
   /// "18.4 MB" when known, and what fetches one when none is.
   final bool offlineReady;
@@ -342,6 +349,7 @@ class _AccountSheetState extends State<AccountSheet> {
   late bool _followAway = widget.followAway;
   late bool _routeRefresh = widget.routeRefresh;
   late bool _private = widget.privateMode;
+  late bool? _gpsOnly = widget.gpsOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -398,6 +406,28 @@ class _AccountSheetState extends State<AccountSheet> {
                           : null,
                       onTap: widget.mapBusy ? null : widget.onDownloadMap,
                     ),
+            // GPS alone, where the platform lets the app choose its provider.
+            // Null on iOS, which has no provider choice, hides the row.
+            if (widget.privateMode &&
+                widget.gpsOnly != null &&
+                widget.onGpsOnly != null)
+              SwitchListTile(
+                secondary: const Icon(Icons.satellite_alt_outlined),
+                title: Text(txt.gpsOnly),
+                subtitle: Text(txt.gpsOnlyHint),
+                value: _gpsOnly ?? false,
+                onChanged: (on) {
+                  setState(() => _gpsOnly = on);
+                  widget.onGpsOnly!(on);
+                },
+              ),
+            // Nothing to report in private mode: the searches that a report
+            // would send never leave the device.
+            if (widget.privateMode)
+              ListTile(
+                leading: const Icon(Icons.report_outlined),
+                title: Text(txt.privateNoReports),
+              ),
             ListTile(
               leading: const Icon(Icons.translate),
               title: Text(txt.language),
