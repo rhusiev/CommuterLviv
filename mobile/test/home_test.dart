@@ -52,9 +52,11 @@ Future<HttpServer> _serve({
   Map<String, Object?>? plan,
   bool hasBasemap = true,
   List<String>? plans,
+  List<String>? hits,
 }) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   server.listen((req) async {
+    hits?.add('${req.method} ${req.uri.path}');
     if (plans != null && req.uri.path == '/api/plan') {
       plans.add(req.uri.toString());
     }
@@ -125,6 +127,8 @@ Future<void> _pumpHome(
   bool hasBasemap = true,
   Map<String, Object> prefs = const {},
   List<String>? plans,
+  List<String>? hits,
+  String? username = 'me',
 }) async {
   tester.view.physicalSize = _phone;
   tester.view.devicePixelRatio = 1;
@@ -139,6 +143,7 @@ Future<void> _pumpHome(
       plan: plan,
       hasBasemap: hasBasemap,
       plans: plans,
+      hits: hits,
     ),
   ))!;
   addTearDown(() => server.close(force: true));
@@ -152,7 +157,12 @@ Future<void> _pumpHome(
 
   await tester.pumpWidget(
     MaterialApp(
-      home: HomeScreen(api: api, username: 'me', onOut: () {}),
+      home: HomeScreen(
+        api: api,
+        username: username,
+        onOut: () {},
+        onModeChanged: () {},
+      ),
     ),
   );
   // Four tabs are compact: one not picked is named by its tooltip only
@@ -668,6 +678,49 @@ void main() {
     expect(sent.single, [Place(name: 'Home', at: lviv).toJson()]);
     await pumpQuiet(tester);
     expect(find.byType(SnackBar), findsNothing);
+    await _done(tester, reported);
+  });
+
+  testWidgets('a guest home asks for no account, and keeps a pin on the '
+      'device', (tester) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    final reported = FlutterError.onError!;
+    FlutterError.onError = (e) {
+      if (!e.exceptionAsString().contains('RenderFlex overflowed')) reported(e);
+    };
+    final hits = <String>[];
+    await _pumpHome(
+      tester,
+      catalog: _lineCatalog,
+      shapes: _lineShapes,
+      hits: hits,
+      username: null,
+    );
+
+    bool account(String hit) =>
+        hit.endsWith('/api/me') ||
+        hit.endsWith('/api/sets') ||
+        hit.endsWith('/api/pins') ||
+        hit.endsWith('/api/places');
+    expect(hits.where(account), isEmpty);
+
+    // Pin the line's first stop, through its card
+    await tester.tap(find.byTooltip(txt.lines));
+    await tester.pump(_open);
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await pumpUntil(tester, () => tester.any(find.text(_lineStop(0))));
+    await tester.tap(find.text(_lineStop(0)));
+    await tester.pump();
+    await tester.pump(_open);
+    await tester.tap(find.byTooltip(txt.pin));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('commuterlviv.local.sets'), contains('s0'));
+    expect(hits.where(account), isEmpty);
+    await pumpQuiet(tester);
     await _done(tester, reported);
   });
 }

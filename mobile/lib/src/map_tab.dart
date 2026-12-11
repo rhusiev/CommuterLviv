@@ -133,6 +133,8 @@ class MapTab extends StatelessWidget {
             interactionOptions: mapInteraction,
           ),
           children: [
+            // In private mode the tiles come from the downloaded pack through
+            // a PackProvider, so no tile is asked for; elsewhere by URL.
             if (style != null)
               VectorTileLayer(
                 tileProviders: style.providers,
@@ -228,7 +230,9 @@ class MapTab extends StatelessWidget {
             ],
           ),
         ),
-        if (style == null && !hasNoBasemap)
+        if (style == null &&
+            !hasNoBasemap &&
+            api.searchMode != SearchMode.private)
           const LinearProgressIndicator(minHeight: 2),
         if (empty)
           Center(

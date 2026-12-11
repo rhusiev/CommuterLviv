@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:commuterlviv/src/api.dart';
+import 'package:commuterlviv/src/models.dart';
 import 'package:commuterlviv/src/strings.dart';
 
 void main() {
@@ -65,7 +66,7 @@ void main() {
     for (final path in Api.privateWrites) {
       expect(Api.allows(SearchMode.private, 'POST', path), isTrue);
     }
-    expect(Api.allows(SearchMode.private, 'GET', '/tiles/pack'), isTrue);
+    expect(Api.allows(SearchMode.private, 'GET', '/api/tiles/pack'), isTrue);
 
     const refused = [
       ('GET', '/api/plan?from=49.8,24.0&to=49.81,24.02&speed=4.5'),
@@ -115,4 +116,36 @@ void main() {
     );
     expect(() => api.socketUri(), throwsA(isA<PrivateRequest>()));
   });
+
+  test(
+    'local saved data round-trips on the device, and is never sent',
+    () async {
+      expect(api.localSets.sets, isEmpty);
+      expect(api.localSets.pins, isEmpty);
+      expect(api.localSets.places, isEmpty);
+      expect(api.localSets.active, isNull);
+
+      final made = await api.createLocalSet('Work', ['r1', 'r2']);
+      expect(made.name, 'Work');
+      await api.activateLocalSet(made.id);
+      await api.setLocalPins(['s1']);
+      final saved = await api.setLocalPlaces([
+        const Place(name: 'Home', at: LatLng(49.84, 24.03)),
+      ]);
+
+      expect(saved.map((p) => p.name), ['Home']);
+      final reopened = await Api.open();
+      expect(reopened.localSets.sets.map((s) => s.name), ['Work']);
+      expect(reopened.localSets.active, made.id);
+      expect(reopened.localSets.pins, ['s1']);
+      expect(reopened.localSets.places.map((p) => p.name), ['Home']);
+
+      await reopened.updateLocalSet(made.id, 'Office', ['r1']);
+      await reopened.deleteLocalSet(made.id);
+      final dropped = await Api.open();
+      expect(dropped.localSets.sets, isEmpty);
+      expect(dropped.localSets.active, isNull);
+      expect(dropped.localSets.pins, ['s1']);
+    },
+  );
 }

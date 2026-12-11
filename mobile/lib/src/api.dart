@@ -118,7 +118,7 @@ class Api {
   /// The paths [SearchMode.private] may send. They carry versioned city data,
   /// the map pack or the account: none carries a fix, a destination, a journey
   /// or a saved place. `/api/live` is the anonymous snapshot S4 adds and
-  /// `/tiles/pack` the whole map S3 downloads once.
+  /// `/api/tiles/pack` the whole map S3 downloads once.
   static const privateReads = {
     '/api/health',
     '/api/me',
@@ -127,6 +127,7 @@ class Api {
     '/api/traffic/streets',
     '/api/offline',
     '/api/live',
+    '/api/tiles/pack',
   };
 
   /// Account actions that carry no rider data, so a private download can
@@ -146,7 +147,7 @@ class Api {
     if (mode == SearchMode.online) return true;
     final at = Uri.parse(path).path;
     if (method == 'GET' || method == 'HEAD') {
-      return privateReads.contains(at) || at.startsWith('/tiles/pack');
+      return privateReads.contains(at);
     }
     return privateWrites.contains(at) || at.startsWith('/api/register/');
   }
@@ -456,6 +457,16 @@ class Api {
     return (body: text, etag: res.headers.value('etag'));
   }
 
+  /// The whole basemap in one file for private mode, as `MapPackStore`
+  /// downloads it: every tile, style and sprite in one `GET /api/tiles/pack`.
+  /// Streams, so the phone never holds the ~16 MB body; a [tag] the server
+  /// still serves answers 304 with an empty body.
+  Future<HttpClientResponse> pack(String? tag) => _send(
+    'GET',
+    '/api/tiles/pack',
+    headers: tag == null ? const {} : {'If-None-Match': tag},
+  );
+
   Future<Traffic> traffic() async => Traffic.fromJson(
     await _call('GET', '/api/traffic') as Map<String, dynamic>,
   );
@@ -649,6 +660,104 @@ class Api {
   /// Pinned stops, by feed id, kept server-side so phone and browser agree.
   Future<void> setPins(List<String> stops) =>
       _call('POST', '/api/pins', body: {'pins': stops});
+
+  /// Saved data while a guest or in private mode: the same names and
+  /// behaviour as the server's sets, kept as JSON on this device under
+  /// [localSetsKey], and never sent anywhere.
+  static const localSetsKey = 'commuterlviv.local.sets';
+
+  static const _emptySets = Sets(sets: [], active: null, pins: [], places: []);
+
+  /// What the device holds for a guest or in private mode; empty until kept.
+  Sets get localSets {
+    final raw = _prefs.getString(localSetsKey);
+    if (raw == null) return _emptySets;
+    try {
+      return Sets.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } on Exception {
+      return _emptySets;
+    }
+  }
+
+  Future<void> setLocalSets(Sets sets) =>
+      _prefs.setString(localSetsKey, jsonEncode(sets.toJson()));
+
+  Sets _localWith({
+    List<RouteSet>? sets,
+    String? active,
+    bool noActive = false,
+    List<String>? pins,
+    List<Place>? places,
+  }) {
+    final held = localSets;
+    return Sets(
+      sets: sets ?? held.sets,
+      active: noActive ? null : (active ?? held.active),
+      pins: pins ?? held.pins,
+      places: places ?? held.places,
+    );
+  }
+
+  /// Keeps [pins] on this device, as `setPins` does on the server.
+  Future<void> setLocalPins(List<String> pins) =>
+      setLocalSets(_localWith(pins: pins));
+
+  /// Keeps [places] on this device, as `setPlaces` does on the server.
+  Future<List<Place>> setLocalPlaces(List<Place> places) async {
+    await setLocalSets(_localWith(places: places));
+    return places;
+  }
+
+  /// Saves [routes] as the set [name] on this device.
+  Future<RouteSet> createLocalSet(String name, List<String> routes) async {
+    final held = localSets;
+    final made = RouteSet(
+      id: 'local-${DateTime.now().microsecondsSinceEpoch}',
+      name: name,
+      routes: [...routes],
+      ord: held.sets.length,
+    );
+    await setLocalSets(_localWith(sets: [...held.sets, made]));
+    return made;
+  }
+
+  /// Renames the set [id] and keeps [routes] in it, on this device.
+  Future<RouteSet> updateLocalSet(
+    String id,
+    String name,
+    List<String> routes,
+  ) async {
+    final held = localSets;
+    final made = RouteSet(
+      id: id,
+      name: name,
+      routes: [...routes],
+      ord: held.sets.indexWhere((s) => s.id == id),
+    );
+    await setLocalSets(
+      _localWith(sets: [for (final s in held.sets) s.id == id ? made : s]),
+    );
+    return made;
+  }
+
+  Future<void> deleteLocalSet(String id) async {
+    final held = localSets;
+    final sets = [
+      for (final s in held.sets)
+        if (s.id != id) s,
+    ];
+    // An explicit null reads as "keep", so clearing the active set takes
+    // the flag.
+    if (held.active == id) {
+      await setLocalSets(_localWith(sets: sets, noActive: true));
+    } else {
+      await setLocalSets(_localWith(sets: sets));
+    }
+  }
+
+  Future<void> activateLocalSet(String? id) => setLocalSets(
+    id == null ? _localWith(noActive: true) : _localWith(active: id),
+  );
 
   Future<List<Place>> setPlaces(List<Place> places) async {
     final j = await _call(

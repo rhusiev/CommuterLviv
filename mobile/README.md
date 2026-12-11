@@ -417,6 +417,35 @@ that names the point and keeps it. A place picked from either opens
 sheet itself, and the sheet also plans the way there or from there, or opens the
 search listing the stops within 2 km of it.
 
+## Private mode and guests
+
+The account sheet holds a "Private mode" switch. On, the phone plans on the
+device from the downloaded city: no location or destination leaves it, the
+map comes from a downloaded pack, and nothing syncs. Flipping it restarts the
+home screen, so the socket, the planner and the saved data all start in the
+new mode. In private mode the map draws from the pack the phone downloaded
+once - about 16 MB, from the map note or the account sheet, with no tile,
+style or sprite asked for after. The pack lives as `map/pack.bin` under the
+application support directory with its ETag beside it, read off disk on
+demand: clearing the cache empties the rendered pictures and leaves the pack,
+and only clearing the data drops it with the offline city. The route-update
+switch is hidden and never runs, and a search with no city downloaded says so
+rather than sending anything.
+
+A server that needs no account lets a rider in as a guest, and an offline
+phone with a cached catalogue goes on as one too: no `/api/me`, no
+`/api/sets`, no pins or places sync. The Mine tab is unchanged, and the
+account sheet says "Guest - nothing is synced" with a way to sign in. In
+private mode the app never blocks startup on `/api/me`: it opens from the
+cache even signed out, or says the city is not downloaded yet, with a way to
+sign in or try again.
+
+Saved data while a guest or in private mode lives on the device as JSON under
+`commuterlviv.local.sets` in the preferences: the same sets, pins and places
+with the same names and behaviour, kept by `Api.localSets` and its
+`setLocal*` writes, never sent. Signed-in private mode reads and writes only
+there - never `/api/sets`, `/api/pins` or `/api/places`.
+
 ## Traffic, and which way a line runs
 
 `Traffic` in the same menu puts `GET /api/traffic/streets` on the map as a

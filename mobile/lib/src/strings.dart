@@ -221,6 +221,19 @@ class Strings {
     required this.followAwayHint,
     required this.routeRefresh,
     required this.routeRefreshHint,
+    required this.privateMode,
+    required this.privateModeHint,
+    required this.privateChip,
+    required this.downloadCity,
+    required this.downloadCityHint,
+    required this.cityOnDevice,
+    required this.downloadMap,
+    required this.downloadMapHint,
+    required this.mapOnDevice,
+    required this.mapAboutSize,
+    required this.mapDownloaded,
+    required this.downloadingMap,
+    required this.guest,
     required this.routeUpdated,
     required this.followChannel,
     required this.alertChannel,
@@ -506,6 +519,40 @@ class Strings {
   /// Said on the card when that search changed the route
   final String routeUpdated;
 
+  /// The switch that plans on the device from a downloaded city instead of
+  /// asking the server, sending no location, destination or saved data.
+  final String privateMode;
+  final String privateModeHint;
+
+  /// The pill shown over the map while private mode is on.
+  final String privateChip;
+
+  /// Fetches the offline city the private planner runs on.
+  final String downloadCity;
+  final String downloadCityHint;
+
+  /// The bundle held on this device, of [size] such as "18.4 MB".
+  final String Function(String size) cityOnDevice;
+
+  /// Fetches the whole basemap in one file for private mode.
+  final String Function(String size) downloadMap;
+  final String downloadMapHint;
+
+  /// The pack held on this device, of [size] such as "16.0 MB".
+  final String Function(String size) mapOnDevice;
+
+  /// What the pack's size reads as before it is known: the pack is ~16 MB.
+  final String mapAboutSize;
+
+  /// The pack is held, so the private map draws with no per-tile request.
+  final String mapDownloaded;
+
+  /// The pack is on its way down now.
+  final String downloadingMap;
+
+  /// No account: everything stays on this device and nothing syncs.
+  final String guest;
+
   /// Names of the notification channels, as the phone's settings list them
   final String followChannel;
   final String alertChannel;
@@ -747,6 +794,20 @@ const _en = Strings(
   routeRefresh: 'Keep the route updated',
   routeRefreshHint: 'While you follow a journey, searches again every 30 seconds so the way and its times stay current. With this on, your position is sent while following.',
   routeUpdated: 'Route updated',
+  privateMode: 'Private mode',
+  privateModeHint: 'Plans on the device from the downloaded city, sends no location or destination, the map comes from a downloaded pack, nothing syncs.',
+  privateChip: 'Private – planned on this device',
+  downloadCity: 'Download city data',
+  downloadCityHint: 'For plans and times without a connection',
+  cityOnDevice: _enCityOnDevice,
+  downloadMap: _enDownloadMap,
+  downloadMapHint:
+      'The whole basemap in one file, drawn with no per-tile request',
+  mapOnDevice: _enMapOnDevice,
+  mapAboutSize: 'about 16 MB',
+  mapDownloaded: 'Map downloaded',
+  downloadingMap: 'Downloading the map…',
+  guest: 'Guest – nothing is synced',
   followChannel: 'Journey being followed',
   alertChannel: 'When to get off',
   arrived: 'You have arrived',
@@ -774,6 +835,9 @@ const _en = Strings(
 );
 
 String _enUpdateSet(String name) => 'Update “$name”';
+String _enCityOnDevice(String size) => 'City data on this device: $size';
+String _enDownloadMap(String size) => 'Download map ($size)';
+String _enMapOnDevice(String size) => 'Map on this device: $size';
 String _enNothingNearLines(int metres) =>
     'No stop within $metres m of where you are';
 String _enWalkLeg(int m) => 'Walk $m min';
@@ -1054,6 +1118,19 @@ const _uk = Strings(
   routeRefresh: 'Тримати маршрут актуальним',
   routeRefreshHint: 'Під час супроводу шукає знову кожні 30 секунд, щоб маршрут і час були актуальні. Коли це увімкнено, позиція надсилається під час супроводу.',
   routeUpdated: 'Маршрут оновлено',
+  privateMode: 'Приватний режим',
+  privateModeHint: 'Планує на пристрої із завантаженого міста, не надсилає місце чи напрямок, мапа — із завантаженого пакета, нічого не синхронізується.',
+  privateChip: 'Приватно — сплановано на цьому пристрої',
+  downloadCity: 'Завантажити дані міста',
+  downloadCityHint: 'Для планів і часу без зʼєднання',
+  cityOnDevice: _ukCityOnDevice,
+  downloadMap: _ukDownloadMap,
+  downloadMapHint: 'Уся мапа одним файлом, малюється без запитів по тайлах',
+  mapOnDevice: _ukMapOnDevice,
+  mapAboutSize: 'близько 16 МБ',
+  mapDownloaded: 'Мапу завантажено',
+  downloadingMap: 'Завантажуємо мапу…',
+  guest: 'Гість — нічого не синхронізується',
   followChannel: 'Поїздка, яку супроводжують',
   alertChannel: 'Коли виходити',
   arrived: 'Ви на місці',
@@ -1081,6 +1158,9 @@ const _uk = Strings(
 );
 
 String _ukUpdateSet(String name) => 'Оновити «$name»';
+String _ukCityOnDevice(String size) => 'Дані міста на пристрої: $size';
+String _ukDownloadMap(String size) => 'Завантажити мапу ($size)';
+String _ukMapOnDevice(String size) => 'Мапа на пристрої: $size';
 String _ukNothingNearLines(int metres) =>
     'Немає зупинки ближче ніж за $metres м';
 String _ukWalkLeg(int m) => 'Пішки $m хв';

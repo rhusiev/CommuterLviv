@@ -156,6 +156,13 @@ class RouteSet {
   final String name;
   final List<String> routes;
   final int ord;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'routes': routes,
+    'ord': ord,
+  };
 }
 
 /// A saved place. The name is the identity: one place per name, server-side.
@@ -213,6 +220,13 @@ class Sets {
   final List<String> pins;
 
   final List<Place> places;
+
+  Map<String, Object?> toJson() => {
+    'sets': [for (final s in sets) s.toJson()],
+    'active': active,
+    'pins': pins,
+    'places': [for (final p in places) p.toJson()],
+  };
 }
 
 class Me {
