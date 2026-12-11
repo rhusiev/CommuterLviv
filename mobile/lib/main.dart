@@ -131,11 +131,15 @@ class _CommuterLvivAppState extends State<CommuterLvivApp> {
   }
 
   /// A signed-in home signs out to the sign-in screen; a guest home signs in
-  /// from it.
-  void _signOut() => setState(() {
-    _user = null;
-    _guest = false;
-  });
+  /// from it. A signed-in rider's local lists go with them.
+  void _signOut() {
+    final who = _user;
+    if (who != null) unawaited(widget.api.clearLocalSets(user: who));
+    setState(() {
+      _user = null;
+      _guest = false;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {

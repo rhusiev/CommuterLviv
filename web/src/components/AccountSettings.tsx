@@ -75,7 +75,25 @@ export function AccountSettings(p: Props) {
   };
   return (
     <div className="flex flex-col gap-1">
-      <h2 className="px-2 text-xs uppercase tracking-wide text-slate-500">
+      {p.guest ? (
+        <>
+          <p className="px-2 text-xs text-slate-500">{t.guestHint}</p>
+          {p.onSignIn && (
+            <button
+              onClick={p.onSignIn}
+              className="rounded-md px-2 py-1.5 text-left text-sm text-accent hover:bg-raised/70"
+            >
+              {t.signIn}
+            </button>
+          )}
+        </>
+      ) : (
+        searchMode() === "private" && (
+          <p className="px-2 text-xs text-slate-500">{t.syncOff}</p>
+        )
+      )}
+      {searchMode() === "private" && <MapPackState />}
+      <h2 className="mt-1 px-2 text-xs uppercase tracking-wide text-slate-500">
         {t.language}
       </h2>
       {(["uk", "en"] as const).map((l) => (
@@ -141,24 +159,6 @@ export function AccountSettings(p: Props) {
       <PrivateToggle />
       {searchMode() === "private" && (
         <p className="px-2 text-xs text-slate-500">{t.reportsOff}</p>
-      )}
-      {searchMode() === "private" && <MapPackState />}
-      {p.guest ? (
-        <>
-          <p className="px-2 text-xs text-slate-500">{t.guestHint}</p>
-          {p.onSignIn && (
-            <button
-              onClick={p.onSignIn}
-              className="rounded-md px-2 py-1.5 text-left text-sm text-accent hover:bg-raised/70"
-            >
-              {t.signIn}
-            </button>
-          )}
-        </>
-      ) : (
-        searchMode() === "private" && (
-          <p className="px-2 text-xs text-slate-500">{t.syncOff}</p>
-        )
       )}
       {p.passwordChange && <PasswordForm />}
       <hr className="my-1 border-hair" />

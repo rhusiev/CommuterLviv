@@ -58,9 +58,11 @@ class Req<T> {
 class Store {
   private rows = new Map<string, unknown>();
   get = (key: string): Req<unknown> => new Req(() => this.rows.get(key));
-  put = (value: { key?: string }): Req<undefined> =>
+  put = (value: { key?: string }, key?: string): Req<undefined> =>
     new Req(() => {
-      this.rows.set(value.key ?? "bundle", value);
+      // Real IndexedDB stores without a keyPath reject a put with no key
+      if (key === undefined) throw new Error("the store needs a key");
+      this.rows.set(key, value);
       return undefined;
     });
 }

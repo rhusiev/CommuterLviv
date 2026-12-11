@@ -434,7 +434,9 @@ the private chip says how live it is. Neither the poll nor anything else
 carries user input, and nothing is held for a report. The pack lives as `map/pack.bin` under the
 application support directory with its ETag beside it, read off disk on
 demand: clearing the cache empties the rendered pictures and leaves the pack,
-and only clearing the data drops it with the offline city. The route-update
+and only clearing the data drops it with the offline city. A download that
+stops arriving for 30 s fails and keeps the held pack; the next tap starts
+again. The route-update
 switch is hidden and never runs, and a search with no city downloaded says so
 rather than sending anything.
 
@@ -447,9 +449,11 @@ even signed out, or says the city is not downloaded yet, with a way to sign
 in or try again.
 
 Saved data while a guest or in private mode lives on the device as JSON under
-`commuterlviv.local.sets` in the preferences: the same sets, pins and places
-with the same names and behaviour, kept by `Api.localSets` and its
-`setLocal*` writes, never sent. Signed-in private mode reads and writes only
+`commuterlviv.local.sets` in the preferences - the guest's key; an account adds
+its encoded name as a suffix, so two riders on one phone keep separate lists.
+The same sets, pins and places with the same names and behaviour, kept by
+`Api.localSets` and its `setLocal*` writes, never sent. Signing out drops the
+rider's own key, not the guest's. Signed-in private mode reads and writes only
 there - never `/api/sets`, `/api/pins` or `/api/places`.
 
 ## Traffic, and which way a line runs

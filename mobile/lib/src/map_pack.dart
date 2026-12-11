@@ -9,6 +9,7 @@
 /// `assets/sprites/base.json`.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -227,12 +228,17 @@ class MapPackStore {
   /// Fetches the pack: `If-None-Match` makes a fresh server a bodiless 304,
   /// so revalidating costs nothing. True when a pack is held afterwards, from
   /// this download or from before. A 404 means the server holds no pack, which
-  /// is not an error. Only call in private mode: nowhere else draws from it.
+  /// is not an error. A request or body that stops arriving for [stall]
+  /// fails the download, so the queue moves on. Only call in private mode:
+  /// nowhere else draws from it.
   Future<bool> download(
     Api api, {
     void Function(int got, int? total)? onProgress,
+    Duration stall = const Duration(seconds: 30),
   }) {
-    final next = _queue.then((_) => _download(api, onProgress: onProgress));
+    final next = _queue.then(
+      (_) => _download(api, onProgress: onProgress, stall: stall),
+    );
     _queue = next.then((_) {}, onError: (_) {});
     return next;
   }
@@ -240,9 +246,10 @@ class MapPackStore {
   Future<bool> _download(
     Api api, {
     void Function(int got, int? total)? onProgress,
+    Duration stall = const Duration(seconds: 30),
     bool retry = true,
   }) async {
-    final res = await api.pack(tag);
+    final res = await api.pack(tag).timeout(stall);
     if (res.statusCode == 304) {
       await res.drain<void>();
       if (await load() != null) return true;
@@ -250,7 +257,12 @@ class MapPackStore {
       // every later download is another 304.
       await forget();
       if (retry) {
-        return _download(api, onProgress: onProgress, retry: false);
+        return _download(
+          api,
+          onProgress: onProgress,
+          stall: stall,
+          retry: false,
+        );
       }
       return false;
     }
@@ -273,7 +285,7 @@ class MapPackStore {
     var moved = false;
     try {
       try {
-        await for (final chunk in res) {
+        await for (final chunk in res.timeout(stall)) {
           await out.writeFrom(chunk);
           got += chunk.length;
           onProgress?.call(got, total);

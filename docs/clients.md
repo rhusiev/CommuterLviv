@@ -376,12 +376,16 @@ A guest uses the app without signing in. Where the service takes accounts as
 optional a 401 is a guest, with nothing synced, and where the network is dead
 but a catalog is held the held catalog starts one: the account area reads
 "Guest - nothing is synced" with a sign-in. Sets, pins and places then live on
-the device, in the server's shapes, under `commuterlviv.local.sets`.
+the device, in the server's shapes, under `commuterlviv.local.sets` - the
+guest's key; an account adds its encoded name as a suffix, so two riders on one
+browser keep separate lists. Signing out drops that account's key, not the
+guest's.
 
 Private mode plans on the device and sends no location or destination. The
 switch sits in the account sheet and in the layers menu, and reads that
 switching reloads the page: the reload rebuilds the socket and the planner.
-While it is on a chip reads "Private - planned on this device", no socket
+While it is on a chip reads "Private" on a phone-sized screen and
+"Private - planned on this device" above it, no socket
 opens, and no `/api/sets`, `/api/pins` or `/api/places` call leaves
 - the account's lists are the device's own, and the account area says sync is
 off. A private search carries no report id, so it cannot be reported: under

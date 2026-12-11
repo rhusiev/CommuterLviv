@@ -85,7 +85,9 @@ export async function ensureBundle(): Promise<{ tag: string; bundle: BundleJson 
     const bundle = (await res.json()) as BundleJson;
     if (!known(bundle)) return held;
     const tag = res.headers.get("ETag") ?? held?.tag ?? "";
-    await tx("readwrite", (s) => s.put({ key: KEY, tag, bundle } satisfies Held));
+    await tx("readwrite", (s) =>
+      s.put({ key: KEY, tag, bundle } satisfies Held, KEY),
+    );
     return { tag, bundle };
   } catch {
     return held;

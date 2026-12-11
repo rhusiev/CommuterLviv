@@ -262,7 +262,9 @@ export function ensureMapPack(onProgress?: PackProgress): Promise<Pack | null> {
       }
       const pack = parsePackBuffer(buf, tag);
       try {
-        await tx("readwrite", (s) => s.put({ key: KEY, tag, bytes: buf } satisfies Stored));
+        await tx("readwrite", (s) =>
+          s.put({ key: KEY, tag, bytes: buf } satisfies Stored, KEY),
+        );
       } catch {
         // Held in memory for this page; the next load downloads again
       }
