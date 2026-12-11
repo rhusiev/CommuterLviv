@@ -217,6 +217,26 @@ describe("guest session", () => {
     expect(session().pinIds).toEqual(["g"]);
   });
 
+  test("a later network failure keeps the signed-in lists", async () => {
+    setSearchMode("private");
+    localStorage.setItem("commuterlviv.lastUser", "olena");
+    saveLocalSets({ sets: [], active: null, pins: ["o"], places: [] }, "olena");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => signedIn("olena")),
+    );
+    const { session } = await mounted();
+    expect(session().guest).toBe(false);
+    expect(session().pinIds).toEqual(["o"]);
+
+    await act(async () => {
+      session().failed(new TypeError("offline"));
+    });
+    // A failed layer or set refresh must not move A onto the guest key
+    expect(session().guest).toBe(false);
+    expect(session().pinIds).toEqual(["o"]);
+  });
+
   test("an optional-account sign-out returns the guest home", async () => {
     localStorage.setItem("commuterlviv.lastUser", "olena");
     const guest = { sets: [], active: null, pins: ["g"], places: [] };

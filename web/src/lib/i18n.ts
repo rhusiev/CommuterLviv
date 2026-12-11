@@ -133,6 +133,7 @@ const en = {
   guestHint: "Guest - nothing is synced",
   syncOff: "Saved lists stay on this device; the map and live data are anonymous",
   privateMode: "Private mode",
+  privateShort: "Private",
   privateHint:
     "Plans on this device, sends no location or destination. The map comes from a downloaded pack, nothing syncs. Switching reloads the page.",
   privateChip: "Private - planned on this device",
@@ -422,6 +423,7 @@ const uk: Strings = {
   guestHint: "Гість - нічого не синхронізується",
   syncOff: "Збережені списки - на цьому пристрої; мапа й живі дані анонімні",
   privateMode: "Приватний режим",
+  privateShort: "Приватно",
   privateHint:
     "Рахує на цьому пристрої, не надсилає ні місця, ні пункту призначення. Мапа - із завантаженого пакета, нічого не синхронізується. Перемикання перезавантажує сторінку.",
   privateChip: "Приватно - рахується на пристрої",

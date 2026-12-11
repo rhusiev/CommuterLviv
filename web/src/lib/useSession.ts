@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { accountsRequired, api, cachedCatalog, ApiError } from "./api";
 import { t } from "./i18n";
 import { loadWatched, saveWatched } from "./lines";
@@ -44,6 +44,11 @@ export function useSession(linked: string[] | null) {
   const [pinIds, setPinIds] = useState<string[]>([]);
   const [places, setPlaces] = useState<Place[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  /** The session as of this render, for callbacks that must not be rebuilt */
+  const meRef = useRef(me);
+  useEffect(() => {
+    meRef.current = me;
+  }, [me]);
 
   const applyLocal = useCallback(
     (local: Sets, name: string) => {
@@ -76,8 +81,10 @@ export function useSession(linked: string[] | null) {
         return;
       }
       if (!(err instanceof ApiError) && cachedCatalog() !== null) {
-        // The network failed but a city is held: start as a guest from it
-        asGuest();
+        // Only the first load settles a guest from the held city. A later
+        // failure must not move a signed-in rider onto the guest lists.
+        if (meRef.current === undefined) asGuest();
+        else setNotice(t.noService);
         return;
       }
       setNotice(err instanceof Error ? err.message : t.noService);

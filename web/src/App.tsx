@@ -649,7 +649,8 @@ export function App() {
         </div>
         {priv && (
           <span className="bar pointer-events-auto flex h-10 items-center px-3.5 text-xs text-accent">
-            {t.privateChip}
+            <span className="sm:hidden">{t.privateShort}</span>
+            <span className="max-sm:hidden">{t.privateChip}</span>
           </span>
         )}
         {priv && arrivalsAt > 0 && (
