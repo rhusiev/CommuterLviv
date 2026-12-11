@@ -139,7 +139,9 @@ class Api {
   };
 
   /// Whether [method] [path] may leave the device in [mode]. The one place
-  /// private mode is decided; every call to [_send] passes through it.
+  /// private mode is decided for JSON requests; every call to [_send] passes
+  /// through it. The basemap's tiles and styles bypass it today, which is why
+  /// private mode hides the layer until S3's pack gives it a local source.
   static bool allows(SearchMode mode, String method, String path) {
     if (mode == SearchMode.online) return true;
     final at = Uri.parse(path).path;
@@ -151,7 +153,7 @@ class Api {
 
   /// What to tell the user about [e], thrown by a call to this server: its own
   /// message, or that it could not be reached.
-  String failure(Exception e) => switch (e) {
+  String failure(Object e) => switch (e) {
     ApiError() => e.message,
     PrivateRequest() => txt.privateNoCity,
     _ => txt.unreachable(_base),
@@ -283,7 +285,13 @@ class Api {
     _accounts = h['accounts'] as bool? ?? true;
     final origin = h['tiles'] == true ? '$_base/tiles' : null;
     setTileOrigin(origin);
-    setTileGeneration(origin == null ? null : await _generation(origin));
+    // private mode makes no request to the tile host, not even its version;
+    // the map comes from the pack S3 adds
+    setTileGeneration(
+      origin == null || _mode == SearchMode.private
+          ? null
+          : await _generation(origin),
+    );
     return h['registration'] as String? ?? 'code';
   }
 

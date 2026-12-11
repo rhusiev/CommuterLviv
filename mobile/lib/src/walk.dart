@@ -349,13 +349,14 @@ class Walk {
       dists[i] = _hypot(ex, ey);
     }
     final walls = _walls(lat, lon, within);
-    // Nearest first; `_hypot` rounds once like numpy's, so distances compare
-    // exactly as the stable argsort in `walk.attach` compares them, and the
-    // candidate index settles the exact ties between the two directions of
-    // one segment.
+    // Nearest first, on distances rounded to nanometres: the last bit of a
+    // platform's hypot differs and the two directions of one segment tie in
+    // exact arithmetic. The server orders by the same key, and the candidate
+    // index settles the ties that remain.
+    double key(double d) => (d * 1e9).roundToDouble() / 1e9;
     final order = List<int>.generate(us.length, (i) => i)
       ..sort((a, b) {
-        final c = dists[a].compareTo(dists[b]);
+        final c = key(dists[a]).compareTo(key(dists[b]));
         return c != 0 ? c : a.compareTo(b);
       });
     var pick = -1;

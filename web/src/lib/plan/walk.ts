@@ -944,9 +944,16 @@ export class Walk {
       dists[i] = hypotGlibc(ex, ey);
     }
     const walls = this.walls(lat, lon, within);
-    // Nearest first; ties keep the lower edge, like the stable argsort.
+    // Nearest first, on distances rounded to nanometres: the last bit of a
+    // platform's hypot differs and the two directions of one segment tie in
+    // exact arithmetic. The server orders by the same key; the candidate
+    // index settles what remains.
+    const key = (d: number) => Math.round(d * 1e9) / 1e9;
     const order = us.map((_, i) => i);
-    order.sort((a, b) => (dists[a] === dists[b] ? a - b : dists[a]! - dists[b]!));
+    order.sort((a, b) => {
+      const c = key(dists[a]!) - key(dists[b]!);
+      return c !== 0 ? c : a - b;
+    });
     let pick = -1;
     for (const i of order) {
       const on: [number, number] = [

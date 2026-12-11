@@ -380,14 +380,16 @@ class ReplanDecider {
 /// A journey from the stored fallback when the server cannot be asked: the
 /// legs up to the first ride from [leg] on with another way, then its rides
 /// and a walk to the door. The times are the timetable's, so it rides with
-/// [Confidence.schedule] and never claims to be tracked. Null when no ride
-/// from [leg] on carries a way.
-Journey? offlineFallback(Journey journey, int leg) {
+/// [Confidence.schedule] and never claims to be tracked. A way whose first
+/// ride has already left is no fallback: the rider is off the walked line,
+/// not at the stop. Null when no ride from [leg] on carries a way still
+/// ahead.
+Journey? offlineFallback(Journey journey, int leg, {required int now}) {
   for (var i = leg; i < journey.legs.length; i++) {
     final backs = journey.legs[i].backups;
     if (journey.legs[i].walking || backs.isEmpty) continue;
     final b = backs.first;
-    if (b.rides.isEmpty) continue;
+    if (b.rides.isEmpty || b.rides.first.dep <= now) continue;
     final kept = journey.legs.sublist(0, i);
     final last = b.rides.last;
     return Journey(
@@ -399,13 +401,7 @@ Journey? offlineFallback(Journey journey, int leg) {
       legs: [
         ...kept,
         ...b.rides,
-        Leg(
-          kind: 'walk',
-          dep: last.arr,
-          arr: b.arr,
-          a: last.b,
-          b: -1,
-        ),
+        Leg(kind: 'walk', dep: last.arr, arr: b.arr, a: last.b, b: -1),
       ],
     );
   }

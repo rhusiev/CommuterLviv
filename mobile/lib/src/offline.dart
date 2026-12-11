@@ -117,6 +117,21 @@ class OfflineStore {
     }
   }
 
+  /// Drops the held city and its ETag: a bundle this build refuses must be
+  /// fetched again, not revalidated into a 304.
+  Future<void> forget() async {
+    try {
+      await _file.delete();
+    } on FileSystemException {
+      // absent already
+    }
+    try {
+      await _tag.delete();
+    } on FileSystemException {
+      // absent already
+    }
+  }
+
   /// Swaps [body] in: written whole beside the old file, then moved over it,
   /// so a killed download never leaves half a city.
   Future<void> save(String body, String? etag) async {

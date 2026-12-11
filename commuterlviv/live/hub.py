@@ -23,6 +23,7 @@ MSG_ABUSE = 500         # messages refused before the socket is closed
 
 MAX_PER_USER = 8        # sockets one account may hold open at once
 MAX_GUESTS = 64         # sockets all guests together may hold when accounts are optional
+MAX_GUESTS_PER_IP = 8   # sockets one guest address may hold open
 
 RENEWED = 1012          # "service restart": the city changed under the socket
 
@@ -66,12 +67,13 @@ def _watch(cat, want):
 
 
 class Client:
-    __slots__ = ("ws", "user_id", "live", "routes", "stops", "last", "frames",
-                 "bytes", "wake", "tokens", "at", "refused", "quiet")
+    __slots__ = ("ws", "user_id", "ip", "live", "routes", "stops", "last",
+                 "frames", "bytes", "wake", "tokens", "at", "refused", "quiet")
 
-    def __init__(self, ws, user_id, live):
+    def __init__(self, ws, user_id, live, ip=None):
         self.ws = ws
         self.user_id = user_id
+        self.ip = ip
         self.live = live        # the city its indexes refer to, for its lifetime
         self.routes = np.zeros(len(live.cat.routes), bool)
         self.stops = []
@@ -124,19 +126,22 @@ class Hub:
         await asyncio.gather(*(c.ws.close(code=RENEWED) for c in self.clients),
                              return_exceptions=True)
 
-    async def serve(self, ws, user_id):
+    async def serve(self, ws, user_id, ip=None):
         """One connection, until it goes away. A guest (`user_id` None) takes
         no slot of the per-account cap, but a bounded share of the guests
-        together: an open server still refuses to be crowded."""
+        together and of one address, so an open server still refuses to be
+        crowded."""
         if user_id is None:
-            if sum(c.user_id is None for c in self.clients) >= MAX_GUESTS:
+            guests = [c for c in self.clients if c.user_id is None]
+            if len(guests) >= MAX_GUESTS or \
+                    sum(c.ip == ip for c in guests) >= MAX_GUESTS_PER_IP:
                 await ws.close(code=1013)
                 return
         elif sum(c.user_id == user_id for c in self.clients) >= MAX_PER_USER:
             await ws.close(code=1013)
             return
         live = self.live
-        client = Client(ws, user_id, live)
+        client = Client(ws, user_id, live, ip)
         client.quiet = self.quiet
         self.clients.add(client)
         tasks = []

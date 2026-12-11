@@ -41,8 +41,10 @@ class LocalPlanner implements Planner {
   /// one; a test injects the city's, so nothing depends on the runner's zone.
   final ({int midnight, List<String> days}) Function(double now)? _dayOf;
 
-  /// The last answer's journeys, kept for [backup], by answer identity.
+  /// The last answer's journeys, kept for [backup], by answer identity. A
+  /// follower searches every half minute, so only the newest few are kept.
   final Map<PlanAnswer, _Kept> _kept = {};
+  static const _keep = 4;
 
   /// Reads [bundle] (as `GET /api/offline` sends it) against [catalog].
   ///
@@ -103,9 +105,10 @@ class LocalPlanner implements Planner {
     return (
       midnight: day.millisecondsSinceEpoch ~/ 1000,
       days: [
-        iso(day.subtract(const Duration(days: 1))),
+        // calendar days, not 24-hour spans: a DST change would skip one
+        iso(DateTime(day.year, day.month, day.day - 1)),
         iso(day),
-        iso(day.add(const Duration(days: 1))),
+        iso(DateTime(day.year, day.month, day.day + 1)),
       ],
     );
   }
@@ -153,6 +156,9 @@ class LocalPlanner implements Planner {
       hurry == null ? 1.0 : (speed / hurry).clamp(0.0, 1.0),
       speed,
     );
+    while (_kept.length > _keep) {
+      _kept.remove(_kept.keys.first);
+    }
     return answer;
   }
 

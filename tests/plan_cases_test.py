@@ -13,6 +13,7 @@ client computes.
 """
 import datetime
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -125,16 +126,25 @@ def fixture_data(planner):
     }
 
 
-def test_the_fixture_is_written_and_reread(fixture_data):
-    OUT.write_text(json.dumps(fixture_data, separators=(",", ":")))
-    reread = json.loads(OUT.read_text())
+def test_the_committed_fixture_is_current(fixture_data):
+    """The clients read the committed file, so a server change that moves an
+    answer must regenerate it in the same commit. `REGEN_PLAN_CASES=1 pytest
+    tests/plan_cases_test.py` rewrites it; the default run only compares."""
+    committed = json.loads(OUT.read_text())
+    if os.environ.get("REGEN_PLAN_CASES"):
+        OUT.write_text(json.dumps(fixture_data, separators=(",", ":")))
+        return
 
-    assert reread["bundle"]["v"] == 2
-    assert any(case["answer"]["options"] for case in reread["cases"])
-    assert reread["days"][1] == datetime.datetime(2026, 10, 5).date().isoformat()
-    for case in reread["cases"]:
+    assert fixture_data["bundle"]["v"] == 2
+    assert any(case["answer"]["options"] for case in fixture_data["cases"])
+    assert fixture_data["days"][1] ==         datetime.datetime(2026, 10, 5).date().isoformat()
+    for case in fixture_data["cases"]:
         for opt in case["answer"]["options"]:
             assert all("pts" not in leg for leg in opt["legs"])
+    assert committed == fixture_data, (
+        "tests/plan_cases.json is stale; regenerate it with "
+        "REGEN_PLAN_CASES=1 pytest tests/plan_cases_test.py"
+    )
 
 
 def test_the_local_answer_is_stable_across_runs(planner, fixture_data):
@@ -215,3 +225,19 @@ def test_the_parity_tool_writes_the_same_shape(planner, tmp_path):
                              "avoid", "close", "answer"}
         for opt in case["answer"]["options"]:
             assert all("pts" not in leg for leg in opt["legs"])
+
+
+def test_the_offline_tag_names_the_whole_plan(planner, monkeypatch):
+    """The tag is over the body without `built`: trips, calendar, versions and
+    the planner's constants all move it, so a client is never told 304 while
+    holding a timetable the server no longer plans with."""
+    from commuterlviv.live import journeys as live
+
+    same = live.Planner(planner.tt, planner.walk, planner.transfers,
+                        planner.cat)
+    assert same.offline_tag == planner.offline_tag
+
+    monkeypatch.setattr(live, "PLANNER_VERSION", 99)
+    other = live.Planner(planner.tt, planner.walk, planner.transfers,
+                         planner.cat)
+    assert other.offline_tag != planner.offline_tag

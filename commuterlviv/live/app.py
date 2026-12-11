@@ -57,6 +57,9 @@ class Guard:
         self.api = security.Bucket(per_minute=600, burst=200)
         self.socket = security.Bucket(per_minute=60, burst=20)
         self.search = security.Bucket(per_minute=60, burst=15)
+        # a search is expensive (half a second of a worker); a guest has no
+        # account to charge, so the address is charged instead
+        self.plan = security.Bucket(per_minute=30, burst=10)
 
     def name(self, base):
         return self.prefix + base
@@ -494,6 +497,9 @@ async def journey(request, session):
     app = request.app.state
     if app.planner is None:
         return _no_planner(app)
+    who = session["user_id"] if session is not None else app.guard.ip(request)
+    if not app.guard.plan.take(who):
+        return error("Slow down", 429)
     origin = _origin(request.query_params)
     dest = _point(request.query_params.get("to"))
     if origin is None or dest is None:
@@ -582,11 +588,20 @@ async def offline(request, session):
         return _no_planner(app)
     if planner.cat is not app.svc.live.cat:
         return error("The city is being renewed; try again in a moment", 503)
+    # the tag is over the body without `built`, so a renewal of the trips, the
+    # calendar, the format or the planner's constants changes it
     tag = planner.offline_tag
-    if request.headers.get("if-none-match") == tag:
-        return Response(status_code=304)
+    gz = "gzip" in request.headers.get("accept-encoding", "")
+    etag = tag[:-1] + '-gz\"' if gz else tag
+    headers = {"ETag": etag, "Vary": "Accept-Encoding"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    if gz:
+        headers["Content-Encoding"] = "gzip"
+        return Response(planner.offline_gzip, media_type="application/json",
+                        headers=headers)
     return Response(planner.offline_body, media_type="application/json",
-                    headers={"ETag": tag})
+                    headers=headers)
 
 
 async def backup(request, session):
@@ -783,12 +798,12 @@ async def socket(ws):
     if session is None:
         # nothing to recheck: the socket stays until the client goes
         with contextlib.suppress(WebSocketDisconnect):
-            await app.hub.serve(ws, None)
+            await app.hub.serve(ws, None, ip=g.ip(ws))
         return
     watch = asyncio.create_task(expire(ws, app, raw))
     try:
         with contextlib.suppress(WebSocketDisconnect):
-            await app.hub.serve(ws, session["user_id"])
+            await app.hub.serve(ws, session["user_id"], ip=g.ip(ws))
     finally:
         watch.cancel()
         await asyncio.gather(watch, return_exceptions=True)

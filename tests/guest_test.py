@@ -4,6 +4,7 @@ With `REQUIRE_ACCOUNT` false a session-less caller reads every city-data
 route and watches the socket, while the account and saved-data routes still
 answer 401. With it true, the default, a guest is turned away as before.
 """
+import contextlib
 import dataclasses
 import json
 import time
@@ -63,6 +64,39 @@ def _plan_url():
     end = city._point(city.LENGTH)
     return (f"/api/plan?from={DOOR[0]},{DOOR[1]}&to={end[0]},{end[1]}"
             f"&at={_search_at()}")
+
+
+def test_the_offline_bundle_revalidates_and_ships_gzip(open_client):
+    raw = open_client.get("/api/offline",
+                          headers={"Accept-Encoding": "identity"})
+
+    assert raw.status_code == 200
+    assert "content-encoding" not in raw.headers
+    tag = raw.headers["etag"]
+    assert open_client.get(
+        "/api/offline",
+        headers={"If-None-Match": tag, "Accept-Encoding": "identity"},
+    ).status_code == 304
+
+    gz = open_client.get(
+        "/api/offline", headers={"Accept-Encoding": "gzip",
+                                 "If-None-Match": tag})
+    assert gz.status_code == 200
+    assert gz.headers["content-encoding"] == "gzip"
+    assert gz.headers["etag"] != tag
+    assert gz.json() == raw.json()
+    assert open_client.get(
+        "/api/offline", headers={"If-None-Match": gz.headers["etag"]}
+    ).status_code == 304
+
+
+def test_the_offline_bundle_answers_503_without_a_planner(open_client):
+    state = open_client.app.state
+    saved, state.planner = state.planner, None
+    try:
+        assert open_client.get("/api/offline").status_code == 503
+    finally:
+        state.planner = saved
 
 
 def test_a_guest_reads_the_city_but_owns_nothing(open_client):
@@ -137,3 +171,29 @@ def test_the_city_still_needs_an_account_by_default(closed_client):
         ws.receive_text()
 
     assert closed.value.code == 4401
+
+
+def test_a_guest_cannot_keep_the_planner_busy(open_client):
+    said = [open_client.get(_plan_url()).status_code for _ in range(11)]
+
+    assert said[:10] == [200] * 10
+    assert said[10] == 429
+
+
+def test_one_address_holds_at_most_eight_guest_sockets(open_client):
+    with contextlib.ExitStack() as stack:
+        held = [stack.enter_context(
+            open_client.websocket_connect("/ws", headers={"Origin": ORIGIN}))
+            for _ in range(8)]
+        for ws in held:
+            assert json.loads(ws.receive_text())["type"] == "hello"
+        with pytest.raises(WebSocketDisconnect) as closed:
+            with open_client.websocket_connect(
+                    "/ws", headers={"Origin": ORIGIN}) as ws:
+                ws.receive_text()
+        for ws in held:
+            ws.close()
+        _until(lambda: len(open_client.app.state.hub.clients),
+               lambda n: n == 0)
+
+    assert closed.value.code == 1013

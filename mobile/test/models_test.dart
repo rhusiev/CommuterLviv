@@ -93,20 +93,16 @@ void main() {
           veh: 7,
           live: true,
           backups: [backup],
-          later: [0, 600, 1200],
         ),
       ],
     );
 
-    final back = Journey.fromJson(
-      journey.toJson() as Map<String, dynamic>,
-    );
+    final back = Journey.fromJson(journey.toJson() as Map<String, dynamic>);
     final leg = back.legs.single;
 
     expect(leg.backups.single.arr, 30);
     expect(leg.backups.single.rides.single.veh, isNull);
     expect(leg.backups.single.rides.single.route, 3);
-    expect(leg.later, [0, 600, 1200]);
     expect(leg.veh, 7);
   });
 

@@ -26,30 +26,25 @@ void main() {
       ReplanAction.showFallback,
     );
     expect(
-      ReplanDecider.decide(
-        base().copyWith(offline: true, broken: true),
-      ).action,
+      ReplanDecider.decide(base().copyWith(offline: true, broken: true)).action,
       ReplanAction.none,
     );
   });
 
   test('a broken plan searches, throttled to twenty seconds', () {
     expect(
-      ReplanDecider.decide(
-        base().copyWith(broken: true, lastSearchS: 900),
-      ).action,
+      ReplanDecider.decide(base().copyWith(broken: true, lastSearchS: 900))
+          .action,
       ReplanAction.searchNow,
     );
     expect(
-      ReplanDecider.decide(
-        base().copyWith(broken: true, lastSearchS: 990),
-      ).action,
+      ReplanDecider.decide(base().copyWith(broken: true, lastSearchS: 990))
+          .action,
       ReplanAction.none,
     );
     expect(
-      ReplanDecider.decide(
-        base().copyWith(broken: true, searchInFlight: true),
-      ).action,
+      ReplanDecider.decide(base().copyWith(broken: true, searchInFlight: true))
+          .action,
       ReplanAction.none,
     );
   });
@@ -62,30 +57,24 @@ void main() {
       ReplanAction.silentCheck,
     );
     expect(
-      ReplanDecider.decide(
-        base().copyWith(slackS: -10, slackHits: 2),
-      ).action,
+      ReplanDecider.decide(base().copyWith(slackS: -10, slackHits: 2)).action,
       ReplanAction.showFallback,
     );
     expect(
-      ReplanDecider.decide(
-        base().copyWith(slackS: 30, slackHits: 1),
-      ).action,
+      ReplanDecider.decide(base().copyWith(slackS: 30, slackHits: 1)).action,
       ReplanAction.none,
     );
   });
 
   test('a moved delay is checked quietly, throttled to a minute', () {
     expect(
-      ReplanDecider.decide(
-        base().copyWith(delayShiftMin: 5, lastSearchS: 900),
-      ).action,
+      ReplanDecider.decide(base().copyWith(delayShiftMin: 5, lastSearchS: 900))
+          .action,
       ReplanAction.silentCheck,
     );
     expect(
-      ReplanDecider.decide(
-        base().copyWith(delayShiftMin: 5, lastSearchS: 990),
-      ).action,
+      ReplanDecider.decide(base().copyWith(delayShiftMin: 5, lastSearchS: 990))
+          .action,
       ReplanAction.none,
     );
     expect(
@@ -124,12 +113,8 @@ void main() {
   });
 
   test('off the ride needs a known vehicle and thirty seconds', () {
-    ReplanInput ride() => base().copyWith(
-      onRide: true,
-      offM: 200,
-      overS: 30,
-      lastSearchS: 900,
-    );
+    ReplanInput ride() =>
+        base().copyWith(onRide: true, offM: 200, overS: 30, lastSearchS: 900);
 
     expect(ReplanDecider.decide(ride()).action, ReplanAction.searchNow);
     expect(
@@ -144,24 +129,21 @@ void main() {
 
   test('past the stop searches at once', () {
     expect(
-      ReplanDecider.decide(
-        base().copyWith(passedStop: true, lastSearchS: 900),
-      ).action,
+      ReplanDecider.decide(base().copyWith(passedStop: true, lastSearchS: 900))
+          .action,
       ReplanAction.searchNow,
     );
   });
 
   test('waiting and riding are checked quietly on their periods', () {
     expect(
-      ReplanDecider.decide(
-        base().copyWith(waiting: true, lastPeriodicS: 800),
-      ).action,
+      ReplanDecider.decide(base().copyWith(waiting: true, lastPeriodicS: 800))
+          .action,
       ReplanAction.silentCheck,
     );
     expect(
-      ReplanDecider.decide(
-        base().copyWith(waiting: true, lastPeriodicS: 900),
-      ).action,
+      ReplanDecider.decide(base().copyWith(waiting: true, lastPeriodicS: 900))
+          .action,
       ReplanAction.none,
     );
     expect(
@@ -172,11 +154,7 @@ void main() {
     );
     expect(
       ReplanDecider.decide(
-        base().copyWith(
-          ridingTransfer: true,
-          finalLeg: true,
-          lastPeriodicS: 0,
-        ),
+        base().copyWith(ridingTransfer: true, finalLeg: true, lastPeriodicS: 0),
       ).action,
       ReplanAction.none,
     );
@@ -184,15 +162,13 @@ void main() {
 
   test('a fresh reconnect checks once when the last check is stale', () {
     expect(
-      ReplanDecider.decide(
-        base().copyWith(reconnectedAgoS: 5, lastCheckS: 900),
-      ).action,
+      ReplanDecider.decide(base().copyWith(reconnectedAgoS: 5, lastCheckS: 900))
+          .action,
       ReplanAction.silentCheck,
     );
     expect(
-      ReplanDecider.decide(
-        base().copyWith(reconnectedAgoS: 5, lastCheckS: 990),
-      ).action,
+      ReplanDecider.decide(base().copyWith(reconnectedAgoS: 5, lastCheckS: 990))
+          .action,
       ReplanAction.none,
     );
   });
@@ -284,7 +260,7 @@ void main() {
       ],
     );
 
-    final next = offlineFallback(journey, 0)!;
+    final next = offlineFallback(journey, 0, now: 0)!;
 
     expect(next.live, isFalse);
     expect(next.confidence, Confidence.schedule);
@@ -310,7 +286,43 @@ void main() {
       ],
     );
 
-    expect(offlineFallback(journey, 0), isNull);
-    expect(offlineFallback(journey, 1), isNull);
+    expect(offlineFallback(journey, 0, now: 100), isNull);
+    expect(offlineFallback(journey, 1, now: 100), isNull);
+  });
+
+  test('a fallback whose first ride has left is no fallback', () {
+    const now = 1000;
+    final later = Leg(
+      kind: 'ride',
+      dep: now - 60,
+      arr: now + 600,
+      a: 0,
+      b: 1,
+      route: 1,
+      confidence: Confidence.schedule,
+    );
+    final ride = Leg(
+      kind: 'ride',
+      dep: now - 60,
+      arr: now + 600,
+      a: 0,
+      b: 1,
+      route: 1,
+      confidence: Confidence.schedule,
+      backups: [
+        Backup(rides: [later], arr: now + 720, walk: 0, planned: const [false]),
+      ],
+    );
+    final walk = const Leg(kind: 'walk', dep: now, arr: now + 120, a: -1, b: 0);
+    final journey = Journey(
+      dep: now,
+      arr: now + 720,
+      rides: 1,
+      live: false,
+      confidence: Confidence.schedule,
+      legs: [walk, ride],
+    );
+
+    expect(offlineFallback(journey, 0, now: now), isNull);
   });
 }

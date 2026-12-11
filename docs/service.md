@@ -120,8 +120,12 @@ close window, detour bounds, rounds, walk caps, transfer cap, keep). A client
 that plans from the bundle refuses a `planner.v` it does not know, and checks
 the constants against its own. The phone answers departures from it exactly
 the way `Planner.departures` does from the timetable, and plans scheduled
-journeys from it without asking the service. The ETag names the city (catalog
-tag and footpath digest), and a match is a bodiless 304. The body is
+journeys from it without asking the service. The ETag hashes the body without
+its `built` stamp, so a renewal of the trips, the calendar, the format version
+or the planner's constants changes it; a match is a bodiless 304. Gzip is
+precomputed beside the body and served with `Content-Encoding: gzip` when the
+client accepts it, under its own ETag, so a download never compresses on the
+event loop. The body is
 serialised once beside the planner, so a renewed city swaps both together.
 
 ## Seconds to each stop, corrected
@@ -871,8 +875,10 @@ saved-data routes - `/api/me`, `/api/pins`, `/api/places`, `/api/sets*`,
 `/api/report`, `/api/backup`, `/api/password`, `/api/logout` and
 `/api/status`: those keep answering 401 "Sign in", and `/api/me` invents no
 guest account. A guest's socket is never rechecked, since there is no session
-to lose, and all guests together hold at most 64 sockets (`MAX_GUESTS`) so an
-open server still refuses to be crowded. The per-IP API guard still binds a
+to lose, and all guests together hold at most 64 sockets (`MAX_GUESTS`), one address
+at most 8 (`MAX_GUESTS_PER_IP`), and `/api/plan` is charged 30 a minute
+(10 at once) per session or guest address, so an open server still refuses
+to be crowded. The per-IP API guard still binds a
 guest, and the search guard binds them by address, so an open city still
 refuses to be hurried.
 

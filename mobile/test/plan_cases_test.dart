@@ -204,6 +204,9 @@ void main() {
       final caseMap = c as Map<String, dynamic>;
       final options = (caseMap['answer'] as Map)['options'] as List;
       for (var oi = 0; oi < options.length; oi++) {
+        // A hurry option's wire walk is clamped to the ride's departure, while
+        // its backup keeps the internal walk; the server's backup does too.
+        if ((options[oi] as Map)['hurry'] == true) continue;
         final legs = (options[oi] as Map)['legs'] as List;
         for (var li = 0; li < legs.length; li++) {
           final backs = (legs[li] as Map)['backups'] as List?;

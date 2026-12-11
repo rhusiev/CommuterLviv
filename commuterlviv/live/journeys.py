@@ -10,6 +10,8 @@ which is what the wire uses.
 import asyncio
 import dataclasses
 import datetime
+import gzip
+import hashlib
 import json
 import time
 from itertools import zip_longest
@@ -48,11 +50,19 @@ class Planner:
             self.rides.setdefault(net.trip_route[trip], {})[key] = \
                 (key[0], ids, dist)
         # the offline bundle, serialised once: built beside the planner, so a
-        # renewed city swaps both together
-        self.offline_tag = f'W/"{cat.tag}-{transfers.graph}"'
+        # renewed city swaps both together. The tag hashes the body without
+        # `built`, which changes every construction: trips, times, calendar,
+        # the format versions and the planner constants all move it. Gzip is
+        # precomputed here too, so a download never compresses on the loop.
+        doc = self.bundle(time.time())
+        doc["built"] = 0
+        canonical = json.dumps(doc, separators=(",", ":"), allow_nan=False,
+                               sort_keys=True).encode()
+        doc["built"] = int(time.time())
+        self.offline_tag = f'W/"{hashlib.blake2b(canonical, digest_size=16).hexdigest()}"'
         self.offline_body = json.dumps(
-            self.bundle(time.time()), separators=(",", ":"),
-            allow_nan=False).encode()
+            doc, separators=(",", ":"), allow_nan=False).encode()
+        self.offline_gzip = gzip.compress(self.offline_body, compresslevel=6)
 
     @classmethod
     def maybe(cls, net, cat, log):

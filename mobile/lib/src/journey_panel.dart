@@ -277,7 +277,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
         _from = {};
       });
       _show(null);
-    } on Exception catch (e) {
+    } catch (e) {
       final preparing = e is ApiError && e.preparing;
       if (mounted) {
         setState(
@@ -307,7 +307,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
       if (kept == null) return txt.searchAgain;
       try {
         got = await widget.planner.backup(kept, option, pick.leg, pick.n);
-      } on Exception catch (e) {
+      } catch (e) {
         return widget.api.failure(e);
       }
       // a search made meanwhile has options of its own
@@ -333,7 +333,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
     String? failed;
     try {
       await widget.api.reportPlan(id, note);
-    } on Exception catch (e) {
+    } catch (e) {
       failed = widget.api.failure(e);
     }
     if (!mounted || id != _report) return;

@@ -526,7 +526,11 @@ class Walk:
         t = np.clip(-(ux * dx + uy * dy) / np.maximum(dx * dx + dy * dy, 1e-9), 0, 1)
         dist = np.hypot(ux + t * dx, uy + t * dy)
         walls = self._walls(lat, lon, within)
-        order = np.argsort(dist, kind="stable")
+        # the two directions of one segment tie in exact arithmetic, and the
+        # last bit of a platform's hypot can put one a hair nearer. A
+        # nanometre key makes the order the same in every language; a client
+        # picks the direction, and its Tobler seconds, by the same rule.
+        order = np.argsort(np.round(dist, 9), kind="stable")
         j = None
         for i in order.tolist():
             a, b, f = int(u[i]), int(v[i]), float(t[i])

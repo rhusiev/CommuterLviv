@@ -44,7 +44,9 @@ const READS = new Set([
 const WRITES = new Set(["/api/login", "/api/logout", "/api/register", "/api/password"]);
 
 /** Whether `method` `path` may leave the page in `mode`. The one place private
- * mode is decided; `call` and `held` pass every request through it. */
+ * mode is decided for API requests; `call` and `held` pass through it. MapLibre
+ * tiles and styles bypass it, which is why private mode hides the map until
+ * S3's pack gives it a local source. */
 export function allows(mode: SearchMode, method: string, path: string): boolean {
   if (mode === "online") return true;
   const at = path.split("?")[0] ?? path;

@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { t } from "./i18n";
 import type { Journey, Plan } from "./types";
 
 /** What a screen asks for a journey. One backend sends the search to the
@@ -26,7 +27,7 @@ export const serverPlanner: Planner = {
   plan: (from, to, at, speed, hurry, avoid = [], close = false) =>
     api.plan(from, to, at, speed, hurry, avoid, close),
   backup: (held, option, leg, n) => {
-    if (!held.report) throw new Error("The server did not hold this search");
+    if (!held.report) throw new Error(t.searchAgain);
     return api.backup(held.report, option, leg, n);
   },
 };

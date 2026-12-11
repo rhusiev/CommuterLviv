@@ -180,11 +180,24 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Builds the scheduled planner from the held bundle when private mode is
   /// chosen. Parsing is synchronous for now; S3 moves it to a worker. A
   /// bundle that does not load leaves the server planner in place.
+  bool _loadingLocal = false;
+
   Future<void> _loadLocal(Catalog catalog) async {
     if (widget.api.searchMode != SearchMode.private) return;
+    if (_localFinder != null || _loadingLocal) return;
+    _loadingLocal = true;
     try {
       final store = OfflineStore(await getApplicationSupportDirectory());
-      final bundle = store.load();
+      var bundle = store.load();
+      if (bundle == null && store.holds) {
+        // The held file is a format this build refuses, or a half write:
+        // forget its ETag too, so the next fetch is a 200, not a 304.
+        await store.forget();
+      }
+      if (bundle == null) {
+        await ensureOfflineBundle(widget.api);
+        bundle = store.load();
+      }
       if (bundle == null) return;
       final now = DateTime.now();
       final day = DateTime(now.year, now.month, now.day);
@@ -192,21 +205,23 @@ class _HomeScreenState extends State<HomeScreen> {
           '${d.year.toString().padLeft(4, '0')}-'
           '${d.month.toString().padLeft(2, '0')}-'
           '${d.day.toString().padLeft(2, '0')}';
+      // Calendar days, not 24-hour spans: a DST change would otherwise skip
+      // or repeat a date.
+      final yesterday = DateTime(day.year, day.month, day.day - 1);
+      final tomorrow = DateTime(day.year, day.month, day.day + 1);
       final planner = LocalPlanner.fromBundle(
         bundle,
         catalog,
         midnight: day.millisecondsSinceEpoch ~/ 1000,
-        days: [
-          iso(day.subtract(const Duration(days: 1))),
-          iso(day),
-          iso(day.add(const Duration(days: 1))),
-        ],
+        days: [iso(yesterday), iso(day), iso(tomorrow)],
       );
       if (!mounted || widget.api.searchMode != SearchMode.private) return;
       setState(() => _localFinder = planner);
-    } on Exception {
+    } on Object {
       // The server planner stays: a bundle this code cannot read is no reason
       // to refuse a search that can reach the server.
+    } finally {
+      _loadingLocal = false;
     }
   }
 
@@ -328,15 +343,15 @@ class _HomeScreenState extends State<HomeScreen> {
             catalog.routesAt(widget.api.watched ?? active?.routes ?? const []),
           );
       });
-      // The offline city revalidates itself in the background: a fresh
-      // server answers 304 and nothing is downloaded.
-      unawaited(
-        ensureOfflineBundle(widget.api).then((ready) {
-          if (mounted) setState(() => _offlineReady = ready);
-          if (ready) unawaited(_loadLocal(catalog));
-        }),
-      );
+      // The offline city is for private mode only: online it carries nothing
+      // a search needs, and it is about twenty megabytes.
       if (widget.api.searchMode == SearchMode.private) {
+        unawaited(
+          ensureOfflineBundle(widget.api).then((ready) {
+            if (mounted) setState(() => _offlineReady = ready);
+            if (ready) unawaited(_loadLocal(catalog));
+          }),
+        );
         unawaited(_loadLocal(catalog));
       }
       _push();
@@ -708,11 +723,12 @@ class _HomeScreenState extends State<HomeScreen> {
       ReplanDecider.decide(const ReplanInput(userTap: true)),
       'repath tap',
     );
-    if (_live?.connection != Connection.live) {
+    if (_live?.connection == Connection.offline) {
       // Offline the request would fail, so the stored fallback is the
-      // journey: the next departures packed with the plan. Silent when the
-      // followed way carries no other way, as a failed search is.
-      final next = offlineFallback(followed.journey, leg);
+      // journey: the next departures the plan already carries, if the first
+      // has not left. Silent when the followed way carries no way still
+      // ahead, as a failed search is.
+      final next = offlineFallback(followed.journey, leg, now: now);
       if (next == null) return;
       _to = followed.to;
       _follow(next);
@@ -726,7 +742,7 @@ class _HomeScreenState extends State<HomeScreen> {
         speed: widget.api.walkSpeed,
         hurry: widget.api.hurrySpeed,
       );
-    } on Exception {
+    } on Object {
       return;
     }
     if (!mounted || !identical(_followed?.journey, followed.journey)) return;
@@ -791,9 +807,10 @@ class _HomeScreenState extends State<HomeScreen> {
         speed: widget.api.walkSpeed,
         hurry: widget.api.hurrySpeed,
       );
-    } on Exception {
-      _refreshing = false;
+    } on Object {
       return;
+    } finally {
+      _refreshing = false;
     }
     _refreshing = false;
     if (!mounted || !identical(_followed?.journey, followed.journey)) return;
@@ -1425,7 +1442,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 _Status(
                   live: live,
-                  offline: _offlineReady && _followed != null,
+                  // a socket still connecting may carry live times any moment;
+                  // only a socket known to be away falls back to the timetable
+                  offline:
+                      _offlineReady &&
+                      _followed != null &&
+                      live.connection == Connection.offline,
                 ),
               ],
             ),
