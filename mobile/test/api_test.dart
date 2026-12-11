@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:commuterlviv/src/api.dart';
+import 'package:commuterlviv/src/models.dart';
 import 'package:commuterlviv/src/strings.dart';
 
 void main() {
@@ -15,6 +17,30 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
     api = await Api.open();
+  });
+
+  test('the accounts answer is kept for an offline start', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((req) async {
+      if (req.uri.path == '/api/health') {
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(
+          '{"registration":"code","accounts":false,"tiles":false}',
+        );
+      } else {
+        req.response.statusCode = 404;
+      }
+      await req.response.close();
+    });
+    await api.setBase('http://${server.address.host}:${server.port}');
+    await api.health();
+    expect(api.accountsRequired, isFalse);
+
+    // The next start has no network: the last answer stands, so a held city
+    // still opens as a guest.
+    final again = await Api.open();
+    expect(again.accountsRequired, isFalse);
   });
 
   test('a refusal is told in the server\'s own words', () {
@@ -29,6 +55,25 @@ void main() {
 
     await api.setRouteRefresh(false);
     expect(api.routeRefresh, isFalse);
+  });
+
+  test('GPS-only is off online and on in private mode, until chosen', () async {
+    expect(api.gpsOnly, isFalse);
+
+    await api.setSearchMode(SearchMode.private);
+    expect(api.gpsOnly, isTrue);
+
+    await api.setGpsOnly(false);
+    expect(api.gpsOnly, isFalse);
+
+    await api.setSearchMode(SearchMode.online);
+    expect(api.gpsOnly, isFalse);
+
+    await api.setGpsOnly(true);
+    expect(api.gpsOnly, isTrue);
+
+    final reopened = await Api.open();
+    expect(reopened.gpsOnly, isTrue);
   });
 
   test('a server that did not answer is told as unreachable', () {
@@ -65,7 +110,7 @@ void main() {
     for (final path in Api.privateWrites) {
       expect(Api.allows(SearchMode.private, 'POST', path), isTrue);
     }
-    expect(Api.allows(SearchMode.private, 'GET', '/tiles/pack'), isTrue);
+    expect(Api.allows(SearchMode.private, 'GET', '/api/tiles/pack'), isTrue);
 
     const refused = [
       ('GET', '/api/plan?from=49.8,24.0&to=49.81,24.02&speed=4.5'),
@@ -115,4 +160,113 @@ void main() {
     );
     expect(() => api.socketUri(), throwsA(isA<PrivateRequest>()));
   });
+
+  test(
+    'local saved data round-trips on the device, and is never sent',
+    () async {
+      expect(api.localSets.sets, isEmpty);
+      expect(api.localSets.pins, isEmpty);
+      expect(api.localSets.places, isEmpty);
+      expect(api.localSets.active, isNull);
+
+      final made = await api.createLocalSet('Work', ['r1', 'r2']);
+      expect(made.name, 'Work');
+      await api.activateLocalSet(made.id);
+      await api.setLocalPins(['s1']);
+      final saved = await api.setLocalPlaces([
+        const Place(name: 'Home', at: LatLng(49.84, 24.03)),
+      ]);
+
+      expect(saved.map((p) => p.name), ['Home']);
+      final reopened = await Api.open();
+      expect(reopened.localSets.sets.map((s) => s.name), ['Work']);
+      expect(reopened.localSets.active, made.id);
+      expect(reopened.localSets.pins, ['s1']);
+      expect(reopened.localSets.places.map((p) => p.name), ['Home']);
+
+      await reopened.updateLocalSet(made.id, 'Office', ['r1']);
+      await reopened.deleteLocalSet(made.id);
+      final dropped = await Api.open();
+      expect(dropped.localSets.sets, isEmpty);
+      expect(dropped.localSets.active, isNull);
+      expect(dropped.localSets.pins, ['s1']);
+    },
+  );
+
+  test('liveSnapshot reads the epoch body, and null on a 304', () async {
+    final heldBody = _snapshotBody();
+    const etag = 'W/"1790000000-99"';
+    final seen = <String?>[];
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((req) {
+      seen.add(req.headers.value('if-none-match'));
+      if (req.uri.path != '/api/live' || req.uri.query.isNotEmpty) {
+        req.response.statusCode = HttpStatus.badRequest;
+        req.response.close();
+        return;
+      }
+      if (req.headers.value('if-none-match') == etag) {
+        req.response.statusCode = HttpStatus.notModified;
+      } else {
+        req.response.headers.set('etag', etag);
+        req.response.headers.contentType = ContentType.binary;
+        req.response.add(heldBody);
+      }
+      req.response.close();
+    });
+    await api.setBase('http://${server.address.host}:${server.port}');
+
+    final first = await api.liveSnapshot();
+    expect(first, isNotNull);
+    expect(first!.bytes, heldBody);
+    expect(first.tag, etag);
+
+    // The held body still served: no bytes, and the data held stays.
+    expect(await api.liveSnapshot(tag: first.tag), isNull);
+    expect(seen.last, etag);
+  });
+
+  test('liveSnapshot throws the server\'s words on a refusal', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((req) {
+      req.response.statusCode = HttpStatus.serviceUnavailable;
+      req.response.headers.contentType = ContentType.json;
+      req.response.write('{"error":"The live data is getting ready"}');
+      req.response.close();
+    });
+    await api.setBase('http://${server.address.host}:${server.port}');
+
+    ApiError? err;
+    try {
+      await api.liveSnapshot();
+    } on ApiError catch (e) {
+      err = e;
+    }
+    expect(err, isNotNull);
+    expect(err!.status, HttpStatus.serviceUnavailable);
+    expect(err.message, 'The live data is getting ready');
+  });
+}
+
+/// One empty snapshot body: the bytes do not matter here, only that they
+/// round-trip untouched.
+Uint8List _snapshotBody() {
+  final out = BytesBuilder();
+  out.add(const [0x43, 0x4c, 0x56, 0x4c, 1]); // CLVL, version 1
+  out.add(
+    (ByteData(4)..setUint32(0, 1790000000, Endian.little)).buffer.asUint8List(),
+  );
+  const tag = 'W/"abc123"';
+  out.addByte(tag.length);
+  out.add(tag.codeUnits);
+  out.add(
+    (ByteData(4)
+          ..setUint16(0, 0, Endian.little)
+          ..setUint16(2, 0, Endian.little))
+        .buffer
+        .asUint8List(),
+  );
+  return out.toBytes();
 }

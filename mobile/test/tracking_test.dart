@@ -46,7 +46,12 @@ pump(WidgetTester tester) async {
             options: const MapOptions(initialCenter: start, initialZoom: zoom),
             children: const [],
           ),
-          MapControls(map: map, here: here, onLocate: tracking.start),
+          MapControls(
+            map: map,
+            here: here,
+            gpsOnly: false,
+            onLocate: tracking.start,
+          ),
         ],
       ),
     ),

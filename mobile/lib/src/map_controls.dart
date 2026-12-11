@@ -40,12 +40,16 @@ class MapControls extends StatefulWidget {
     super.key,
     required this.map,
     required this.here,
+    required this.gpsOnly,
     this.onLocate,
   });
 
   final MapController map;
 
   final Here here;
+
+  /// Whether a press starts the location GPS-only, on Android.
+  final bool gpsOnly;
 
   /// Run once the button has moved to the dot.
   final VoidCallback? onLocate;
@@ -79,7 +83,7 @@ class _MapControlsState extends State<MapControls> {
   }
 
   Future<void> _locate() async {
-    final at = await widget.here.start();
+    final at = await widget.here.start(gpsOnly: widget.gpsOnly);
     if (at == null || !mounted) return;
     widget.map.move(at, nearZoom);
     widget.onLocate?.call();

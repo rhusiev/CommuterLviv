@@ -43,7 +43,6 @@ class MineTab extends StatefulWidget {
     required this.username,
     required this.onAccount,
   });
-
   final Catalog catalog;
   final Live live;
 
@@ -65,7 +64,8 @@ class MineTab extends StatefulWidget {
   final Future<void> Function(RouteSet set, String name) onRename;
   final Future<void> Function(RouteSet set) onDelete;
 
-  final String username;
+  /// Null for a guest: everything stays on this device and nothing syncs.
+  final String? username;
   final VoidCallback onAccount;
 
   @override
@@ -159,7 +159,7 @@ class _MineTabState extends State<MineTab> {
         IconButton(
           onPressed: widget.onAccount,
           icon: const Icon(Icons.manage_accounts_outlined),
-          tooltip: '${txt.account}: ${widget.username}',
+          tooltip: '${txt.account}: ${widget.username ?? txt.guest}',
         ),
       ],
     ),

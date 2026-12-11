@@ -128,6 +128,24 @@ client accepts it, under its own ETag, so a download never compresses on the
 event loop. The body is
 serialised once beside the planner, so a renewed city swaps both together.
 
+## One body per epoch
+
+`GET /api/live` is the whole city in one binary body per epoch: every vehicle
+as the socket's `wire.ROW` rows, then, per stop with rows, the soonest
+arrivals inside the horizon, at most four each (`commuterlviv/live/snapshot.py`).
+One serialisation per epoch, identical for every rider: the ETag is
+`W/"<epoch>-<len>"`, served `public, max-age=60, stale-while-revalidate=60`,
+and a matching `If-None-Match` is a bodiless 304. Before the first epoch it is
+a 503 - the live data is getting ready. It takes no query (any is a 400):
+there is nothing to ask, since the body is the same for every rider. And it
+carries nothing per user: no pins, no watch, no report hold - a guest reads it
+wherever city data is open, and nothing is written for the read.
+
+A synthetic city of 1054 stops at four arrivals each with 600 vehicles
+encodes to about 39 KB, so the budget is 60 KB, chosen, not derived; that is
+an estimate off made-up rows, not a production measurement. Past the horizon
+(45 minutes) or past four per stop, rows are dropped, not clipped.
+
 ## Seconds to each stop, corrected
 
 The pace model reads Lviv as faster than it is - over 2026-09-14..10-08 it
@@ -675,6 +693,41 @@ list a line - opening one in the Lines tab, or the button that puts the whole
 network on the map. Nobody
 who opens neither pays for it.
 
+## The basemap in one file
+
+`GET /api/tiles/pack` is the whole basemap in one download for a client in
+private mode: every vector tile the styles draw in the held bbox, the eight
+style JSONs, the one sprite set and the glyph ranges the web's MapLibre
+renders labels from, so one fetch replaces every later per-tile request. The
+phone draws text with the system font and never reads the glyphs, but they
+ride in the same file so the web is offline too. It is built beside the
+service, not in the image:
+
+```sh
+docker compose exec service python -m commuterlviv pack data/map-pack.bin --origin https://commuterlviv.r1a.nl/tiles
+```
+
+`commuterlviv/map_pack.py` holds the builder and the reader. The file is the
+magic `CLVMP1\n`, a 4-byte big-endian manifest length, the manifest as UTF-8
+JSON, then each entry's bytes, 8-byte aligned. The manifest names the format
+`v`, the build time `built`, the `bbox`, the tile generation `tileSet` read
+from `<origin>/version`, the `sources` with their min and max zooms read from
+the styles, and every entry's absolute `offset` and `length` under `entries`;
+a key the server 404s is left out and listed under `missing`, except a style:
+a partial style set fails the build rather than leaving that theme with no
+basemap. Keys are paths relative to the tile origin. Measured 2026-12-11
+over 49.78,23.90,49.96,24.20 at z0-14 for `osm-vector` and z0-10 for
+`landcover-vector`: 348 tiles, 13,961,231 bytes in 22 s, plus 0.34 MB of
+sprites and 1.4 MB of glyphs - about 16 MB in all; rebuilt when the tile
+version moves.
+
+The route serves `data/map-pack.bin` from the service volume, streamed off
+disk, as `application/octet-stream` with `Content-Length` and
+`Cache-Control: private, no-cache`. The ETag is `W/"<built>-<size>"`, and a
+match is a bodiless 304. Without a built pack it is a 404. Like the other
+city data it needs no session while `REQUIRE_ACCOUNT` is false, so a guest in
+private mode downloads it too.
+
 ## Keeping the city current
 
 The feed and the footpaths change under a running service, and it follows them
@@ -868,9 +921,9 @@ hangs up on a client that spends 500 messages past that.
 
 With `COMMUTERLVIV_REQUIRE_ACCOUNT=false` a guest without a session cookie
 reads every city-data route - `/api/catalog`, `/api/shapes`, `/api/traffic`,
-`/api/traffic/streets`, `/api/arrivals`, `/api/vehicle`, `/api/plan`,
-`/api/departures`, `/api/offline` and `/api/search` - and opens `/ws` with
-its `routes` and `stops` watches. A guest may not use the account or
+`/api/traffic/streets`, `/api/arrivals`, `/api/vehicle`, `/api/live`,
+`/api/plan`, `/api/departures`, `/api/offline` and `/api/search` - and opens
+`/ws` with its `routes` and `stops` watches. A guest may not use the account or
 saved-data routes - `/api/me`, `/api/pins`, `/api/places`, `/api/sets*`,
 `/api/report`, `/api/backup`, `/api/password`, `/api/logout` and
 `/api/status`: those keep answering 401 "Sign in", and `/api/me` invents no

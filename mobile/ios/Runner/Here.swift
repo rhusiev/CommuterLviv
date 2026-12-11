@@ -45,6 +45,9 @@ final class Here: NSObject, CLLocationManagerDelegate, FlutterStreamHandler {
       .setMethodCallHandler { [weak self] call, result in
         guard let self else { return }
         switch call.method {
+        // `gpsOnly` is accepted so both halves answer the same channel, but
+        // CoreLocation offers no provider choice: the radio is not switched
+        // off, and this starts as it always did
         case "start": self.start(result)
         case "stop":
           self.unlisten()

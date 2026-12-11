@@ -16,14 +16,14 @@ import uuid as uuidlib
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.gzip import GZipMiddleware
-from starlette.responses import JSONResponse, Response
+from starlette.responses import (FileResponse, JSONResponse, Response)
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocketDisconnect
 
-from .. import __version__, localtime, network, plan
+from .. import __version__, localtime, map_pack, network, plan
 from ..logs import brief, log
 from . import (auth, db, geocode, hub, journeys, prefs, refresh, reports,
-               security, service, settings)
+               security, service, settings, snapshot)
 
 SESSION_COOKIE = "lp_sess"
 CSRF_COOKIE = "lp_csrf"
@@ -406,6 +406,40 @@ async def vehicle(request, session):
         for r in rows]})
 
 
+def _live_frame(app):
+    """The epoch's snapshot body and tag, serialised once per epoch and then
+    read as-is: the body depends only on the epoch, so every rider gets the
+    same bytes. Single event loop, so no lock; two polls racing on a new
+    epoch only serialise the same state twice."""
+    live = app.svc.live
+    epoch = int(live.arrivals.t)
+    if not epoch:
+        return None
+    if app.live_epoch != epoch:
+        body = snapshot.encode(epoch, live.cat.tag, live.positions,
+                               live.arrivals)
+        app.live_epoch, app.live_body = epoch, body
+        app.live_etag = f'W/"{epoch}-{len(body)}"'
+    return app.live_body, app.live_etag
+
+
+async def live_snapshot(request, session):
+    """The whole city in one binary body per epoch: every vehicle and, per
+    stop, the soonest arrivals. No query - the body is the same for every
+    rider - and nothing is held for a report."""
+    if request.query_params:
+        return error("Live takes no query")
+    framed = _live_frame(request.app.state)
+    if framed is None:
+        return error("The live data is getting ready", 503)
+    body, tag = framed
+    headers = {"ETag": tag,
+               "Cache-Control": "public, max-age=60, stale-while-revalidate=60"}
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304, headers=headers)
+    return Response(body, media_type="application/octet-stream", headers=headers)
+
+
 def _point(raw):
     """A "lat,lon" query parameter, or None; points outside the city's box are
     refused, since the footpath graph ends there."""
@@ -602,6 +636,25 @@ async def offline(request, session):
                         headers=headers)
     return Response(planner.offline_body, media_type="application/json",
                     headers=headers)
+
+
+async def pack(request, session):
+    """The whole basemap in one file: every tile, style and sprite a private
+    client draws with, so one download replaces every per-tile request.
+    Built by `python -m commuterlviv pack` into `data/map-pack.bin`; absent
+    until then. Revalidated on every use, never kept: the body is streamed
+    off disk and a match is a bodiless 304."""
+    try:
+        found = map_pack.read(map_pack.PACK)
+    except FileNotFoundError:
+        return error("No map pack", 404)
+    size = map_pack.PACK.stat().st_size
+    tag = map_pack.etag(found, size)
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304, headers={"ETag": tag})
+    return FileResponse(map_pack.PACK, media_type="application/octet-stream",
+                        headers={"ETag": tag,
+                                 "Cache-Control": "private, no-cache"})
 
 
 async def backup(request, session):
@@ -837,11 +890,13 @@ def routes():
         Route("/api/shapes", city_data(shapes), methods=["GET"]),
         Route("/api/arrivals", city_data(arrivals), methods=["GET"]),
         Route("/api/vehicle", city_data(vehicle), methods=["GET"]),
+        Route("/api/live", city_data(live_snapshot), methods=["GET"]),
         Route("/api/plan", city_data(journey), methods=["GET"]),
         Route("/api/report", protected(report), methods=["POST"]),
         Route("/api/backup", protected(backup), methods=["GET"]),
         Route("/api/departures", city_data(departures), methods=["GET"]),
         Route("/api/offline", city_data(offline), methods=["GET"]),
+        Route("/api/tiles/pack", city_data(pack), methods=["GET"]),
         Route("/api/pins", protected(pins), methods=["GET", "POST"]),
         Route("/api/places", protected(places), methods=["GET", "POST"]),
         Route("/api/search", city_data(places_near, unsafe=False)),
@@ -883,6 +938,7 @@ def build(st=None, net=None):
         s.hub = hub.Hub(s.svc.live)
         s.planning = asyncio.Semaphore(PLAN_WORKERS)
         s.recent = reports.Recent()
+        s.live_epoch, s.live_body, s.live_etag = 0, b"", ""
         s.tasks = [*await s.svc.start(s.hub), asyncio.create_task(sweeper(s.pool))]
         if s.planner is None and st.build_planner:
             s.tasks.append(asyncio.create_task(
@@ -907,8 +963,27 @@ def build(st=None, net=None):
     # gzip only ever sees complete HTTP responses; the websocket's packed bytes
     # are untouched
     return Starlette(routes=routes(), lifespan=lifespan,
-                     middleware=[Middleware(GZipMiddleware, minimum_size=1024)],
+                     middleware=[Middleware(GZipExcept,
+                                            paths=("/api/tiles/pack",),
+                                            minimum_size=1024)],
                      exception_handlers={BadBodyError: _bad_body})
+
+
+class GZipExcept:
+    """GZip for every HTTP response except the named paths. The map pack is
+    already compressed vector tiles: gzipping it costs a 16 MB pass on the
+    loop and drops the Content-Length a download needs for progress."""
+
+    def __init__(self, app, *, paths=(), minimum_size=1024):
+        self.plain = app
+        self.gzip = GZipMiddleware(app, minimum_size=minimum_size)
+        self.paths = frozenset(paths)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope.get("path") in self.paths:
+            await self.plain(scope, receive, send)
+        else:
+            await self.gzip(scope, receive, send)
 
 
 async def sweeper(pool, every=3600.0):

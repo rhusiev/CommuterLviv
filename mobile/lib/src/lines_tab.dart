@@ -23,7 +23,8 @@ import 'theme.dart';
 /// What the map watches, in one row above the list - a box that watches every
 /// route or none, the saved sets, and saving the routes ticked as one - kept
 /// apart from the list of routes below, which its own filters only narrow.
-/// Sets live on the server; the current ticks are local until saved as one.
+/// Sets live on the server, or on this device while a guest or in private
+/// mode; the current ticks are local until saved as one.
 /// Renaming and deleting a set is in the Mine tab.
 class LinesTab extends StatefulWidget {
   const LinesTab({
@@ -31,6 +32,7 @@ class LinesTab extends StatefulWidget {
     required this.api,
     required this.catalog,
     required this.sets,
+    required this.local,
     required this.picked,
     required this.onToggle,
     required this.onActivated,
@@ -43,6 +45,10 @@ class LinesTab extends StatefulWidget {
   final Api api;
   final Catalog catalog;
   final Sets? sets;
+
+  /// While a guest or in private mode the sets are kept on this device, with
+  /// the same names and behaviour, and nothing syncs.
+  final bool local;
 
   /// Route positions, the screen's own live set.
   final Set<int> picked;
@@ -96,6 +102,10 @@ class _LinesTabState extends State<LinesTab> {
   }
 
   Future<void> _reload() async {
+    if (widget.local) {
+      widget.onSets(widget.api.localSets);
+      return;
+    }
     final sets = await widget.api.sets();
     if (mounted) widget.onSets(sets);
   }
@@ -103,6 +113,12 @@ class _LinesTabState extends State<LinesTab> {
   Future<void> _save() async {
     final name = await askName(context, txt.nameSet);
     if (name == null || name.isEmpty) return;
+    if (widget.local) {
+      final made = await widget.api.createLocalSet(name, _ids);
+      await widget.api.activateLocalSet(made.id);
+      if (mounted) await _reload();
+      return;
+    }
     final made = await widget.api.createSet(name, _ids);
     try {
       await widget.api.activateSet(made.id);
@@ -113,12 +129,20 @@ class _LinesTabState extends State<LinesTab> {
   }
 
   Future<void> _update(RouteSet set) async {
-    await widget.api.updateSet(set.id, set.name, _ids);
+    if (widget.local) {
+      await widget.api.updateLocalSet(set.id, set.name, _ids);
+    } else {
+      await widget.api.updateSet(set.id, set.name, _ids);
+    }
     await _reload();
   }
 
   Future<void> _activate(RouteSet set) async {
-    await widget.api.activateSet(set.id);
+    if (widget.local) {
+      await widget.api.activateLocalSet(set.id);
+    } else {
+      await widget.api.activateSet(set.id);
+    }
     if (mounted) {
       widget.onActivated(set, widget.catalog.routesAt(set.routes));
     }
@@ -126,7 +150,11 @@ class _LinesTabState extends State<LinesTab> {
 
   /// Every route watched, or none: either way no saved set is.
   Future<void> _pick(bool all) async {
-    await widget.api.activateSet(null);
+    if (widget.local) {
+      await widget.api.activateLocalSet(null);
+    } else {
+      await widget.api.activateSet(null);
+    }
     if (mounted) {
       widget.onActivated(null, [
         if (all)
@@ -137,7 +165,7 @@ class _LinesTabState extends State<LinesTab> {
 
   void _toggleNear(bool on) {
     setState(() => _nearOnly = on);
-    if (on) unawaited(widget.here.start());
+    if (on) unawaited(widget.here.start(gpsOnly: widget.api.gpsOnly));
   }
 
   @override
