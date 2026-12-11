@@ -3,6 +3,7 @@
     collect     record the live feeds into data/feed.db, indefinitely
     walk        fetch the city's footpaths once, for the journey planner
     plan        door to door: walk, ride, walk, ranked by arrival
+    pack        fetch the whole basemap into one offline file
     report      search a reported journey again, beside what was served
     skipped     list stops the feed gives a route that its vehicles drive past
     serve       run the live service: the model, over HTTP and websockets
@@ -25,6 +26,11 @@ def _walk(rest):
 def _plan(rest):
     from . import plan
     plan.main(rest)
+
+
+def _pack(rest):
+    from . import map_pack
+    map_pack.main(rest)
 
 
 def _report(rest):
@@ -95,8 +101,8 @@ def _admin(rest):
 
 
 COMMANDS = {"collect": _collect, "walk": _walk, "plan": _plan,
-            "report": _report, "skipped": _skipped, "serve": _serve,
-            "admin": _admin}
+            "pack": _pack, "report": _report, "skipped": _skipped,
+            "serve": _serve, "admin": _admin}
 
 
 def main(argv=None):
