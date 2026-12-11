@@ -9,14 +9,17 @@ import { StopCard } from "./components/StopCard";
 import { HoldMenu, type Held } from "./components/HoldMenu";
 import { Confirm } from "./components/Confirm";
 import { PlaceCard } from "./components/PlaceCard";
-import { AccountSettings } from "./components/AccountSettings";
+import { AccountSettings, PrivateToggle } from "./components/AccountSettings";
 import { MinePanel, type MineSection } from "./components/MinePanel";
 import { LayersPanel } from "./components/LayersPanel";
 import { Menu } from "./components/Menu";
 import { StopSearch } from "./components/StopSearch";
 import { VehicleCard } from "./components/VehicleCard";
-import { api, catalog as fetchCatalog, catalogTag } from "./lib/api";
-import { serverPlanner } from "./lib/planner";
+import { ApiError, api, cachedCatalog, catalog as fetchCatalog, catalogTag } from "./lib/api";
+import { searchMode } from "./lib/mode";
+import { ensureLocalPlanner } from "./lib/offline";
+import { serverPlanner, type Planner } from "./lib/planner";
+import type { LocalPlanner } from "./lib/plan/local";
 import { pointLabel, useIndex, usePositions } from "./lib/catalog";
 import { replaces, samePlace, saved, type Shown } from "./lib/places";
 import { loadFlag, loadTheme, saveFlag, saveTheme, type Theme } from "./lib/theme";
@@ -90,6 +93,8 @@ export function App() {
   const [opened] = useState(readUrl);
   const session = useSession(opened.routes);
   const { me, failed, notice, setNotice, picked, places, keepPlaces } = session;
+  // Read once per load: toggling the mode reloads the page
+  const priv = searchMode() === "private";
   const [cat, setCat] = useState<Catalog | null>(null);
   const [stop, setStop] = useState<number | null>(null);
   const [veh, setVeh] = useState<number | null>(null);
@@ -110,6 +115,24 @@ export function App() {
   const [recent, setRecent] = useState(loadRecent);
   const [allLines, setAllLines] = useState(() => loadFlag(LINES_KEY));
   const planner = usePlanner(tab === "plan", (why) => setNotice(t.noFix[why]));
+  /** Private mode plans from the held bundle, wired here once per city and
+   * kept in memory; without a bundle the server planner stays, the allowlist
+   * refuses the search and the panel says the city is not downloaded */
+  const [localPlanner, setLocalPlanner] = useState<LocalPlanner | null>(null);
+  useEffect(() => {
+    if (!priv || !cat) return;
+    let kept = true;
+    void ensureLocalPlanner(cat).then((got) => {
+      if (kept) setLocalPlanner(got);
+    });
+    return () => {
+      kept = false;
+    };
+  }, [priv, cat]);
+  // Only private mode reads the bundle, and only then is 20 MB fetched and
+  // wired: an online page never pays for it. Flipping the switch downloads it
+  // once, on the reload the switch already does.
+  const panelPlanner: Planner = priv && localPlanner ? localPlanner : serverPlanner;
   const [journey, setJourney] = useState<Journey | null>(null);
   /** Being travelled: it keeps the map, whichever tab is open, and a reload */
   const [followed, setFollowed] = useState<Followed | null>(null);
@@ -146,11 +169,12 @@ export function App() {
 
   /** The catalog, and everything that waited for it: where the address pointed,
    * the journey followed before the page loaded and the pins from before the
-   * server kept them */
-  const { showPins } = session;
+   * server kept them. A failed fetch still starts from the held catalog, with
+   * the bundle loading in the background; only with neither held is it a note. */
+  const { showPins, guest } = session;
   const loadCatalog = useCallback(
-    (who: Me) =>
-      fetchCatalog().then((got) => {
+    (who: Me | null) => {
+      const wire = (got: Catalog, withPins: boolean) => {
         setCat(got);
         if (takeRenewed()) setInfo(t.renewed);
         const tag = catalogTag();
@@ -165,10 +189,29 @@ export function App() {
           setStop(i);
           setFocus({ lat: got.stops[i]!.lat, lon: got.stops[i]!.lon });
         }
-        const old = carryOldPins(got, who);
-        if (old.length > 0) showPins(old);
-      }, failed),
-    [failed, opened, showPins],
+        // Only where the server keeps them: a guest and private mode keep
+        // their pins on this device
+        if (withPins && who && !priv && !guest) {
+          const old = carryOldPins(got, who);
+          if (old.length > 0) showPins(old);
+        }
+      };
+      return fetchCatalog().then(
+        (got) => wire(got, true),
+        (err) => {
+          const held = cachedCatalog();
+          if (held !== null) {
+            wire(held, false);
+            setInfo(t.offlineCatalog);
+          } else if (err instanceof ApiError) {
+            failed(err);
+          } else {
+            setNotice(t.noCity);
+          }
+        },
+      );
+    },
+    [failed, opened, showPins, priv, guest, setNotice],
   );
 
   useEffect(() => {
@@ -560,6 +603,11 @@ export function App() {
             around={around}
           />
         </div>
+        {priv && (
+          <span className="bar pointer-events-auto flex h-10 items-center px-3.5 text-xs text-accent">
+            {t.privateChip}
+          </span>
+        )}
         <span
           className="bar pointer-events-auto ml-auto flex h-10 items-center gap-2 px-3.5 text-xs text-slate-400"
           title={`${t.connection[connection]} - ${t.vehicles(count)}`}
@@ -583,6 +631,7 @@ export function App() {
           lit={allLines || jams}
           onToggle={setLayersOpen}
         >
+          <PrivateToggle />
           <LayersPanel
             lines={allLines}
             onLines={(on) => {
@@ -656,7 +705,7 @@ export function App() {
         >
           <JourneyPanel
             catalog={cat}
-            planner={serverPlanner}
+            planner={panelPlanner}
             from={planner.from}
             to={planner.to}
             picking={planner.picking}
@@ -701,13 +750,15 @@ export function App() {
             active={session.routeSets.active}
             onActivate={session.routeSets.activate}
             onDelete={session.routeSets.remove}
-            username={me.username}
+            username={me.username || t.guest}
             section={mineSection}
             onSection={setMineSection}
             account={
               <AccountSettings
                 passwordChange={me.password_change ?? false}
                 onOut={session.signOut}
+                guest={session.guest}
+                onSignIn={() => void session.signOut()}
               />
             }
           />

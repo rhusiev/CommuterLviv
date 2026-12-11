@@ -16,6 +16,9 @@ import {
 } from "../lib/geo";
 import { Hold, listenForHold } from "../lib/hold";
 import { sync } from "../lib/layers";
+import { ensureMapPack, loadPack } from "../lib/mapPack";
+import { searchMode } from "../lib/mode";
+import { registerPackProtocols, styleFromPack } from "../lib/privateMap";
 import { sample, type Live } from "../lib/live";
 import { watchHere } from "../lib/position";
 import type { Pace } from "../lib/traffic";
@@ -181,12 +184,23 @@ export function MapCanvas(props: Props) {
   const beneath = useRef({ shapes, directed, traffic, dark: theme.dark });
   const [locating, setLocating] = useState<Locating>(locate ? "waiting" : "off");
   const [ready, setReady] = useState(false);
+  /** The downloaded basemap's build and size, once one is held: null shows
+   * the download action instead of the map */
+  const [packBuilt, setPackBuilt] = useState<number | null>(null);
+  const [packBusy, setPackBusy] = useState(false);
+  const [packPct, setPackPct] = useState<number | null>(null);
+  const [packFailed, setPackFailed] = useState(false);
   // Turning `locate` on starts the dot as the button would; off, it stays
   const [wasLocate, setWasLocate] = useState(locate);
   if (locate !== wasLocate) {
     setWasLocate(locate);
     if (locate) setLocating((was) => (was === "off" ? "waiting" : was));
   }
+
+  // Private mode draws the basemap from the downloaded pack: no style, tile,
+  // sprite or glyph request leaves the device. Without a pack the map stays
+  // blank with the download action below.
+  const priv = searchMode() === "private";
 
   // First of the effects, so every other one reads this render's
   useLayoutEffect(() => {
@@ -196,7 +210,35 @@ export function MapCanvas(props: Props) {
     held.current?.triggerRepaint();
   });
 
+  // The downloaded basemap, read without asking the network: only private
+  // mode keeps one, so only it looks
   useEffect(() => {
+    if (!priv) return;
+    let kept = true;
+    void loadPack().then((pack) => {
+      if (kept && pack) setPackBuilt(pack.built);
+    });
+    return () => {
+      kept = false;
+    };
+  }, [priv]);
+
+  /** One download of the whole basemap, with its progress in the button */
+  const download = () => {
+    setPackBusy(true);
+    setPackFailed(false);
+    setPackPct(null);
+    void ensureMapPack((loaded, total) =>
+      setPackPct(total ? Math.min(99, Math.round((loaded / total) * 100)) : null),
+    ).then((pack) => {
+      setPackBusy(false);
+      if (pack) setPackBuilt(pack.built);
+      else setPackFailed(true);
+    });
+  };
+
+  useEffect(() => {
+    if (priv && packBuilt === null) return;
     const el = canvas.current!;
     const g = el.getContext("2d")!;
     let map: MapLibre | null = null;
@@ -482,14 +524,17 @@ export function MapCanvas(props: Props) {
       if (now < live.easingUntil) m.triggerRepaint();
     };
 
-    void Promise.all([import("maplibre-gl"), import("maplibre-gl/dist/maplibre-gl.css")]).then(async ([{ Map, NavigationControl, setWorkerUrl }]) => {
-      if (gone) return;
-      const style = await loadStyle(latest.current.theme);
+    void Promise.all([import("maplibre-gl"), import("maplibre-gl/dist/maplibre-gl.css")]).then(async ([{ Map, NavigationControl, setWorkerUrl, addProtocol }]) => {
       if (gone) return;
       // Left alone maplibre looks for `maplibre-gl-worker.mjs` beside its own
       // module, which neither the dev optimiser nor the build serves: no tile
       // is then fetched and nothing is logged
       setWorkerUrl(WORKER);
+      // From the pack in private mode: every tile, sprite and glyph answers
+      // from the device through the two protocols, so nothing is fetched
+      if (priv) registerPackProtocols({ addProtocol });
+      const style = priv ? styleFromPack(latest.current.theme.id) : await loadStyle(latest.current.theme);
+      if (gone || !style) return;
       const v = loadView();
       map = new Map({
         container: under.current!,
@@ -598,7 +643,7 @@ export function MapCanvas(props: Props) {
       setReady(false);
       map?.remove();
     };
-  }, [catalog, live]);
+  }, [catalog, live, packBuilt, priv]);
 
   useEffect(() => {
     if (ready && held.current) sync(held.current, { shapes, directed, traffic, dark: theme.dark });
@@ -606,15 +651,25 @@ export function MapCanvas(props: Props) {
 
   // `setStyle` keeps the camera, the gestures and the overlay. The style is
   // fetched rather than given as a URL, so it is revalidated and not held in
-  // the browser's cache for a week
+  // the browser's cache for a week. In private mode every theme's style is in
+  // the pack instead, so switching is a local `setStyle` and no request.
   useEffect(() => {
+    if (priv) {
+      if (packBuilt === null) return;
+      const key = `pack:${theme.id}`;
+      if (key === style.current) return;
+      style.current = key;
+      const spec = styleFromPack(theme.id);
+      if (spec && style.current === key) held.current?.setStyle(spec);
+      return;
+    }
     const url = styleUrl(theme);
     if (url === style.current) return;
     style.current = url;
     void loadStyle(theme).then((spec) => {
       if (style.current === url) held.current?.setStyle(spec);
     });
-  }, [theme]);
+  }, [theme, priv, packBuilt]);
 
   // The map is created a dynamic import late, so the first fit or focus can
   // arrive before it exists: poll rather than drop it
@@ -705,6 +760,21 @@ export function MapCanvas(props: Props) {
     keepOn();
     return () => cancelAnimationFrame(frame);
   }, [tracked, ready, live]);
+
+  // No pack, no map: the stops and the journey need the basemap's
+  // projection, so a blank stays a blank with the download action
+  if (priv && packBuilt === null)
+    return (
+      <div ref={box} className="absolute inset-0">
+        <div className="flex h-full flex-col items-center justify-center gap-2">
+          <p className="rounded-full bg-panel px-3 py-1 text-xs text-slate-400">{t.noBasemap}</p>
+          <button onClick={download} disabled={packBusy} className="btn-quiet">
+            {packBusy && packPct !== null ? t.downloadingMap(packPct) : t.downloadMap}
+          </button>
+          {packFailed && <p className="px-4 text-center text-xs text-rose-300">{t.noCity}</p>}
+        </div>
+      </div>
+    );
 
   return (
     <div ref={box} className="absolute inset-0 touch-none">

@@ -33,6 +33,7 @@ describe("search mode", () => {
       expect(allows("private", "POST", path), path).toBe(true);
     }
     expect(allows("private", "GET", "/tiles/pack")).toBe(true);
+    expect(allows("private", "GET", "/api/tiles/pack")).toBe(true);
 
     const refused: [string, string][] = [
       ["GET", "/api/plan?from=49.8,24.0&to=49.81,24.02&speed=4.5"],

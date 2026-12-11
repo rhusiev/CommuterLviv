@@ -27,8 +27,8 @@ export class PrivateRequest extends Error {
 
 /** The paths private mode may send. They carry versioned city data, the map
  * pack or the account: none carries a fix, a destination, a journey or a saved
- * place. `/api/live` is the anonymous snapshot S4 adds and `/tiles/pack` the
- * whole map S3 downloads once. */
+ * place. `/api/live` is the anonymous snapshot S4 adds and `/api/tiles/pack`
+ * the whole map S3 downloads once. */
 const READS = new Set([
   "/api/health",
   "/api/me",
@@ -37,6 +37,7 @@ const READS = new Set([
   "/api/traffic/streets",
   "/api/offline",
   "/api/live",
+  "/api/tiles/pack",
 ]);
 
 /** Account actions that carry no rider data, so a private download can still

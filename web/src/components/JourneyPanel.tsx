@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { api, ApiError } from "../lib/api";
+import { PrivateRequest } from "../lib/mode";
 import { pointLabel } from "../lib/catalog";
 import { mins } from "../lib/eta";
 import { t } from "../lib/i18n";
@@ -167,11 +168,13 @@ export function JourneyPanel({
       held.current = fresh(got);
     } catch (err) {
       setFailure(
-        err instanceof ApiError && err.preparing
-          ? t.plannerPreparing
-          : err instanceof Error
-            ? err.message
-            : t.failed,
+        err instanceof PrivateRequest
+          ? t.offlineCity
+          : err instanceof ApiError && err.preparing
+            ? t.plannerPreparing
+            : err instanceof Error
+              ? err.message
+              : t.failed,
       );
       setFound(null);
     } finally {
@@ -221,7 +224,18 @@ export function JourneyPanel({
     let got = kept.built.get(way);
     if (!got) {
       if (!kept.plan) throw new Error(t.searchAgain);
-      got = await planner.backup(kept.plan, option, pick.leg, pick.n);
+      try {
+        got = await planner.backup(kept.plan, option, pick.leg, pick.n);
+      } catch (err) {
+        setFailure(
+          err instanceof PrivateRequest
+            ? t.offlineCity
+            : err instanceof Error
+              ? err.message
+              : t.failed,
+        );
+        return;
+      }
       // a search made meanwhile has options of its own
       if (held.current !== kept) return;
       kept.built.set(way, got);

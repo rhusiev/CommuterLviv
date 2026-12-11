@@ -186,6 +186,15 @@ const CATALOG = "commuterlviv.catalog";
 
 export const catalog = () => held<Catalog>("/api/catalog", CATALOG);
 
+/** The catalog held on the device, without asking the network: what an
+ * offline start renders from while the bundle loads in the background. */
+export function cachedCatalog(): Catalog | null {
+  const held = readJson<{ tag: string; data: Catalog }>(CATALOG);
+  return held && Array.isArray(held.data?.routes) && Array.isArray(held.data?.stops)
+    ? held.data
+    : null;
+}
+
 /** Which catalog this page holds, once it holds one */
 export const catalogTag = () => tags.get(CATALOG);
 
