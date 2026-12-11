@@ -671,6 +671,39 @@ list a line - opening one in the Lines tab, or the button that puts the whole
 network on the map. Nobody
 who opens neither pays for it.
 
+## The basemap in one file
+
+`GET /api/tiles/pack` is the whole basemap in one download for a client in
+private mode: every vector tile the styles draw in the held bbox, the eight
+style JSONs, the one sprite set and the glyph ranges the web's MapLibre
+renders labels from, so one fetch replaces every later per-tile request. The
+phone draws text with the system font and never reads the glyphs, but they
+ride in the same file so the web is offline too. It is built beside the
+service, not in the image:
+
+```sh
+docker compose exec service python -m commuterlviv pack data/map-pack.bin --origin https://commuterlviv.r1a.nl/tiles
+```
+
+`commuterlviv/map_pack.py` holds the builder and the reader. The file is the
+magic `CLVMP1\n`, a 4-byte big-endian manifest length, the manifest as UTF-8
+JSON, then each entry's bytes, 8-byte aligned. The manifest names the format
+`v`, the build time `built`, the `bbox`, the tile generation `tileSet` read
+from `<origin>/version`, the `sources` with their min and max zooms read from
+the styles, and every entry's absolute `offset` and `length` under `entries`;
+a key the server 404s is left out and listed under `missing`. Keys are paths
+relative to the tile origin. Measured 2026-12-11 over 49.78,23.90,49.96,24.20
+at z0-14 for `osm-vector` and z0-10 for `landcover-vector`: 348 tiles,
+13,961,231 bytes in 22 s, plus 0.34 MB of sprites and 1.4 MB of glyphs -
+about 16 MB in all; rebuilt when the tile version moves.
+
+The route serves `data/map-pack.bin` from the service volume, streamed off
+disk, as `application/octet-stream` with `Content-Length` and
+`Cache-Control: private, no-cache`. The ETag is `W/"<built>-<size>"`, and a
+match is a bodiless 304. Without a built pack it is a 404. Like the other
+city data it needs no session while `REQUIRE_ACCOUNT` is false, so a guest in
+private mode downloads it too.
+
 ## Keeping the city current
 
 The feed and the footpaths change under a running service, and it follows them

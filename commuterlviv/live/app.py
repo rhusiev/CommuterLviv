@@ -16,11 +16,11 @@ import uuid as uuidlib
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.gzip import GZipMiddleware
-from starlette.responses import JSONResponse, Response
+from starlette.responses import (FileResponse, JSONResponse, Response)
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocketDisconnect
 
-from .. import __version__, localtime, network, plan
+from .. import __version__, localtime, map_pack, network, plan
 from ..logs import brief, log
 from . import (auth, db, geocode, hub, journeys, prefs, refresh, reports,
                security, service, settings)
@@ -589,6 +589,25 @@ async def offline(request, session):
                     headers={"ETag": tag})
 
 
+async def pack(request, session):
+    """The whole basemap in one file: every tile, style and sprite a private
+    client draws with, so one download replaces every per-tile request.
+    Built by `python -m commuterlviv pack` into `data/map-pack.bin`; absent
+    until then. Revalidated on every use, never kept: the body is streamed
+    off disk and a match is a bodiless 304."""
+    try:
+        found = map_pack.read(map_pack.PACK)
+    except FileNotFoundError:
+        return error("No map pack", 404)
+    size = map_pack.PACK.stat().st_size
+    tag = map_pack.etag(found, size)
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304, headers={"ETag": tag})
+    return FileResponse(map_pack.PACK, media_type="application/octet-stream",
+                        headers={"ETag": tag,
+                                 "Cache-Control": "private, no-cache"})
+
+
 async def backup(request, session):
     """One backup of a search still held, as a journey of its own with its
     walks and rides drawn: `report` names the search, `option` the journey in
@@ -827,6 +846,7 @@ def routes():
         Route("/api/backup", protected(backup), methods=["GET"]),
         Route("/api/departures", city_data(departures), methods=["GET"]),
         Route("/api/offline", city_data(offline), methods=["GET"]),
+        Route("/api/tiles/pack", city_data(pack), methods=["GET"]),
         Route("/api/pins", protected(pins), methods=["GET", "POST"]),
         Route("/api/places", protected(places), methods=["GET", "POST"]),
         Route("/api/search", city_data(places_near, unsafe=False)),
