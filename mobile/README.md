@@ -274,10 +274,12 @@ lift. `test/map_gestures_test.dart` drives two pointers through both cases.
 rendered tiles under the temporary directory by default;
 `lib/src/map_tiles.dart` points `cacheFolder` at a `tiles` folder under the
 application cache instead, 200 MB kept for 90 days, with 32 MB of tile bytes
-and 50 parsed tiles in memory. Tiles are downloaded again whenever the cache is
-wiped, which costs only time. The account and the offline bundle live outside
-the cache, so Android's "Clear cache" empties the map and leaves them; "Clear
-data" wipes both and logs the rider out. `flutter analyze` calls that
+and 50 parsed tiles in memory. Android may empty the cache at will, especially
+when it is short of room, so a rider with no connection can lose the basemap
+until one returns; the private map pack (S3) is the offline guarantee, not
+this cache. The account and the offline bundle live outside the cache, so
+Android's "Clear cache" empties the map and leaves them; "Clear data" wipes
+both and logs the rider out. `flutter analyze` calls that
 assignment an error and is wrong: it resolves the package's conditional export
 to the web stub, where `Directory` is a `String`, while the compiler picks the
 `dart:io` one. Hence the `ignore` comment at the call in `home.dart`.
