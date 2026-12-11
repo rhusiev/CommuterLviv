@@ -2,6 +2,7 @@
  * `commuterlviv/live/snapshot.py` writes it, and `Live.applySnapshot` on top
  * of it. The body is built by hand here, not by the decoder itself. */
 
+import { readFileSync } from "node:fs";
 import { describe, expect, test, vi } from "vitest";
 import { ApiError, api, catalog } from "./api";
 import { Live } from "./live";
@@ -218,4 +219,25 @@ describe("api.liveSnapshot", () => {
     expect(err).toBeInstanceOf(ApiError);
     expect((err as ApiError).status).toBe(503);
   });
+
+test("the shared production fixture decodes as the server wrote it", () => {
+  const raw = readFileSync(
+    new URL("../../../tests/snapshot_frame.bin", import.meta.url),
+  );
+  const buf = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+  const s = decodeSnapshot(buf as ArrayBuffer);
+
+  expect(s.epoch).toBe(1791180600);
+  expect(s.tag).toBe('W/"fixture"');
+  expect([...s.vehicles.ids]).toEqual([7, 9]);
+  expect([...s.vehicles.routes]).toEqual([3, 4]);
+  expect([...s.vehicles.flags]).toEqual([1, 12]);
+  const first = s.arrivals.get(0)!;
+  expect(first.find((a) => a.veh === 7)!.planned).toBe(true);
+  expect(first.find((a) => a.veh === 7)!.doubt).toBe("silent");
+  expect(first.find((a) => a.veh === 9)!.low_floor).toBe(true);
+  expect(first.find((a) => a.veh === 9)!.doubt).toBe("stuck");
+  expect(s.arrivals.get(1)![0]!.t).toBe(1791180600 + 300);
+});
+
 });
