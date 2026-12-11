@@ -276,8 +276,8 @@ list is kept on the device. A "Private mode" switch beside it plans on the
 device from the downloaded city instead of asking the server, so no location,
 destination or saved data ever leaves the phone; the map draws from its
 downloaded pack, offered in the account sheet and over the map until it is
-held, and the route-update switch hides. Flipping the switch restarts the home screen in the new mode - socket,
-planner and saved data with it.
+held, and the route-update switch hides. Flipping the switch restarts the
+home screen in the new mode - socket, planner and saved data with it.
 
 The four tabs are Map, Lines, Journey and Mine - in Ukrainian Мапа, Лінії,
 Поїздка and Моє, since "Маршрут" for a journey read as one of the "Маршрути", the
@@ -351,11 +351,11 @@ the service is not answering, which is the truth: the times come from the socket
 In private mode the clients instead poll `GET /api/live` every 60 s, at once
 and on resume, and open no socket: the snapshot is one public body, identical
 for every rider, so there is nothing per user to hold on the server
-(docs/service.md). A 304 keeps the snapshot held; a failure keeps it too and
-tries again at the next tick. On the phone the poll feeds the map, the stop
-cards and the follow card with live vehicles and arrivals and no per-rider
-request, and a "Live as of hh:mm" under the private chip says how live they
-are. It carries no user input and holds nothing for a report.
+(docs/service.md). A 304 keeps the snapshot held; a failed poll keeps it too,
+says offline and tries again at the next tick. It feeds the map, the stop
+cards and the follow card, and a "Live as of hh:mm" line says how live it is -
+under the private chip on the phone, in the header on the web. It carries no
+user input and holds nothing for a report.
 
 When the service says the vehicles have gone quiet - too few reporting for the
 trips the timetable has under way, see
@@ -371,6 +371,43 @@ The language is Ukrainian, with English for a browser that asks for it;
 `web/src/lib/i18n.ts` holds both dictionaries, MapLibre's own button labels
 included, and the picker is in the account menu. Changing it reloads the page;
 the phone app, which shares the same keys, switches without a restart.
+
+A guest uses the app without signing in. Where the service takes accounts as
+optional a 401 is a guest, with nothing synced, and where the network is dead
+but a catalog is held the held catalog starts one: the account area reads
+"Guest - nothing is synced" with a sign-in. Sets, pins and places then live on
+the device, in the server's shapes, under `commuterlviv.local.sets`.
+
+Private mode plans on the device and sends no location or destination. The
+switch sits in the account sheet and in the layers menu, and reads that
+switching reloads the page: the reload rebuilds the socket and the planner.
+While it is on a chip reads "Private - planned on this device", no socket
+opens, and no `/api/sets`, `/api/pins` or `/api/places` call leaves
+- the account's lists are the device's own, and the account area says sync is
+off. A private search carries no report id, so it cannot be reported: under
+its options the panel says reporting is off, and the account sheet says
+reports are off, with how to switch back online to report one. The planner is a `LocalPlanner` built from the offline bundle, which
+`GET /api/offline` answers with an ETag and the page keeps in IndexedDB
+(database `commuterlviv`, store `offline`), parsed and wired once per city and
+kept in memory - an online page never opens the database. The catalog is asked
+for fresh, falling back to the held one with a note, and a failure with
+nothing held says no city is held yet. Without a bundle the server planner stays, the allowlist refuses the
+search, and the panel says the city is not downloaded. The basemap is one
+download too: `GET /api/tiles/pack` answers the whole map in one 16 MB file -
+every vector tile the styles draw in the held bbox, the eight style JSONs, the
+one sprite set and the glyph ranges MapLibre renders labels from - with an
+ETag, and the page keeps it in IndexedDB (database `commuterlviv-mappack`,
+store `pack`), parsed once and read per entry. The map tab downloads it on a
+tap, with its progress in the button, and only in private mode; an online page
+never opens the database. Once held, MapLibre draws every zoom from it: each
+source's tiles are rewritten to `pack://`, the sprite to `pack://sprites/base`
+and the glyphs to `packglyphs://`, answered by two protocols from the pack's
+entries, so no tile, style, sprite or glyph request leaves the device. The
+account sheet says whether the map is downloaded, with its size. The browser
+may clear IndexedDB; the pack then downloads again when the rider asks, online.
+Switching themes stays local: every theme's style rides in the pack.
+(`commuterlviv.searchMode` says
+which mode, `commuterlviv.lastUser` names who last signed in).
 
 Smoothness is the reason for the shape of the code. Positions arrive every five
 seconds, and between them each vehicle is interpolated towards where the server
