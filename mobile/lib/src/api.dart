@@ -71,6 +71,7 @@ class Api {
   Api._(this._prefs, this._base, this._cookies, this._mode);
 
   static const _baseKey = 'commuterlviv.base';
+  static const _accountsKey = 'commuterlviv.accounts';
   static const _jarKey = 'commuterlviv.cookies';
   static const _catalogKey = 'commuterlviv.catalog';
   static const _shapesKey = 'commuterlviv.shapes';
@@ -89,7 +90,7 @@ class Api {
       await prefs.remove(_jarKey);
     }
     final jar = await _safe.read(key: _jarKey);
-    return Api._(
+    final api = Api._(
       prefs,
       prefs.getString(_baseKey) ?? defaultBase,
       jar == null
@@ -97,6 +98,10 @@ class Api {
           : (jsonDecode(jar) as Map<String, dynamic>).cast<String, String>(),
       SearchMode.named(prefs.getString('commuterlviv.searchMode')),
     );
+    // The last answer stands in while offline, so a guest whose city is held
+    // still opens: a cached city means a start that heard this once.
+    api._accounts = prefs.getBool(_accountsKey) ?? true;
+    return api;
   }
 
   final SharedPreferences _prefs;
@@ -285,6 +290,7 @@ class Api {
   Future<String> health() async {
     final h = await _call('GET', '/api/health') as Map<String, dynamic>;
     _accounts = h['accounts'] as bool? ?? true;
+    await _prefs.setBool(_accountsKey, _accounts);
     final origin = h['tiles'] == true ? '$_base/tiles' : null;
     setTileOrigin(origin);
     // private mode makes no request to the tile host, not even its version;

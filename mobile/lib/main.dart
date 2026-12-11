@@ -37,7 +37,8 @@ class CommuterLvivApp extends StatefulWidget {
 class _CommuterLvivAppState extends State<CommuterLvivApp> {
   String? _user;
 
-  /// Home without an account: nothing syncs and nothing is asked of `/api/me`.
+  /// Home without an account: nothing syncs and no list is asked of the
+  /// server.
   bool _guest = false;
   bool _checked = false;
 
@@ -53,24 +54,22 @@ class _CommuterLvivAppState extends State<CommuterLvivApp> {
 
   /// A session that survived the last run, or a remember-me cookie traded for
   /// one - or, with no session, a guest home where the server allows it. In
-  /// private mode `/api/me` is never asked: the cache decides, even signed
-  /// out.
+  /// private mode `/api/me` is asked only for the name: the cache decides the
+  /// city, even signed out.
   Future<void> _resume() async {
+    final mode = widget.api.searchMode;
     String? who;
     var guest = false;
     String? blocked;
-    if (widget.api.searchMode == SearchMode.private) {
+    if (mode == SearchMode.private) {
       // An account action is allowed privately: know who is signed in, so
       // switching back online keeps their sets and places. A refusal or a
       // network failure still leaves a usable private home from the cache.
       try {
         who = (await widget.api.me()).username;
-      } on ApiError catch (e) {
-        if (!e.unauthorised) {
-          // a network failure: the cached city is enough
-        }
       } on Exception {
-        // ditto
+        // Signed out or offline: the cached city is enough, and who == null
+        // leaves the account sheet offering a sign-in.
       }
       try {
         await widget.api.catalog();
@@ -96,7 +95,9 @@ class _CommuterLvivAppState extends State<CommuterLvivApp> {
         guest = await _guestFromCache();
       }
     }
-    if (mounted) {
+    // A quick mode flip starts a second resume: only the one for the mode on
+    // screen may write its answer.
+    if (mounted && widget.api.searchMode == mode) {
       setState(() {
         _user = who;
         _guest = guest;

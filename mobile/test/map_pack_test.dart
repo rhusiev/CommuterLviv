@@ -8,59 +8,13 @@ import 'package:vector_map_tiles/vector_map_tiles.dart';
 import 'package:commuterlviv/src/api.dart';
 import 'package:commuterlviv/src/map_pack.dart';
 
-/// The pack's bytes in memory: the magic, the manifest length, the manifest
-/// as UTF-8 JSON, padding to 8 bytes, then each entry 8-byte aligned.
-Uint8List _packBytes(
-  Map<String, List<int>> entries, {
-  Map<String, dynamic> sources = const {
-    'osm-vector': {'minzoom': 0, 'maxzoom': 1},
-    'landcover-vector': {'minzoom': 0, 'maxzoom': 0},
-  },
-}) {
-  final sorted = entries.keys.toList()..sort();
-  const head = 7 + 4;
-  var manifest = <String, dynamic>{};
-  var length = -1;
-  final offsets = <String, int>{};
-  while (true) {
-    manifest = {
-      'v': 1,
-      'built': 1794481253,
-      'sources': sources,
-      'entries': {
-        for (final key in sorted)
-          key: [offsets[key] ?? 0, entries[key]!.length],
-      },
-      'missing': <String>[],
-    };
-    final raw = utf8.encode(jsonEncode(manifest));
-    if (raw.length == length) break;
-    length = raw.length;
-    var at = head + length + (-(head + length) % 8);
-    for (final key in sorted) {
-      offsets[key] = at;
-      at += entries[key]!.length + (-entries[key]!.length % 8);
-    }
-  }
-  final raw = utf8.encode(jsonEncode(manifest));
-  final out = BytesBuilder();
-  out.add(utf8.encode(packMagic));
-  final size = ByteData(4)..setUint32(0, raw.length, Endian.big);
-  out.add(size.buffer.asUint8List());
-  out.add(raw);
-  out.add(Uint8List(-(head + raw.length) % 8));
-  for (final key in sorted) {
-    out.add(entries[key]!);
-    out.add(Uint8List(-entries[key]!.length % 8));
-  }
-  return out.toBytes();
-}
+import 'pack_bytes.dart';
 
 Future<MapPack> _packed(Map<String, List<int>> entries) async {
   final dir = await Directory.systemTemp.createTemp('pack-test');
   addTearDown(() => dir.delete(recursive: true));
   final file = File('${dir.path}/pack.bin');
-  await file.writeAsBytes(_packBytes(entries));
+  await file.writeAsBytes(packBytes(entries));
   return (await MapPack.open(file))!;
 }
 
@@ -141,6 +95,20 @@ void main() {
     expect(await pack.tile('osm-vector', 1, 0, 0), [1, 2, 3]);
     expect(() => pack.tile('osm-vector', 9, 9, 9), throwsA(isA<PackMissing>()));
     expect(() => pack.entry('nope'), throwsA(isA<PackMissing>()));
+  });
+
+  test('a file ending inside an entry is no pack', () async {
+    final dir = await Directory.systemTemp.createTemp('pack-test');
+    addTearDown(() => dir.delete(recursive: true));
+    final bytes = packBytes({
+      'tiles/osm-vector/1/0/0': [1, 2, 3],
+    });
+    final cut = File('${dir.path}/cut.bin')
+      ..writeAsBytesSync(bytes.sublist(0, bytes.length - 8));
+
+    // The manifest is whole, the last entry is not: a body cut by a proxy or
+    // a dropped connection must never replace a pack the device can read.
+    expect(() => MapPack.open(cut), throwsA(isA<FormatException>()));
   });
 
   test('a garbled file is no pack', () async {

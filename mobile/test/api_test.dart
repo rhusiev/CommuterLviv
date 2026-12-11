@@ -19,6 +19,30 @@ void main() {
     api = await Api.open();
   });
 
+  test('the accounts answer is kept for an offline start', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((req) async {
+      if (req.uri.path == '/api/health') {
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(
+          '{"registration":"code","accounts":false,"tiles":false}',
+        );
+      } else {
+        req.response.statusCode = 404;
+      }
+      await req.response.close();
+    });
+    await api.setBase('http://${server.address.host}:${server.port}');
+    await api.health();
+    expect(api.accountsRequired, isFalse);
+
+    // The next start has no network: the last answer stands, so a held city
+    // still opens as a guest.
+    final again = await Api.open();
+    expect(again.accountsRequired, isFalse);
+  });
+
   test('a refusal is told in the server\'s own words', () {
     expect(api.failure(ApiError('too many places', 400)), 'too many places');
   });

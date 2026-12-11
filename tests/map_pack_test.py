@@ -189,8 +189,8 @@ def test_the_pack_is_served_with_an_etag_and_revalidated(packed_client):
     assert r.status_code == 200, r.text
     assert r.content == body
     assert r.headers["content-type"] == "application/octet-stream"
-    # the wire encoding is the middleware's business (it gzips past 1 KB);
-    # what matters is a length for the encoding sent
+    # the pack route is exempt from gzip; a length is what a download's
+    # progress uses
     assert "content-length" in r.headers
     assert r.headers["cache-control"] == "private, no-cache"
     tag = r.headers["etag"]

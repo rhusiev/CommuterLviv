@@ -64,6 +64,28 @@ class MapPack {
       if (manifest is! Map<String, dynamic> || manifest['v'] != packVersion) {
         throw const FormatException('not a map pack this code reads');
       }
+      // A body cut short still holds a whole manifest: the file must reach
+      // the end of every entry it names, or it is not a pack to move into
+      // place.
+      final entries = manifest['entries'];
+      if (entries is! Map) {
+        throw const FormatException('not a map pack this code reads');
+      }
+      var end = 0;
+      for (final at in entries.values) {
+        if (at is! List || at.length != 2 || at[0] is! num || at[1] is! num) {
+          throw const FormatException('not a map pack this code reads');
+        }
+        final offset = (at[0] as num).toInt();
+        final length = (at[1] as num).toInt();
+        if (offset < 0 || length < 0) {
+          throw const FormatException('not a map pack this code reads');
+        }
+        if (offset + length > end) end = offset + length;
+      }
+      if (await file.length() < end) {
+        throw const FormatException('the map pack ends inside an entry');
+      }
       return MapPack._(file, manifest);
     } finally {
       await head.close();
@@ -198,11 +220,24 @@ class MapPackStore {
     }
   }
 
+  /// One download at a time: a quick mode flip discards a home's busy flag
+  /// with the home, so two downloads could otherwise share one temp file.
+  static Future<void> _queue = Future<void>.value();
+
   /// Fetches the pack: `If-None-Match` makes a fresh server a bodiless 304,
   /// so revalidating costs nothing. True when a pack is held afterwards, from
   /// this download or from before. A 404 means the server holds no pack, which
   /// is not an error. Only call in private mode: nowhere else draws from it.
   Future<bool> download(
+    Api api, {
+    void Function(int got, int? total)? onProgress,
+  }) {
+    final next = _queue.then((_) => _download(api, onProgress: onProgress));
+    _queue = next.then((_) {}, onError: (_) {});
+    return next;
+  }
+
+  Future<bool> _download(
     Api api, {
     void Function(int got, int? total)? onProgress,
     bool retry = true,
@@ -215,7 +250,7 @@ class MapPackStore {
       // every later download is another 304.
       await forget();
       if (retry) {
-        return download(api, onProgress: onProgress, retry: false);
+        return _download(api, onProgress: onProgress, retry: false);
       }
       return false;
     }
@@ -235,34 +270,44 @@ class MapPackStore {
     final tmp = File('${dir.path}/map/pack.bin.tmp');
     final out = await tmp.open(mode: FileMode.write);
     var got = 0;
+    var moved = false;
     try {
-      await for (final chunk in res) {
-        await out.writeFrom(chunk);
-        got += chunk.length;
-        onProgress?.call(got, total);
+      try {
+        await for (final chunk in res) {
+          await out.writeFrom(chunk);
+          got += chunk.length;
+          onProgress?.call(got, total);
+        }
+      } finally {
+        await out.close();
       }
+      final MapPack? fresh;
+      try {
+        fresh = await MapPack.open(tmp);
+      } on FormatException {
+        throw ApiError('The map pack is not one this build reads', 200);
+      }
+      if (fresh == null) throw ApiError('The map pack is empty', 200);
+      await tmp.rename(_file.path);
+      moved = true;
+      // A server or captive portal that sends no ETag must not leave the old
+      // one beside the new file: `holds` would then lie.
+      final tagSaid =
+          res.headers.value('etag') ??
+          'W/"${fresh.manifest['built']}-${await _file.length()}"';
+      await _tag.writeAsString(tagSaid);
+      return true;
     } finally {
-      await out.close();
+      // A dropped connection must not leave up to a pack in the app's
+      // support directory; clearing the cache does not touch it.
+      if (!moved) {
+        try {
+          await tmp.delete();
+        } on FileSystemException {
+          // already gone
+        }
+      }
     }
-    final MapPack? fresh;
-    try {
-      fresh = await MapPack.open(tmp);
-    } on FormatException {
-      await tmp.delete();
-      throw ApiError('The map pack is not one this build reads', 200);
-    }
-    if (fresh == null) {
-      await tmp.delete();
-      throw ApiError('The map pack is empty', 200);
-    }
-    await tmp.rename(_file.path);
-    // A server or captive portal that sends no ETag must not leave the old
-    // one beside the new file: `holds` would then lie.
-    final tagSaid =
-        res.headers.value('etag') ??
-        'W/"${fresh.manifest['built']}-${await _file.length()}"';
-    await _tag.writeAsString(tagSaid);
-    return true;
   }
 
   /// Drops the pack and its ETag.
