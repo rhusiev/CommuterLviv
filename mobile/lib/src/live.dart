@@ -12,6 +12,7 @@ import 'package:web_socket_channel/io.dart';
 
 import 'api.dart';
 import 'models.dart';
+import 'snapshot.dart' show Snapshot;
 import 'wire.dart' as wire;
 
 /// Eased between positions, which arrive every five seconds.
@@ -74,6 +75,14 @@ class Live extends ChangeNotifier {
   Map<int, List<Arrival>> arrivals = {};
   Connection connection = Connection.connecting;
 
+  /// The epoch of the snapshot last applied, unix seconds; null while none
+  /// is held, so the map can say how live its vehicles are.
+  int? snapshotEpoch;
+
+  /// The snapshot applied, kept so a changed watch refilters from it.
+  Snapshot? _heldSnapshot;
+  int _heldT0 = 0;
+
   /// Too few vehicles report for the trips the timetable has running - during
   /// an air raid alert, say, or when the feed fails. Unknown while the socket
   /// is down, so false then.
@@ -108,7 +117,14 @@ class Live extends ChangeNotifier {
 
   void setRoutes(List<int> routes) {
     _routes = routes;
-    vehicles.clear();
+    final held = _heldSnapshot;
+    if (held != null) {
+      // A snapshot held replaces the whole city, so a changed watch is
+      // refiltered from it rather than cleared.
+      _fill(held);
+    } else {
+      vehicles.clear();
+    }
     _send({'type': 'routes', 'routes': routes});
     notifyListeners();
   }
@@ -116,6 +132,57 @@ class Live extends ChangeNotifier {
   void setStops(List<int> stops) {
     _stops = stops;
     _send({'type': 'stops', 'stops': stops});
+  }
+
+  /// The polled snapshot in private mode, where the socket stays shut: every
+  /// vehicle at once, so what is held is replaced, not eased into. A 304
+  /// answers null and keeps the data held. The map draws only the routes
+  /// watched, as the socket's watch would have sent, while the stops keep
+  /// every arrival named for them.
+  void applySnapshot(Snapshot s) {
+    final held = _api.catalogTag;
+    if (held != null && s.tag != held) {
+      onRenewed();
+      return;
+    }
+    // The epoch's wall clock on this stopwatch: the animation's own `t0`.
+    final ageMs = DateTime.now().millisecondsSinceEpoch - s.epoch * 1000;
+    _heldT0 = nowMs - (ageMs < 0 ? 0 : ageMs);
+    _heldSnapshot = s;
+    _fill(s);
+    arrivals = s.arrivals;
+    snapshotEpoch = s.epoch;
+    connection = Connection.live;
+    easingUntil = nowMs + _ease.inMilliseconds;
+    moves.value++;
+    notifyListeners();
+  }
+
+  /// The poll failed: say so, keeping the last snapshot for the next tick.
+  void markOffline() {
+    connection = Connection.offline;
+    notifyListeners();
+  }
+
+  /// The held snapshot's vehicles, drawn only for the routes watched - as the
+  /// socket's watch would have sent - while the stops keep every arrival.
+  void _fill(Snapshot s) {
+    final watched = _routes.toSet();
+    vehicles.clear();
+    for (var i = 0; i < s.n; i++) {
+      if (watched.isNotEmpty && !watched.contains(s.routes[i])) continue;
+      vehicles[s.ids[i]] = Vehicle(
+        route: s.routes[i],
+        flags: s.flags[i],
+        lat0: s.lats[i],
+        lon0: s.lons[i],
+        lat1: s.lats[i],
+        lon1: s.lons[i],
+        h0: s.headings[i],
+        h1: s.headings[i],
+        t0: _heldT0,
+      );
+    }
   }
 
   void _send(Object msg) => _ws?.sink.add(jsonEncode(msg));

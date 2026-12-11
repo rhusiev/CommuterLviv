@@ -224,6 +224,7 @@ class Strings {
     required this.privateMode,
     required this.privateModeHint,
     required this.privateChip,
+    required this.liveAsOf,
     required this.gpsOnly,
     required this.gpsOnlyHint,
     required this.privateNoReports,
@@ -530,6 +531,9 @@ class Strings {
   /// The pill shown over the map while private mode is on.
   final String privateChip;
 
+  /// Under the private chip, once a snapshot is held: how live the map is.
+  final String Function(String time) liveAsOf;
+
   /// The switch that starts a private location from GPS alone, Android only.
   final String gpsOnly;
   final String gpsOnlyHint;
@@ -807,6 +811,7 @@ const _en = Strings(
   privateMode: 'Private mode',
   privateModeHint: 'Plans on the device from the downloaded city, sends no location or destination, the map comes from a downloaded pack, nothing syncs.',
   privateChip: 'Private – planned on this device',
+  liveAsOf: _enLiveAsOf,
   gpsOnly: 'GPS only',
   gpsOnlyHint: 'Starts the location from GPS alone: a slower first fix, worse indoors. Android only.',
   privateNoReports:
@@ -856,6 +861,7 @@ String _enNothingNearLines(int metres) =>
     'No stop within $metres m of where you are';
 String _enWalkLeg(int m) => 'Walk $m min';
 String _enHereAt(String time) => 'Where I was at $time';
+String _enLiveAsOf(String time) => 'Live as of $time';
 String _enDoubtStuck(String route) => '$route has stood still for over 5 min';
 String _enDoubtSilent(String route) =>
     '$route has stopped reporting where it is';
@@ -1135,6 +1141,7 @@ const _uk = Strings(
   privateMode: 'Приватний режим',
   privateModeHint: 'Планує на пристрої із завантаженого міста, не надсилає місце чи напрямок, мапа — із завантаженого пакета, нічого не синхронізується.',
   privateChip: 'Приватно — сплановано на цьому пристрої',
+  liveAsOf: _ukLiveAsOf,
   gpsOnly: 'Лише GPS',
   gpsOnlyHint: 'Визначає місце лише за GPS: перше визначення повільніше, у приміщенні гірше. Лише Android.',
   privateNoReports: 'У приватному режимі звіти вимкнено. Щоб повідомити про пошук, перейдіть в онлайн-режим.',
@@ -1182,6 +1189,7 @@ String _ukNothingNearLines(int metres) =>
     'Немає зупинки ближче ніж за $metres м';
 String _ukWalkLeg(int m) => 'Пішки $m хв';
 String _ukHereAt(String time) => 'Моє місце о $time';
+String _ukLiveAsOf(String time) => 'Наживо станом на $time';
 String _ukDoubtStuck(String route) => '$route стоїть понад 5 хв';
 String _ukDoubtSilent(String route) => '$route перестав повідомляти, де він';
 String _ukLastSeen(String ago) => 'Востаннє видно $ago тому';

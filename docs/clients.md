@@ -348,6 +348,14 @@ served - hashed assets under `/assets/` for good, the document network-first -
 and never `/api` or `/ws`, because a minute-old arrival time is worse than none
 and a cached session would lie about who is signed in. Offline it opens and says
 the service is not answering, which is the truth: the times come from the socket.
+In private mode the clients instead poll `GET /api/live` every 60 s, at once
+and on resume, and open no socket: the snapshot is one public body, identical
+for every rider, so there is nothing per user to hold on the server
+(docs/service.md). A 304 keeps the snapshot held; a failure keeps it too and
+tries again at the next tick. On the phone the poll feeds the map, the stop
+cards and the follow card with live vehicles and arrivals and no per-rider
+request, and a "Live as of hh:mm" under the private chip says how live they
+are. It carries no user input and holds nothing for a report.
 
 When the service says the vehicles have gone quiet - too few reporting for the
 trips the timetable has under way, see
