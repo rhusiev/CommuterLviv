@@ -23,8 +23,13 @@ MISSING_TILE = "tiles/osm-vector/1/1/1"
 MISSING_GLYPH = "assets/glyphs/noto_sans_bold/1792-2047.pbf"
 STYLE = {"version": 8,
          "sources": {
-             "osm-vector": {"type": "vector", "maxzoom": 1},
-             "landcover-vector": {"type": "vector", "maxzoom": 0}},
+             "versatiles-shortbread": {
+                 "type": "vector", "maxzoom": 1,
+                 "tiles": ["https://example.test/tiles/osm-vector/{z}/{x}/{y}"]},
+             "versatiles-landcover": {
+                 "type": "vector", "maxzoom": 0,
+                 "tiles": ["https://example.test/tiles/landcover-vector/"
+                           "{z}/{x}/{y}"]}},
          "sprite": "https://example.test/tiles/assets/sprites/base"}
 
 
