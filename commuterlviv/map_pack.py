@@ -40,7 +40,7 @@ VERSION = 1
 DEFAULT_BBOX = (49.78, 23.90, 49.96, 24.20)
 STYLE_IDS = ("colorful", "colorful-dark", "natural", "natural-dark",
              "muted", "muted-dark", "gray", "gray-dark")
-SPRITES = ("base.json", "base.png", "base@2x.png")
+SPRITES = ("base.json", "base.png", "base@2x.json", "base@2x.png")
 # What the styles name their glyph URLs with: the two fontstacks, and the
 # ranges Latin, Cyrillic and the rest Lviv's names need. 768-1023 carries
 # nothing the map draws, so it is left out. Measured 2026-12-11: 14 files,
@@ -93,15 +93,20 @@ def _get(origin, key):
 
 def _styles(origin):
     """Every style JSON by its key; empty when the server holds none."""
-    out = {}
+    out, absent = {}, []
     for sid in STYLE_IDS:
         key = f"assets/styles/{sid}/style.json"
         try:
             body = _get(origin, key)
-        except requests.RequestException:
-            body = None
-        if body is not None:
+        except requests.RequestException as exc:
+            raise RuntimeError(f"style {sid} failed: {exc}") from exc
+        if body is None:
+            absent.append(sid)
+        else:
             out[key] = body
+    if out and absent:
+        # a pack missing one theme silently leaves that theme with no basemap
+        raise RuntimeError(f"styles missing at {origin}: {', '.join(absent)}")
     return out
 
 
@@ -130,7 +135,7 @@ def _tile_path(src):
     if not tiles:
         return None
     url = str(tiles[0]).split("?")[0]
-    at = url.find("/tiles/")
+    at = url.rfind("/tiles/")
     if at < 0:
         return None
     rest = url[at + len("/tiles/"):]

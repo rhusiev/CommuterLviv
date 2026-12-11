@@ -39,7 +39,7 @@ def _files(missing=()):
     files = {"/version": b"1723"}
     for sid in map_pack.STYLE_IDS:
         files[f"/assets/styles/{sid}/style.json"] = json.dumps(STYLE).encode()
-    for name in ("base.json", "base.png"):
+    for name in ("base.json", "base.png", "base@2x.json"):
         files[f"/assets/sprites/{name}"] = f"sprite {name}".encode()
     for font in map_pack.GLYPH_FONTS:
         for span in map_pack.GLYPH_RANGES:
@@ -221,3 +221,18 @@ def test_a_guest_reads_the_pack_when_the_city_is_open(open_packed_client):
 
 def test_a_guest_still_signs_in_for_the_pack_by_default(packed_client):
     assert packed_client.get("/api/tiles/pack").status_code == 401
+
+
+def test_a_missing_style_is_refused_not_silently_dropped(tmp_path):
+    files = _files()
+    del files["/assets/styles/colorful-dark/style.json"]
+    with _serve(files) as url:
+        with pytest.raises(RuntimeError, match="colorful-dark"):
+            map_pack.build(url, tmp_path / "b.bin", BBOX)
+
+
+def test_the_tile_path_reads_a_double_tiles_prefix():
+    """Production serves `/tiles/tiles/osm-vector/...`; the path is the last
+    segment before `{z}`, never `tiles/osm-vector`."""
+    src = {"tiles": ["https://lviv.test/tiles/tiles/osm-vector/{z}/{x}/{y}?v=1"]}
+    assert map_pack._tile_path(src) == "osm-vector"
