@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { BundleJson } from "./plan/bundle";
 import type { Catalog } from "./types";
+import type { DayResolver } from "./plan/local";
 
 const fixturePath = new URL("../../../tests/plan_cases.json", import.meta.url).pathname;
 const fixture = JSON.parse(readFileSync(fixturePath, "utf-8")) as {
@@ -18,6 +19,23 @@ const fixture = JSON.parse(readFileSync(fixturePath, "utf-8")) as {
 };
 
 type Handler = (() => void) | null;
+
+const baseDay = new Date((fixture as unknown as { days: string[] }).days[1] + "T12:00:00Z");
+const dayOf: DayResolver = (now) => {
+  const midnight = (fixture as unknown as { midnight: number }).midnight;
+  const k = Math.floor((now - midnight) / 86400);
+  const d = new Date(baseDay.getTime() + k * 86400_000);
+  const iso = (x: Date) =>
+    `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  return {
+    midnight: midnight + k * 86400,
+    days: [
+      iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1)),
+      iso(d),
+      iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)),
+    ],
+  };
+};
 
 class Req<T> {
   result: T | undefined = undefined;
@@ -117,7 +135,7 @@ describe("offline bundle", () => {
     vi.stubGlobal("fetch", fetch);
     const { ensureLocalPlanner, loadBundle } = await import("./offline");
 
-    const planner = await ensureLocalPlanner(fixture.catalog);
+    const planner = await ensureLocalPlanner(fixture.catalog, dayOf);
     expect(planner).not.toBeNull();
     const held = await loadBundle();
     expect(held?.tag).toBe('"city-1"');
@@ -129,7 +147,7 @@ describe("offline bundle", () => {
     // The built planner is kept in memory: revalidated, but not rebuilt
     fetch.mockClear();
     fetch.mockImplementation(async () => new Response(null, { status: 304 }));
-    expect(await ensureLocalPlanner(fixture.catalog)).toBe(planner);
+    expect(await ensureLocalPlanner(fixture.catalog, dayOf)).toBe(planner);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -146,7 +164,7 @@ describe("offline bundle", () => {
   test("a format this build does not read plans nothing", async () => {
     vi.stubGlobal("fetch", serve({ ...fixture.bundle, v: 999 }, '"city-2"'));
     const { ensureLocalPlanner, loadBundle } = await import("./offline");
-    expect(await ensureLocalPlanner(fixture.catalog)).toBeNull();
+    expect(await ensureLocalPlanner(fixture.catalog, dayOf)).toBeNull();
     expect(await loadBundle()).toBeNull();
   });
 
@@ -159,6 +177,6 @@ describe("offline bundle", () => {
     );
     const { ensureBundle, ensureLocalPlanner } = await import("./offline");
     expect(await ensureBundle()).toBeNull();
-    expect(await ensureLocalPlanner(fixture.catalog)).toBeNull();
+    expect(await ensureLocalPlanner(fixture.catalog, dayOf)).toBeNull();
   });
 });

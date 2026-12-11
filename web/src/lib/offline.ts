@@ -6,7 +6,7 @@
 
 import { BASE, catalogTag } from "./api";
 import { BUNDLE_VERSION, type BundleJson } from "./plan/bundle";
-import { LocalPlanner } from "./plan/local";
+import { LocalPlanner, type DayResolver } from "./plan/local";
 import type { Catalog } from "./types";
 
 const DB = "commuterlviv";
@@ -95,9 +95,16 @@ export async function ensureBundle(): Promise<{ tag: string; bundle: BundleJson 
 /** The planner answering from `bundle` against `catalog`, or null when the
  * bundle is not one this build plans with. The service day is the page's
  * local day, as `LocalPlanner` defaults to. */
-export function plannerFor(catalog: Catalog, bundle: BundleJson): LocalPlanner | null {
+export function plannerFor(
+  catalog: Catalog,
+  bundle: BundleJson,
+  dayOf?: DayResolver,
+): LocalPlanner | null {
   try {
-    return LocalPlanner.fromBundle(bundle, catalog, { clock: () => Date.now() / 1000 });
+    return LocalPlanner.fromBundle(bundle, catalog, {
+      clock: () => Date.now() / 1000,
+      ...(dayOf ? { dayOf } : {}),
+    });
   } catch {
     return null;
   }
@@ -108,12 +115,15 @@ export function plannerFor(catalog: Catalog, bundle: BundleJson): LocalPlanner |
  * once per city rather than once per search. */
 let kept: { key: string; planner: LocalPlanner } | null = null;
 
-export async function ensureLocalPlanner(catalog: Catalog): Promise<LocalPlanner | null> {
+export async function ensureLocalPlanner(
+  catalog: Catalog,
+  dayOf?: DayResolver,
+): Promise<LocalPlanner | null> {
   const held = await ensureBundle();
   if (!held) return null;
-  const key = `${catalogTag() ?? "?"}+${held.tag}`;
+  const key = `${catalogTag() ?? "?"}+${held.tag}+${dayOf ? "fixture" : "local"}`;
   if (kept?.key === key) return kept.planner;
-  const planner = plannerFor(catalog, held.bundle);
+  const planner = plannerFor(catalog, held.bundle, dayOf);
   if (planner) kept = { key, planner };
   return planner;
 }
