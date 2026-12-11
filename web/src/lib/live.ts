@@ -1,5 +1,6 @@
 import { BASE, catalogTag } from "./api";
 import { searchMode } from "./mode";
+import type { Snapshot } from "./snapshot";
 import type { Arrival } from "./types";
 import { decode, DELTA, SNAPSHOT } from "./wire";
 
@@ -50,6 +51,9 @@ export class Live {
   private ws: WebSocket | null = null;
   private routes: number[] = [];
   private stops: number[] = [];
+  /** The private snapshot last applied, so watching another route refills the
+   *  map without waiting for the next poll */
+  private held: Snapshot | null = null;
   private backoff = 500;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
@@ -102,6 +106,13 @@ export class Live {
   setRoutes(routes: number[]) {
     this.routes = routes;
     this.vehicles.clear();
+    // No socket in private mode to send the filter to: the whole city is
+    // held, so refilter what the last poll brought
+    if (this.held !== null) {
+      this.fillVehicles(this.held, performance.now());
+      this.changed();
+      return;
+    }
     this.send({ type: "routes", routes });
     this.changed();
   }
@@ -219,6 +230,63 @@ export class Live {
     this.easingUntil = now + EASE;
     for (const fn of this.movers) fn();
     if (f.kind === SNAPSHOT || f.gone.length) this.changed();
+  }
+
+  /** A private poll's snapshot, in place of a socket frame: the vehicles held
+   *  steady where the epoch put them, the arrivals at epoch plus offset, only
+   *  the watched routes drawn. A 304 brings nothing, so the current data
+   *  stays. */
+  applySnapshot(snap: Snapshot) {
+    // A catalog the page does not hold numbers the indexes by, as on hello
+    const held = catalogTag();
+    if (snap.tag && held && snap.tag !== held) {
+      this.renewed();
+      return;
+    }
+    this.held = snap;
+    const now = performance.now();
+    this.fillVehicles(snap, now);
+    const stops: Record<string, Arrival[]> = {};
+    for (const [stop, list] of snap.arrivals) stops[String(stop)] = list;
+    this.arrivals = stops;
+    this.arrivalsAt = snap.epoch;
+    this.connection = "live";
+    // Steady, not eased: every vehicle starts and ends where it was reported
+    this.easingUntil = now;
+    for (const fn of this.movers) fn();
+    this.changed();
+  }
+
+  /** A private poll failed: say so, keep the last snapshot for the retry */
+  markOffline() {
+    this.connection = "offline";
+    this.changed();
+  }
+
+  /** The snapshot's vehicles on the watched routes, each standing where the
+   *  epoch put it, stamped with the arrival wall clock */
+  private fillVehicles(snap: Snapshot, now: number) {
+    const keep = new Set(this.routes);
+    this.vehicles.clear();
+    const v = snap.vehicles;
+    for (let i = 0; i < v.n; i++) {
+      const route = v.routes[i]!;
+      if (!keep.has(route)) continue;
+      const lat = v.lats[i]!;
+      const lon = v.lons[i]!;
+      const h = v.headings[i]!;
+      this.vehicles.set(v.ids[i]!, {
+        route,
+        flags: v.flags[i]!,
+        lat0: lat,
+        lon0: lon,
+        lat1: lat,
+        lon1: lon,
+        h0: h,
+        h1: h,
+        t0: now,
+      });
+    }
   }
 }
 

@@ -27,6 +27,7 @@ import { RAMP, useTraffic } from "./lib/traffic";
 import { directions, loadRecent, opened as openedLately, saveRecent } from "./lib/lines";
 import { readUrl, TABS, writeUrl, type UrlState } from "./lib/url";
 import { heldFollowed, holdFollowed, type Followed } from "./lib/followed";
+import { clock } from "./lib/eta";
 import { useFollow } from "./lib/useFollow";
 import { takeRenewed, useLive } from "./lib/useLive";
 import { useMapLayers } from "./lib/useMapLayers";
@@ -162,7 +163,7 @@ export function App() {
   };
 
   const code = JOIN.exec(location.pathname)?.[1] ?? null;
-  const { live, connection, count, quiet } = useLive();
+  const { live, connection, count, quiet, arrivalsAt } = useLive();
   if (!quiet && quietShut) setQuietShut(false);
   // Asked for again every minute, and only while the view is open
   const traffic = useTraffic(jams);
@@ -606,6 +607,11 @@ export function App() {
         {priv && (
           <span className="bar pointer-events-auto flex h-10 items-center px-3.5 text-xs text-accent">
             {t.privateChip}
+          </span>
+        )}
+        {priv && arrivalsAt > 0 && (
+          <span className="pointer-events-auto flex h-10 items-center text-xs text-slate-500">
+            {t.liveAsOf(clock(arrivalsAt))}
           </span>
         )}
         <span
