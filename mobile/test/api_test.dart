@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -167,4 +168,81 @@ void main() {
       expect(dropped.localSets.pins, ['s1']);
     },
   );
+
+  test('liveSnapshot reads the epoch body, and null on a 304', () async {
+    final heldBody = _snapshotBody();
+    const etag = 'W/"1790000000-99"';
+    final seen = <String?>[];
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((req) {
+      seen.add(req.headers.value('if-none-match'));
+      if (req.uri.path != '/api/live' || req.uri.query.isNotEmpty) {
+        req.response.statusCode = HttpStatus.badRequest;
+        req.response.close();
+        return;
+      }
+      if (req.headers.value('if-none-match') == etag) {
+        req.response.statusCode = HttpStatus.notModified;
+      } else {
+        req.response.headers.set('etag', etag);
+        req.response.headers.contentType = ContentType.binary;
+        req.response.add(heldBody);
+      }
+      req.response.close();
+    });
+    await api.setBase('http://${server.address.host}:${server.port}');
+
+    final first = await api.liveSnapshot();
+    expect(first, isNotNull);
+    expect(first!.bytes, heldBody);
+    expect(first.tag, etag);
+
+    // The held body still served: no bytes, and the data held stays.
+    expect(await api.liveSnapshot(tag: first.tag), isNull);
+    expect(seen.last, etag);
+  });
+
+  test('liveSnapshot throws the server\'s words on a refusal', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((req) {
+      req.response.statusCode = HttpStatus.serviceUnavailable;
+      req.response.headers.contentType = ContentType.json;
+      req.response.write('{"error":"The live data is getting ready"}');
+      req.response.close();
+    });
+    await api.setBase('http://${server.address.host}:${server.port}');
+
+    ApiError? err;
+    try {
+      await api.liveSnapshot();
+    } on ApiError catch (e) {
+      err = e;
+    }
+    expect(err, isNotNull);
+    expect(err!.status, HttpStatus.serviceUnavailable);
+    expect(err.message, 'The live data is getting ready');
+  });
+}
+
+/// One empty snapshot body: the bytes do not matter here, only that they
+/// round-trip untouched.
+Uint8List _snapshotBody() {
+  final out = BytesBuilder();
+  out.add(const [0x43, 0x4c, 0x56, 0x4c, 1]); // CLVL, version 1
+  out.add(
+    (ByteData(4)..setUint32(0, 1790000000, Endian.little)).buffer.asUint8List(),
+  );
+  const tag = 'W/"abc123"';
+  out.addByte(tag.length);
+  out.add(tag.codeUnits);
+  out.add(
+    (ByteData(4)
+          ..setUint16(0, 0, Endian.little)
+          ..setUint16(2, 0, Endian.little))
+        .buffer
+        .asUint8List(),
+  );
+  return out.toBytes();
 }

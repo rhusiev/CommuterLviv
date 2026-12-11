@@ -34,6 +34,7 @@ import 'lines_tab.dart';
 import 'journey_panel.dart';
 import 'live.dart';
 import 'map_controls.dart' show nearZoom;
+import 'snapshot.dart' show decodeSnapshot;
 import 'map_pack.dart';
 import 'map_tab.dart';
 import 'map_theme.dart';
@@ -80,6 +81,10 @@ const _mineTab = 3;
 /// The most stops the server watches for one socket (`MAX_STOPS` in hub.py)
 const _maxWatched = 64;
 
+/// How often private mode asks for the live snapshot again; the server
+/// serialises one body per epoch, so asking faster buys nothing.
+const _liveEvery = Duration(seconds: 60);
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
@@ -106,7 +111,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final MapController _map = MapController();
 
   /// The planner and the open line, measured to frame the map above them
@@ -123,6 +128,15 @@ class _HomeScreenState extends State<HomeScreen> {
   /// The blurred surfaces' shared backdrop, kept so a rebuild does not
   /// make them all rebuild for a new one.
   final _backdrop = BackdropKey();
+
+  /// The poll asked for, while the last one is still on its way.
+  bool _polling = false;
+
+  /// The held snapshot body's ETag, for the next poll's `If-None-Match`.
+  String? _liveEtag;
+
+  /// The private snapshot poll; null online, where the socket serves.
+  Timer? _livePoll;
 
   /// The route ids last kept on the device, so an unchanged set is not
   /// written again.
@@ -316,6 +330,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
     _loadStyle();
     if (_allLines) unawaited(_geometry());
@@ -324,8 +339,21 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Back from the background, the held snapshot is an epoch old: ask now
+    // rather than at the next tick. Online the socket does this itself.
+    if (state == AppLifecycleState.resumed &&
+        widget.api.searchMode == SearchMode.private &&
+        _live != null) {
+      unawaited(_pollLive());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _refresher.stop();
+    _livePoll?.cancel();
     _live?.dispose();
     _here.removeListener(_fixArrived);
     _tracking.stop();
@@ -410,6 +438,7 @@ class _HomeScreenState extends State<HomeScreen> {
       // The offline city is for private mode only: online it carries nothing
       // a search needs, and it is about twenty megabytes.
       if (widget.api.searchMode == SearchMode.private) {
+        _startLivePoll();
         unawaited(
           ensureOfflineBundle(widget.api).then((ready) {
             if (mounted) setState(() => _offlineReady = ready);
@@ -508,6 +537,41 @@ class _HomeScreenState extends State<HomeScreen> {
     if (listEquals(ids, _kept)) return;
     _kept = ids;
     unawaited(widget.api.setWatched(ids));
+  }
+
+  /// The snapshot poll in private mode: at once, every 60 s and on resume.
+  /// The socket stays shut, so nothing per rider is asked for. A failure
+  /// keeps the last snapshot and tries again at the next tick.
+  void _startLivePoll() {
+    _livePoll?.cancel();
+    _livePoll = Timer.periodic(_liveEvery, (_) => unawaited(_pollLive()));
+    unawaited(_pollLive());
+  }
+
+  Future<void> _pollLive() async {
+    final live = _live;
+    if (_polling ||
+        live == null ||
+        !mounted ||
+        widget.api.searchMode != SearchMode.private) {
+      return;
+    }
+    _polling = true;
+    try {
+      final got = await widget.api.liveSnapshot(tag: _liveEtag);
+      if (!mounted) return;
+      if (got == null) return; // 304: the snapshot held is still current.
+      _liveEtag = got.tag ?? _liveEtag;
+      try {
+        live.applySnapshot(decodeSnapshot(got.bytes));
+      } on FormatException {
+        live.markOffline();
+      }
+    } on Exception {
+      if (mounted) live.markOffline();
+    } finally {
+      _polling = false;
+    }
   }
 
   void _push() {
@@ -1685,6 +1749,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         got: _packGot,
                         total: _packTotal,
                         onDownload: () => unawaited(_downloadPack()),
+                        live: live,
                       ),
                     ),
                   ),
@@ -2075,6 +2140,7 @@ class _PrivateNote extends StatelessWidget {
     required this.got,
     required this.total,
     required this.onDownload,
+    required this.live,
   });
 
   /// "Download map (16.0 MB)", or with "about 16 MB" where the length is not
@@ -2087,6 +2153,9 @@ class _PrivateNote extends StatelessWidget {
   final int? total;
   final VoidCallback onDownload;
 
+  /// Its snapshot's epoch is read for the "Live as of" line below the chip.
+  final Live live;
+
   @override
   Widget build(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
@@ -2094,7 +2163,21 @@ class _PrivateNote extends StatelessWidget {
       Floating(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Text(txt.privateChip),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(txt.privateChip),
+              AnimatedBuilder(
+                animation: live,
+                builder: (context, _) => live.snapshotEpoch == null
+                    ? const SizedBox.shrink()
+                    : Text(
+                        txt.liveAsOf(clockTime(live.snapshotEpoch!)),
+                        style: material.Theme.of(context).textTheme.labelSmall,
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
       const SizedBox(height: 4),

@@ -178,6 +178,7 @@ refused and the map stays empty while everything else works.
 | file                         | what it is                                                              |
 |------------------------------|-------------------------------------------------------------------------|
 | `lib/src/wire.dart`          | the 10-byte frame decoder, a port of `commuterlviv/live/wire.py`        |
+| `lib/src/snapshot.dart`      | the anonymous live snapshot decoder, a port of `commuterlviv/live/snapshot.py` |
 | `lib/src/api.dart`           | cookies, the CSRF token and the `Origin` header - the browser part      |
 | `lib/src/live.dart`          | the socket, the vehicles, and where each one is right now               |
 | `lib/src/vehicle_layer.dart` | one `CustomPaint` for the whole city                                    |
@@ -425,7 +426,12 @@ map comes from a downloaded pack, and nothing syncs. Flipping it restarts the
 home screen, so the socket, the planner and the saved data all start in the
 new mode. In private mode the map draws from the pack the phone downloaded
 once - about 16 MB, from the map note or the account sheet, with no tile,
-style or sprite asked for after. The pack lives as `map/pack.bin` under the
+style or sprite asked for after. The socket stays shut: `GET /api/live` is
+polled every 60 s, at once and on resume, so the map, the stop cards and the
+follow card get live vehicles and arrivals with no per-rider request. A 304
+keeps the snapshot held, a failure keeps it too, and "Live as of hh:mm" under
+the private chip says how live it is. Neither the poll nor anything else
+carries user input, and nothing is held for a report. The pack lives as `map/pack.bin` under the
 application support directory with its ETag beside it, read off disk on
 demand: clearing the cache empties the rendered pictures and leaves the pack,
 and only clearing the data drops it with the offline city. The route-update

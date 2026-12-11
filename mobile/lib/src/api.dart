@@ -4,6 +4,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:latlong2/latlong.dart';
@@ -466,6 +467,45 @@ class Api {
     '/api/tiles/pack',
     headers: tag == null ? const {} : {'If-None-Match': tag},
   );
+
+  /// The whole city's live data in one public body per epoch: every vehicle
+  /// and, per stop, the soonest arrivals (`Snapshot`). No query - the body is
+  /// the same for every rider - so [tag] is only the held body's ETag: a body
+  /// the server still serves answers 304, read as null, keeping the snapshot
+  /// held. Already in [privateReads], so private mode may ask.
+  Future<({Uint8List bytes, String? tag})?> liveSnapshot({String? tag}) async {
+    final res = await _send(
+      'GET',
+      '/api/live',
+      headers: tag == null ? const {} : {'If-None-Match': tag},
+    );
+    if (res.statusCode == 304) {
+      await res.drain<void>();
+      return null;
+    }
+    final body = await res.fold<List<int>>(
+      [],
+      (got, chunk) => got..addAll(chunk),
+    );
+    if (res.statusCode >= 400) {
+      final message = _errorText(body, res.statusCode);
+      throw ApiError(message, res.statusCode);
+    }
+    return (bytes: Uint8List.fromList(body), tag: res.headers.value('etag'));
+  }
+
+  /// The server's own words from an error [body], or its status.
+  String _errorText(List<int> body, int status) {
+    try {
+      final data = jsonDecode(utf8.decode(body));
+      if (data is Map && data['error'] is String) {
+        return data['error'] as String;
+      }
+    } on Exception {
+      // Not JSON: the status below is what is said.
+    }
+    return 'The live snapshot would not load ($status)';
+  }
 
   Future<Traffic> traffic() async => Traffic.fromJson(
     await _call('GET', '/api/traffic') as Map<String, dynamic>,
