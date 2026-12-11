@@ -691,11 +691,13 @@ JSON, then each entry's bytes, 8-byte aligned. The manifest names the format
 `v`, the build time `built`, the `bbox`, the tile generation `tileSet` read
 from `<origin>/version`, the `sources` with their min and max zooms read from
 the styles, and every entry's absolute `offset` and `length` under `entries`;
-a key the server 404s is left out and listed under `missing`. Keys are paths
-relative to the tile origin. Measured 2026-12-11 over 49.78,23.90,49.96,24.20
-at z0-14 for `osm-vector` and z0-10 for `landcover-vector`: 348 tiles,
-13,961,231 bytes in 22 s, plus 0.34 MB of sprites and 1.4 MB of glyphs -
-about 16 MB in all; rebuilt when the tile version moves.
+a key the server 404s is left out and listed under `missing`, except a style:
+a partial style set fails the build rather than leaving that theme with no
+basemap. Keys are paths relative to the tile origin. Measured 2026-12-11
+over 49.78,23.90,49.96,24.20 at z0-14 for `osm-vector` and z0-10 for
+`landcover-vector`: 348 tiles, 13,961,231 bytes in 22 s, plus 0.34 MB of
+sprites and 1.4 MB of glyphs - about 16 MB in all; rebuilt when the tile
+version moves.
 
 The route serves `data/map-pack.bin` from the service volume, streamed off
 disk, as `application/octet-stream` with `Content-Length` and
