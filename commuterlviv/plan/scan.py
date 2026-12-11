@@ -218,7 +218,8 @@ class _Profile:
         A candidate is kept only when the dash is within `cap` seconds at the
         usual pace and the journey would still beat walking the whole way
         (`ceiling`) unhurried (`_worth_hurrying`). A ride only GRACE catches
-        is the same walk ten seconds short, so neither rules it out.
+        is the same walk ten seconds short, so neither rules it out - unless
+        the walk itself is hurried, when it is a dash like any other.
         """
         taken = {way for _, way in found}
         out = []
@@ -227,11 +228,14 @@ class _Profile:
             quick = now + access[walk.b] * hurry
             if way in taken or ride.dep >= now + access[walk.b]:
                 continue
+            worth = _worth_hurrying(access[walk.b], cap, hurry,
+                                    j.arr - j.dep, ceiling)
             if ride.dep < quick:
                 if ride.confidence != "live":
                     continue
-            elif not _worth_hurrying(access[walk.b], cap, hurry,
-                                     j.arr - j.dep, ceiling):
+                if hurry < 1 and not worth:
+                    continue
+            elif not worth:
                 continue
             walk = dataclasses.replace(walk, arr=quick)
             out.append((dataclasses.replace(j, legs=(walk, ride, *rest),

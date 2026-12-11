@@ -200,6 +200,8 @@ refused and the map stays empty while everything else works.
 | `lib/src/map_controls.dart`  | zoom, and the compass that shows up off north                           |
 | `lib/src/eta.dart`           | an arrival's absolute time, said as a countdown                         |
 | `lib/src/journey_panel.dart` | two points, and the ways between them                                   |
+| `lib/src/planner.dart`       | the search seam: a server backend now, the offline bundle's later       |
+| `lib/src/plan/`              | the scheduled planner port: timetable, hops, profile scan, ranking, wire |
 | `lib/src/journey_option.dart` | one of those ways, folded to one tap target or opened into its legs    |
 | `lib/src/walk_speed.dart`    | how fast you walk, per search and as the usual                          |
 | `lib/src/map_tiles.dart`     | where the basemap is kept between runs                                  |
@@ -268,16 +270,19 @@ zoom tested first. Rotation's win set is widened to `MultiFingerGesture.all`,
 because the default lets a won rotation lock zooming out until the fingers
 lift. `test/map_gestures_test.dart` drives two pointers through both cases.
 
-**The basemap outlives the cache directory.** `vector_map_tiles` keeps its
-rendered tiles under the temporary directory by default, which on Android is
-the cache the system empties whenever it wants space - so the city a rider
-downloaded yesterday is gone exactly when there is no signal to fetch it again.
-`lib/src/map_tiles.dart` points `cacheFolder` at a `tiles` folder under
-application support instead, 200 MB kept for 90 days, with 32 MB of tile bytes
-and 50 parsed tiles in memory. `flutter analyze` calls that assignment an error
-and is wrong: it resolves the package's conditional export to the web stub,
-where `Directory` is a `String`, while the compiler picks the `dart:io` one.
-Hence the `ignore` comment at the call in `home.dart`.
+**The basemap lives in the application cache.** `vector_map_tiles` keeps its
+rendered tiles under the temporary directory by default;
+`lib/src/map_tiles.dart` points `cacheFolder` at a `tiles` folder under the
+application cache instead, 200 MB kept for 90 days, with 32 MB of tile bytes
+and 50 parsed tiles in memory. Android may empty the cache at will, especially
+when it is short of room, so a rider with no connection can lose the basemap
+until one returns; the private map pack (S3) is the offline guarantee, not
+this cache. The account and the offline bundle live outside the cache, so
+Android's "Clear cache" empties the map and leaves them; "Clear data" wipes
+both and logs the rider out. `flutter analyze` calls that
+assignment an error and is wrong: it resolves the package's conditional export
+to the web stub, where `Directory` is a `String`, while the compiler picks the
+`dart:io` one. Hence the `ignore` comment at the call in `home.dart`.
 
 **The language switches without a restart.** `txt` is a top-level value, not an
 inherited widget, so a widget says whatever `txt` said when it was last built.
@@ -369,6 +374,24 @@ equally certain. A walk between two rides is its own row with its own duration,
 because that is how it arrives. A server without the planner caches answers
 503; the panel shows the message.
 
+The panel asks a `Planner`, not `Api` (`lib/src/planner.dart`). `ServerPlanner`
+is the backend above; `lib/src/plan/` is the scheduled one built from the
+offline bundle, read in the same shape `commuterlviv/plan/` reads. Its parity
+contract is `tests/plan_cases.json`, written by
+`tests/plan_cases_test.py`: the same searches on the made-up city, answered
+exactly as the server's planner answers them on the bundle's own rounded data,
+with `pts` left out. The bundle rounds footpath coordinates and seconds, so a
+walk can cross a whole second against the full-precision originals; the
+fixture plans from the bundle, which is all a client ever has. `python -m
+commuterlviv plan --parity OUT --count 200` writes the same file from the real
+city, and a client test reads it through `CLV_PLAN_CASES`. Scheduled only:
+aboard and live planning stay on the server, and a local answer carries no
+report id, so the panel hides "Report it". The bundle's `planner.v` names the
+semantics it carries; the port refuses one it does not know and checks the
+constants before it plans. Home builds the local planner when
+`SearchMode.private` is chosen and the store holds a v2 bundle; the visible
+switch, the map pack and the guest home are S3.
+
 ## What is saved
 
 The Mine tab (`mine_tab.dart`) lists the pinned stops with what is due at each,
@@ -448,9 +471,10 @@ service, and `POST_NOTIFICATIONS` is asked for on Android 13 and up only when
 following away is turned on. `ACCESS_BACKGROUND_LOCATION` is not needed and not
 declared: a foreground service started while the app is open runs on the
 while-in-use grant.
-The fix stays on the phone: `lib/src/here.dart` holds it, the layer draws it,
-the journey follower reads it, and nothing sends it to the service, which has
-no use for it.
+The fix stays on the phone unless the rider plans from it, rebuilds a followed
+way or turns on route updates: those searches send it. Following itself sends
+none. `lib/src/here.dart` holds it, the layer draws it, and the journey
+follower reads it.
 
 **The iOS half is unbuilt.** It is written but has never been through a
 compiler: there is no Mac here, and `flutter build ios` needs one. Read it as a

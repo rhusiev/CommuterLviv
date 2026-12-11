@@ -57,6 +57,8 @@ class Strings {
     required this.account,
     required this.findStop,
     required this.tryAgain,
+    required this.offlineLabel,
+    required this.privateNoCity,
     required this.filterRoutes,
     required this.clear,
     required this.saveAsSet,
@@ -295,6 +297,11 @@ class Strings {
   final String account;
   final String findStop;
   final String tryAgain;
+
+  /// Shown while the socket is away and a journey is followed: times are
+  /// the timetable's, not tracked.
+  final String offlineLabel;
+  final String privateNoCity;
   final String filterRoutes;
   final String clear;
   final String saveAsSet;
@@ -573,6 +580,8 @@ const _en = Strings(
   account: 'Account',
   findStop: 'Find a stop or a place',
   tryAgain: 'Try again',
+  offlineLabel: 'Offline – scheduled times',
+  privateNoCity: 'Private mode: the offline city is not downloaded yet',
   filterRoutes: 'Filter routes',
   clear: 'Clear',
   saveAsSet: 'Save as a set',
@@ -710,7 +719,8 @@ const _en = Strings(
   wholeWalk: 'Walk the whole way',
   follow: 'Follow it',
   followHint:
-      'Says what to do next as you travel. Where you are stays on this phone.',
+      'Says what to do next as you travel. Following sends no location; '
+      'rebuilding the way or route updates do.',
   endFollow: 'End',
   locating: 'Finding where you are',
   walkTo: _enWalkTo,
@@ -732,7 +742,8 @@ const _en = Strings(
   findAnother: 'Find another way',
   planAgain: 'Search again',
   followAway: 'Follow with the app closed',
-  followAwayHint: 'Follows with the screen off and shows the next step in a notification. Your location stays on this phone.',
+  followAwayHint:
+      'Follows with the screen off and shows the next step in a notification.',
   routeRefresh: 'Keep the route updated',
   routeRefreshHint: 'While you follow a journey, searches again every 30 seconds so the way and its times stay current. With this on, your position is sent while following.',
   routeUpdated: 'Route updated',
@@ -874,6 +885,8 @@ const _uk = Strings(
   account: 'Обліковий запис',
   findStop: 'Зупинка або місце',
   tryAgain: 'Спробувати ще',
+  offlineLabel: 'Офлайн — за розкладом',
+  privateNoCity: 'Приватний режим: офлайн-місто ще не завантажено',
   filterRoutes: 'Пошук маршруту',
   clear: 'Очистити',
   saveAsSet: 'Зберегти як набір',
@@ -1011,7 +1024,9 @@ const _uk = Strings(
   quietWhy: 'За розкладом курсує, але транспорту цього маршруту не видно вже годину. Можливо, він не їздить.',
   wholeWalk: 'Пішки весь шлях',
   follow: 'Вести',
-  followHint: 'Підказує, що робити далі, поки ви в дорозі. Де ви є, лишається на цьому телефоні.',
+  followHint:
+      'Підказує, що робити далі, поки ви в дорозі. Супровід не надсилає ваше '
+      'місце; його надсилають перебудова шляху та оновлення маршруту.',
   endFollow: 'Завершити',
   locating: 'Визначаємо, де ви',
   walkTo: _ukWalkTo,
@@ -1033,7 +1048,9 @@ const _uk = Strings(
   findAnother: 'Знайти інший шлях',
   planAgain: 'Шукати знову',
   followAway: 'Супровід із закритим застосунком',
-  followAwayHint: 'Супроводжує з вимкненим екраном і показує наступний крок у сповіщенні. Де ви є, лишається на цьому телефоні.',
+  followAwayHint:
+      'Супроводжує з вимкненим екраном і показує наступний крок у '
+      'сповіщенні.',
   routeRefresh: 'Тримати маршрут актуальним',
   routeRefreshHint: 'Під час супроводу шукає знову кожні 30 секунд, щоб маршрут і час були актуальні. Коли це увімкнено, позиція надсилається під час супроводу.',
   routeUpdated: 'Маршрут оновлено',

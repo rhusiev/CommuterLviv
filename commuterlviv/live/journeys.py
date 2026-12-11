@@ -10,6 +10,9 @@ which is what the wire uses.
 import asyncio
 import dataclasses
 import datetime
+import gzip
+import hashlib
+import json
 import time
 from itertools import zip_longest
 
@@ -23,6 +26,12 @@ from . import geometry
 DETAIL = 4.0    # m a drawn leg may stray from the real line
 HURRIED = 1     # the leg a hurried journey hurries to: the ride after its first walk
 USUAL_KMH = footpaths.SPEED * 3.6   # the pace the footpaths are timed at, in km/h
+# the offline bundle's format, as `bundle` writes it and the phone reads it;
+# bump when a key changes meaning, and say so in docs/service.md
+BUNDLE_VERSION = 2
+# the planner semantics the bundle's constants describe; a client that plans
+# from the bundle refuses one it does not know
+PLANNER_VERSION = 1
 # a walk is drawn along the footpath found within its timed seconds times
 # DRAWN_SLACK, plus DRAWN_EXTRA s
 DRAWN_SLACK = 1.5
@@ -40,6 +49,20 @@ class Planner:
             ids, dist, _ = net.trip_stops[trip]
             self.rides.setdefault(net.trip_route[trip], {})[key] = \
                 (key[0], ids, dist)
+        # the offline bundle, serialised once: built beside the planner, so a
+        # renewed city swaps both together. The tag hashes the body without
+        # `built`, which changes every construction: trips, times, calendar,
+        # the format versions and the planner constants all move it. Gzip is
+        # precomputed here too, so a download never compresses on the loop.
+        doc = self.bundle(time.time())
+        doc["built"] = 0
+        canonical = json.dumps(doc, separators=(",", ":"), allow_nan=False,
+                               sort_keys=True).encode()
+        doc["built"] = int(time.time())
+        self.offline_tag = f'W/"{hashlib.blake2b(canonical, digest_size=16).hexdigest()}"'
+        self.offline_body = json.dumps(
+            doc, separators=(",", ":"), allow_nan=False).encode()
+        self.offline_gzip = gzip.compress(self.offline_body, compresslevel=6)
 
     @classmethod
     def maybe(cls, net, cat, log):
@@ -72,8 +95,8 @@ class Planner:
                               now <= time.time() + replay.HORIZON, hurry, avoid,
                               close)
         path, between = self._drawing(origin, dest, arrivals, speed, hurry)
-        return {"t": now,
-                "options": [self.wire(j, path, between) for j in found]}, found
+        options = [self.wire(j, path, between) for j in found]
+        return {"t": now, "options": options}, found
 
     def departures(self, route, stop, now):
         """The timetable's departures of `route` from `stop` (feed ids) on the
@@ -98,6 +121,95 @@ class Planner:
                     at = pat.times[running[pat.service], col] + shift
                     out.update((at[at >= 0] + midnight).astype(int).tolist())
         return sorted(out)
+
+    def bundle(self, now):
+        """The static city for offline use: timetable, transfers and the
+        digests they were built from, as JSON the phone keeps on disk. Times
+        are seconds since the service day's midnight, stops and routes feed
+        ids, services index into `services`. The phone answers departures from
+        this exactly the way `departures` does from the timetable."""
+        tt = self.tt
+        cal = tt.calendar
+        return {
+            "v": BUNDLE_VERSION,
+            "built": int(now),
+            "timetable": tt.version,
+            "catalog": self.cat.tag,
+            "stopsDigest": self.transfers.stops,
+            "graph": self.transfers.graph,
+            "model": self.transfers.model,
+            "services": list(tt.services),
+            "calendar": {
+                "weekly": {s: [sorted(days), first, last]
+                           for s, (days, first, last) in cal.weekly.items()},
+                "changed": {d: dict(rows)
+                            for d, rows in cal.changed.items()},
+            },
+            "stopIds": list(tt.stops),
+            # The local planner's own limits and tie-breaks: a client keeps
+            # them in code and checks them against these, so a server that
+            # changes how it plans names a new PLANNER_VERSION
+            "planner": {
+                "v": PLANNER_VERSION,
+                "walkKmh": USUAL_KMH,
+                "constants": {
+                    "changeAhead": list(plan.CHANGE_AHEAD),
+                    "changeSlack": list(plan.CHANGE_SLACK),
+                    "backupWindow": plan.BACKUP_WINDOW,
+                    "grace": plan.GRACE,
+                    "hurryWalkM": plan.HURRY_WALK_M,
+                    "nearTie": plan.NEAR_TIE,
+                    "closeS": plan.CLOSE_S,
+                    "detour": plan.DETOUR,
+                    "firstWalk": plan.FIRST_WALK,
+                    "longestWalk": plan.LONGEST_WALK,
+                    "rounds": plan.ROUNDS,
+                    "walkCaps": list(plan.WALK_CAPS),
+                    "transferCap": plan.TRANSFER_CAP,
+                    "keep": plan.KEEP,
+                },
+            },
+            "patterns": [
+                {"r": pat.route,
+                 "s": [tt.stops[i] for i in pat.stops.tolist()],
+                 "t": pat.times.tolist(),
+                 "v": pat.service.tolist()}
+                for pat in tt.patterns
+            ],
+            "transfers": {
+                "to": self.transfers.to.tolist(),
+                "cost": self.transfers.cost.tolist(),
+                "start": self.transfers.start.tolist(),
+            },
+            "at": self._at(),
+            "walk": {
+                # centimetre-rounded: 1e-6 degrees is ~10 cm here, far under
+                # the 150 m an attach reaches. secs is the search's edge
+                # weight: metres at 1.25 m/s bent by Tobler slopes, so the
+                # phone needs no elevation or hill function
+                "lat": [round(float(x), 6) for x in self.walk.lat.tolist()],
+                "lon": [round(float(x), 6) for x in self.walk.lon.tolist()],
+                "to": self.walk.to.tolist(),
+                "secs": [round(float(x), 2) for x in self.walk.secs.tolist()],
+                "start": self.walk.start.tolist(),
+                "wall": [[round(float(x), 6) for x in seg]
+                         for seg in self.walk.wall.tolist()],
+            },
+        }
+
+    def _at(self):
+        """Where each stop steps onto the footpaths, as JSON. A stop off the
+        graph has no step-on point (`u` -1): its latitude and longitude are
+        then the stop's own, since NaN is not JSON and a client's parser
+        refuses the whole bundle."""
+        stands = self.transfers.stands
+        out = {k: getattr(stands, k).tolist() for k in
+               ("lat", "lon", "u", "v", "t", "edge", "off")}
+        for i, u in enumerate(out["u"]):
+            if u < 0:
+                out["lat"][i] = float(self.tt.lat[i])
+                out["lon"][i] = float(self.tt.lon[i])
+        return out
 
     def backup(self, origin, dest, arrivals, speed, hurry_kmh, j, leg, n):
         """Journey `j` taking the `n`-th backup of its `leg`-th leg as sent,

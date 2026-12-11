@@ -21,6 +21,28 @@ const appOrigin = 'app://commuterlviv';
 /// what is polled is asked for again on it
 const epoch = Duration(seconds: 60);
 
+/// What this device may ask of the server. [online] sends every request the
+/// app has always sent. [private] sends only versioned city data and the
+/// account itself: no fix, destination, journey, saved place or report.
+enum SearchMode {
+  online,
+  private;
+
+  static SearchMode named(String? name) =>
+      values.asNameMap()[name] ?? SearchMode.online;
+}
+
+/// A request [SearchMode.private] refuses, raised before anything is sent.
+class PrivateRequest implements Exception {
+  PrivateRequest(this.method, this.path);
+
+  final String method;
+  final String path;
+
+  @override
+  String toString() => 'private mode does not send $method $path';
+}
+
 /// Overridden for development with
 /// `--dart-define=COMMUTERLVIV_BASE=http://10.0.2.2:8099`, the host machine as
 /// the Android emulator sees it.
@@ -45,7 +67,7 @@ class ApiError implements Exception {
 }
 
 class Api {
-  Api._(this._prefs, this._base, this._cookies);
+  Api._(this._prefs, this._base, this._cookies, this._mode);
 
   static const _baseKey = 'commuterlviv.base';
   static const _jarKey = 'commuterlviv.cookies';
@@ -72,6 +94,7 @@ class Api {
       jar == null
           ? <String, String>{}
           : (jsonDecode(jar) as Map<String, dynamic>).cast<String, String>(),
+      SearchMode.named(prefs.getString('commuterlviv.searchMode')),
     );
   }
 
@@ -79,13 +102,62 @@ class Api {
   final HttpClient _http = HttpClient();
   final Map<String, String> _cookies;
   String _base;
+  SearchMode _mode;
 
   String get base => _base;
 
+  /// What this device may ask of the server. Online until a rider chooses
+  /// otherwise; the switch that does is S3.
+  SearchMode get searchMode => _mode;
+
+  Future<void> setSearchMode(SearchMode mode) async {
+    await _keep('searchMode', mode.name);
+    _mode = mode;
+  }
+
+  /// The paths [SearchMode.private] may send. They carry versioned city data,
+  /// the map pack or the account: none carries a fix, a destination, a journey
+  /// or a saved place. `/api/live` is the anonymous snapshot S4 adds and
+  /// `/tiles/pack` the whole map S3 downloads once.
+  static const privateReads = {
+    '/api/health',
+    '/api/me',
+    '/api/catalog',
+    '/api/shapes',
+    '/api/traffic/streets',
+    '/api/offline',
+    '/api/live',
+  };
+
+  /// Account actions that carry no rider data, so a private download can
+  /// still sign in on a server with mandatory accounts.
+  static const privateWrites = {
+    '/api/login',
+    '/api/logout',
+    '/api/register',
+    '/api/password',
+  };
+
+  /// Whether [method] [path] may leave the device in [mode]. The one place
+  /// private mode is decided for JSON requests; every call to [_send] passes
+  /// through it. The basemap's tiles and styles bypass it today, which is why
+  /// private mode hides the layer until S3's pack gives it a local source.
+  static bool allows(SearchMode mode, String method, String path) {
+    if (mode == SearchMode.online) return true;
+    final at = Uri.parse(path).path;
+    if (method == 'GET' || method == 'HEAD') {
+      return privateReads.contains(at) || at.startsWith('/tiles/pack');
+    }
+    return privateWrites.contains(at) || at.startsWith('/api/register/');
+  }
+
   /// What to tell the user about [e], thrown by a call to this server: its own
   /// message, or that it could not be reached.
-  String failure(Exception e) =>
-      e is ApiError ? e.message : txt.unreachable(_base);
+  String failure(Object e) => switch (e) {
+    ApiError() => e.message,
+    PrivateRequest() => txt.privateNoCity,
+    _ => txt.unreachable(_base),
+  };
 
   /// Drops everything held for the old server. False when the address did not change.
   Future<bool> setBase(String value) async {
@@ -108,6 +180,9 @@ class Api {
   };
 
   Uri socketUri() {
+    if (!allows(_mode, 'GET', '/ws')) {
+      throw PrivateRequest('GET', '/ws');
+    }
     final u = Uri.parse('$_base/ws');
     return u.replace(scheme: u.scheme == 'https' ? 'wss' : 'ws');
   }
@@ -144,6 +219,9 @@ class Api {
     Object? body,
     Map<String, String> headers = const {},
   }) async {
+    if (!allows(_mode, method, path)) {
+      throw PrivateRequest(method, path);
+    }
     final req = await _http.openUrl(method, Uri.parse('$_base$path'));
     req.headers.set('Origin', appOrigin);
     if (_cookies.isNotEmpty) req.headers.set('Cookie', _cookieHeader);
@@ -199,15 +277,29 @@ class Api {
   );
 
   /// Registration mode: `open`, `code` or `closed`. Also settles the tile
-  /// origin and the basemap's generation, so it must run before the map
-  /// builds: the tile cache is kept per generation.
+  /// origin, the basemap's generation and whether the city needs an account,
+  /// so it must run before the map builds: the tile cache is kept per
+  /// generation.
   Future<String> health() async {
     final h = await _call('GET', '/api/health') as Map<String, dynamic>;
+    _accounts = h['accounts'] as bool? ?? true;
     final origin = h['tiles'] == true ? '$_base/tiles' : null;
     setTileOrigin(origin);
-    setTileGeneration(origin == null ? null : await _generation(origin));
+    // private mode makes no request to the tile host, not even its version;
+    // the map comes from the pack S3 adds
+    setTileGeneration(
+      origin == null || _mode == SearchMode.private
+          ? null
+          : await _generation(origin),
+    );
     return h['registration'] as String? ?? 'code';
   }
+
+  bool _accounts = true;
+
+  /// Whether the server wants an account for city data. False lets a rider
+  /// go on as a guest: everything local works, nothing syncs.
+  bool get accountsRequired => _accounts;
 
   /// The basemap's generation where the deployment keeps its own tiles, which
   /// it moves whenever the tiles change. Null where it does not say: the cache
@@ -341,6 +433,29 @@ class Api {
     await _held('/api/traffic/streets', _streetsKey, what: 'The streets'),
   );
 
+  /// The static city for offline use: timetable, transfers and the digests
+  /// they were built from, versioned so the phone swaps it atomically.
+  /// [tag] is the held bundle's ETag; a match answers 304 with a null body,
+  /// so revalidating costs nothing. The body parses with `OfflineStore`.
+  Future<({String? body, String? etag})> offlineBundle(String? tag) async {
+    final headers = <String, String>{};
+    final held = tag;
+    if (held != null) headers['If-None-Match'] = held;
+    final res = await _send('GET', '/api/offline', headers: headers);
+    if (res.statusCode == 304) {
+      await res.drain<void>();
+      return (body: null, etag: tag);
+    }
+    final text = await res.transform(utf8.decoder).join();
+    if (res.statusCode >= 400) {
+      throw ApiError(
+        'The offline city would not load (${res.statusCode})',
+        res.statusCode,
+      );
+    }
+    return (body: text, etag: res.headers.value('etag'));
+  }
+
   Future<Traffic> traffic() async => Traffic.fromJson(
     await _call('GET', '/api/traffic') as Map<String, dynamic>,
   );
@@ -365,11 +480,18 @@ class Api {
   }) async {
     final tag = _prefs.getString('$key.tag');
     final held = _prefs.getString(key);
-    final res = await _send(
-      'GET',
-      path,
-      headers: {if (tag != null && held != null) 'If-None-Match': tag},
-    );
+    final HttpClientResponse res;
+    try {
+      res = await _send(
+        'GET',
+        path,
+        headers: {if (tag != null && held != null) 'If-None-Match': tag},
+      );
+    } on Exception {
+      // Offline: the request never left, so what is held is what there is
+      if (held != null) return jsonDecode(held) as Map<String, dynamic>;
+      rethrow;
+    }
     if (res.statusCode == 304 && held != null) {
       await res.drain<void>();
       return jsonDecode(held) as Map<String, dynamic>;

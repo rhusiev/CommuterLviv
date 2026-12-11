@@ -10,6 +10,7 @@ import 'package:flutter/material.dart' hide Theme;
 import 'package:flutter/material.dart' as material show Theme;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:vector_map_tiles/vector_map_tiles.dart';
 
 import 'api.dart';
@@ -18,6 +19,10 @@ import 'basemap_style.dart';
 import 'follow.dart'
     show Catch, CatchKind, Progress, Stage, StageKind, replacing;
 import 'legs.dart' show LivePlan, betterPlan, liveRows, samePlan, underWay;
+import 'offline.dart' show OfflineStore, ensureOfflineBundle;
+import 'plan/local.dart';
+import 'planner.dart';
+import 'replan.dart';
 import 'follow_card.dart';
 import 'followed.dart';
 import 'haptics.dart';
@@ -161,6 +166,65 @@ class _HomeScreenState extends State<HomeScreen> {
   /// One search at a time
   bool _refreshing = false;
 
+  /// The search's answers: the server's, or the offline bundle's when the
+  /// rider chose private mode and a bundle is held. The screen does not know
+  /// which.
+  late final Planner _serverFinder = ServerPlanner(widget.api);
+  Planner? _localFinder;
+  Planner get _finder => _localFinder ?? _serverFinder;
+
+  /// An offline city is held, so times shown without a connection are the
+  /// timetable's
+  bool _offlineReady = false;
+
+  /// Builds the scheduled planner from the held bundle when private mode is
+  /// chosen. Parsing is synchronous for now; S3 moves it to a worker. A
+  /// bundle that does not load leaves the server planner in place.
+  bool _loadingLocal = false;
+
+  Future<void> _loadLocal(Catalog catalog) async {
+    if (widget.api.searchMode != SearchMode.private) return;
+    if (_localFinder != null || _loadingLocal) return;
+    _loadingLocal = true;
+    try {
+      final store = OfflineStore(await getApplicationSupportDirectory());
+      var bundle = store.load();
+      if (bundle == null && store.holds) {
+        // The held file is a format this build refuses, or a half write:
+        // forget its ETag too, so the next fetch is a 200, not a 304.
+        await store.forget();
+      }
+      if (bundle == null) {
+        await ensureOfflineBundle(widget.api);
+        bundle = store.load();
+      }
+      if (bundle == null) return;
+      final now = DateTime.now();
+      final day = DateTime(now.year, now.month, now.day);
+      String iso(DateTime d) =>
+          '${d.year.toString().padLeft(4, '0')}-'
+          '${d.month.toString().padLeft(2, '0')}-'
+          '${d.day.toString().padLeft(2, '0')}';
+      // Calendar days, not 24-hour spans: a DST change would otherwise skip
+      // or repeat a date.
+      final yesterday = DateTime(day.year, day.month, day.day - 1);
+      final tomorrow = DateTime(day.year, day.month, day.day + 1);
+      final planner = LocalPlanner.fromBundle(
+        bundle,
+        catalog,
+        midnight: day.millisecondsSinceEpoch ~/ 1000,
+        days: [iso(yesterday), iso(day), iso(tomorrow)],
+      );
+      if (!mounted || widget.api.searchMode != SearchMode.private) return;
+      setState(() => _localFinder = planner);
+    } on Object {
+      // The server planner stays: a bundle this code cannot read is no reason
+      // to refuse a search that can reach the server.
+    } finally {
+      _loadingLocal = false;
+    }
+  }
+
   /// A missed ride was said before the progress was known, so the search waits
   /// for the next fix
   bool _refreshMissed = false;
@@ -279,6 +343,17 @@ class _HomeScreenState extends State<HomeScreen> {
             catalog.routesAt(widget.api.watched ?? active?.routes ?? const []),
           );
       });
+      // The offline city is for private mode only: online it carries nothing
+      // a search needs, and it is about twenty megabytes.
+      if (widget.api.searchMode == SearchMode.private) {
+        unawaited(
+          ensureOfflineBundle(widget.api).then((ready) {
+            if (mounted) setState(() => _offlineReady = ready);
+            if (ready) unawaited(_loadLocal(catalog));
+          }),
+        );
+        unawaited(_loadLocal(catalog));
+      }
       _push();
       _resume();
       await _carryOldPins(catalog, sets.pins);
@@ -642,15 +717,32 @@ class _HomeScreenState extends State<HomeScreen> {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     if (now - _repathedAt < _repathEveryS) return;
     _repathedAt = now;
-    final ({List<Journey> options, String? report}) answer;
+    // Shadow: what the reroute decider says about a tap, before acting on it
+    // exactly as before.
+    replanShadow(
+      ReplanDecider.decide(const ReplanInput(userTap: true)),
+      'repath tap',
+    );
+    if (_live?.connection == Connection.offline) {
+      // Offline the request would fail, so the stored fallback is the
+      // journey: the next departures the plan already carries, if the first
+      // has not left. Silent when the followed way carries no way still
+      // ahead, as a failed search is.
+      final next = offlineFallback(followed.journey, leg, now: now);
+      if (next == null) return;
+      _to = followed.to;
+      _follow(next);
+      return;
+    }
+    final PlanAnswer answer;
     try {
-      answer = await widget.api.plan(
+      answer = await _finder.plan(
         here,
         followed.to,
         speed: widget.api.walkSpeed,
         hurry: widget.api.hurrySpeed,
       );
-    } on Exception {
+    } on Object {
       return;
     }
     if (!mounted || !identical(_followed?.journey, followed.journey)) return;
@@ -704,9 +796,9 @@ class _HomeScreenState extends State<HomeScreen> {
         ).lastOrNull?.arr ??
         followed.journey.arr;
     _refreshing = true;
-    final ({List<Journey> options, String? report}) answer;
+    final PlanAnswer answer;
     try {
-      answer = await widget.api.plan(
+      answer = await _finder.plan(
         veh == null ? here!.point : null,
         followed.to,
         aboard: veh == null
@@ -715,9 +807,10 @@ class _HomeScreenState extends State<HomeScreen> {
         speed: widget.api.walkSpeed,
         hurry: widget.api.hurrySpeed,
       );
-    } on Exception {
-      _refreshing = false;
+    } on Object {
       return;
+    } finally {
+      _refreshing = false;
     }
     _refreshing = false;
     if (!mounted || !identical(_followed?.journey, followed.journey)) return;
@@ -726,6 +819,20 @@ class _HomeScreenState extends State<HomeScreen> {
       arrive,
       answer.options,
       _caught.kind == CatchKind.missed || progress.passed || progress.astray,
+    );
+    // Shadow: what the decider says about the searched answer, before acting
+    // on it exactly as before.
+    replanShadow(
+      ReplanDecider.adopt(
+        broken:
+            _caught.kind == CatchKind.missed ||
+            progress.passed ||
+            progress.astray,
+        bestArr: next?.arr,
+        currentArr: arrive,
+        same: next == null || samePlan(next, followed.journey),
+      ),
+      'refresh',
     );
     if (next == null || samePlan(next, followed.journey)) return;
     _updatedAt = now;
@@ -1333,7 +1440,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   top: floatingTop(context),
                   child: QuietBanner(live: live),
                 ),
-                _Status(live: live),
+                _Status(
+                  live: live,
+                  // a socket still connecting may carry live times any moment;
+                  // only a socket known to be away falls back to the timetable
+                  offline:
+                      _offlineReady &&
+                      _followed != null &&
+                      live.connection == Connection.offline,
+                ),
               ],
             ),
           ),
@@ -1436,6 +1551,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: JourneyPanel(
           key: _plannerKey,
           api: widget.api,
+          planner: _finder,
           catalog: catalog,
           from: _from,
           aboard: _aboard,
@@ -1702,11 +1818,14 @@ class _Tab extends StatelessWidget {
   }
 }
 
-/// A hairline along the top edge, red while the socket is away.
+/// A hairline along the top edge, red while the socket is away, saying the
+/// times are the timetable's when a journey is followed with an offline city
+/// held.
 class _Status extends StatelessWidget {
-  const _Status({required this.live});
+  const _Status({required this.live, required this.offline});
 
   final Live live;
+  final bool offline;
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
@@ -1715,9 +1834,22 @@ class _Status extends StatelessWidget {
         ? const SizedBox.shrink()
         : Align(
             alignment: Alignment.topCenter,
-            child: LinearProgressIndicator(
-              minHeight: 2,
-              color: material.Theme.of(context).colorScheme.error,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LinearProgressIndicator(
+                  minHeight: 2,
+                  color: material.Theme.of(context).colorScheme.error,
+                ),
+                if (offline)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      txt.offlineLabel,
+                      style: material.Theme.of(context).textTheme.labelSmall,
+                    ),
+                  ),
+              ],
             ),
           ),
   );

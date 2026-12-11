@@ -176,7 +176,8 @@ const en = {
   changeAt: (name: string) => `Change at ${name}`,
   leaveAt: "Leave",
   follow: "Follow it",
-  followHint: "Says what to do next as you travel. Where you are stays on this device.",
+  followHint:
+    "Says what to do next as you travel. Following sends no location; rebuilding the way or route updates do.",
   endFollow: "End",
   keepAwake: "Keep screen on",
   keepAwakeHint: "Keeps the screen on - a hidden page stops getting your location",
@@ -443,7 +444,8 @@ const uk: Strings = {
   changeAt: (name: string) => `Пересадка: ${name}`,
   leaveAt: "Виїзд",
   follow: "Вести",
-  followHint: "Підказує, що робити далі, поки ви в дорозі. Де ви є, лишається на цьому пристрої.",
+  followHint:
+    "Підказує, що робити далі, поки ви в дорозі. Супровід не надсилає ваше місце; його надсилають перебудова шляху та оновлення маршруту.",
   endFollow: "Завершити",
   keepAwake: "Не гасити екран",
   keepAwakeHint: "Не дає екрану згаснути - схована сторінка не отримує ваше місце",
