@@ -5,7 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, listEquals, TargetPlatform;
 import 'package:flutter/material.dart' hide Theme;
 import 'package:flutter/material.dart' as material show Theme;
 import 'package:flutter_map/flutter_map.dart';
@@ -33,6 +34,8 @@ import 'lines_tab.dart';
 import 'journey_panel.dart';
 import 'live.dart';
 import 'map_controls.dart' show nearZoom;
+import 'snapshot.dart' show decodeSnapshot;
+import 'map_pack.dart';
 import 'map_tab.dart';
 import 'map_theme.dart';
 import 'mine_tab.dart';
@@ -78,23 +81,37 @@ const _mineTab = 3;
 /// The most stops the server watches for one socket (`MAX_STOPS` in hub.py)
 const _maxWatched = 64;
 
+/// How often private mode asks for the live snapshot again; the server
+/// serialises one body per epoch, so asking faster buys nothing.
+const _liveEvery = Duration(seconds: 60);
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.api,
     required this.username,
     required this.onOut,
+    required this.onModeChanged,
   });
 
   final Api api;
-  final String username;
+
+  /// Null for a guest: no `/api/me`, no `/api/sets`, no pins or places sync.
+  final String? username;
+
+  /// Whether everything here stays on this device: a guest, or private mode.
+  bool get guest => username == null;
   final VoidCallback onOut;
+
+  /// The private-mode switch flipped: remount in the new mode, so the socket,
+  /// the planner and the saved data all start in it.
+  final VoidCallback onModeChanged;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final MapController _map = MapController();
 
   /// The planner and the open line, measured to frame the map above them
@@ -111,6 +128,15 @@ class _HomeScreenState extends State<HomeScreen> {
   /// The blurred surfaces' shared backdrop, kept so a rebuild does not
   /// make them all rebuild for a new one.
   final _backdrop = BackdropKey();
+
+  /// The poll asked for, while the last one is still on its way.
+  bool _polling = false;
+
+  /// The held snapshot body's ETag, for the next poll's `If-None-Match`.
+  String? _liveEtag;
+
+  /// The private snapshot poll; null online, where the socket serves.
+  Timer? _livePoll;
 
   /// The route ids last kept on the device, so an unchanged set is not
   /// written again.
@@ -177,11 +203,11 @@ class _HomeScreenState extends State<HomeScreen> {
   /// timetable's
   bool _offlineReady = false;
 
+  bool _loadingLocal = false;
+
   /// Builds the scheduled planner from the held bundle when private mode is
   /// chosen. Parsing is synchronous for now; S3 moves it to a worker. A
   /// bundle that does not load leaves the server planner in place.
-  bool _loadingLocal = false;
-
   Future<void> _loadLocal(Catalog catalog) async {
     if (widget.api.searchMode != SearchMode.private) return;
     if (_localFinder != null || _loadingLocal) return;
@@ -197,6 +223,12 @@ class _HomeScreenState extends State<HomeScreen> {
       if (bundle == null) {
         await ensureOfflineBundle(widget.api);
         bundle = store.load();
+        if (bundle == null && store.holds) {
+          // A server whose format this build refuses would otherwise download
+          // twenty megabytes on every launch; forget it once more and wait for
+          // an app that understands it.
+          await store.forget();
+        }
       }
       if (bundle == null) return;
       final now = DateTime.now();
@@ -205,8 +237,7 @@ class _HomeScreenState extends State<HomeScreen> {
           '${d.year.toString().padLeft(4, '0')}-'
           '${d.month.toString().padLeft(2, '0')}-'
           '${d.day.toString().padLeft(2, '0')}';
-      // Calendar days, not 24-hour spans: a DST change would otherwise skip
-      // or repeat a date.
+      // Calendar days, not 24-hour spans: a DST change would skip or repeat
       final yesterday = DateTime(day.year, day.month, day.day - 1);
       final tomorrow = DateTime(day.year, day.month, day.day + 1);
       final planner = LocalPlanner.fromBundle(
@@ -237,7 +268,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   late final _refresher = RouteRefresh(
-    enabled: () => _routeRefresh,
+    enabled: () => _routeRefresh && widget.api.searchMode != SearchMode.private,
     ask: () => unawaited(_refreshRoute()),
   );
 
@@ -299,6 +330,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
     _loadStyle();
     if (_allLines) unawaited(_geometry());
@@ -307,8 +339,21 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Back from the background, the held snapshot is an epoch old: ask now
+    // rather than at the next tick. Online the socket does this itself.
+    if (state == AppLifecycleState.resumed &&
+        widget.api.searchMode == SearchMode.private &&
+        _live != null) {
+      unawaited(_pollLive());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _refresher.stop();
+    _livePoll?.cancel();
     _live?.dispose();
     _here.removeListener(_fixArrived);
     _tracking.stop();
@@ -318,11 +363,58 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
+  /// Whether the saved data lives on this device and nothing syncs: a
+  /// guest, or private mode however signed in.
+  bool get _local =>
+      widget.guest || widget.api.searchMode == SearchMode.private;
+
+  /// Whether the platform offers no provider choice: CoreLocation starts as
+  /// it always does whatever Dart asks for, so the GPS-only row is hidden.
+  bool get _noGpsChoice => defaultTargetPlatform == TargetPlatform.iOS;
+
+  /// The held bundle's size, such as "18.4 MB", when a file is on disk.
+  String? _cityMb;
+
+  /// Whether the whole basemap is held as one downloaded pack, its size, and
+  /// a download's progress: bytes of [packTotal] got so far, null total where
+  /// the server sent no length.
+  bool _packHeld = false;
+  String? _packMb;
+  bool _packBusy = false;
+  int _packGot = 0;
+  int? _packTotal;
+
+  Future<String?> _citySize() async {
+    try {
+      final store = OfflineStore(await getApplicationSupportDirectory());
+      final bytes = store.bytes;
+      return bytes == null
+          ? null
+          : '${(bytes / 1048576).toStringAsFixed(1)} MB';
+    } on Exception {
+      return null;
+    }
+  }
+
+  /// Megabytes of [bytes], such as "16.0 MB", or null where none are.
+  String? _mbOf(int? bytes) =>
+      bytes == null ? null : '${(bytes / 1048576).toStringAsFixed(1)} MB';
+
   Future<void> _load() async {
     try {
       final catalog = await widget.api.catalog();
-      final me = await widget.api.me();
-      final sets = me.sets;
+      // A guest and private mode keep everything on this device: no /api/me,
+      // no /api/sets, no pins or places sync.
+      final Sets sets;
+      final bool passwordChange;
+      if (_local) {
+        sets = widget.api.localSets;
+        passwordChange = false;
+      } else {
+        final me = await widget.api.me();
+        sets = me.sets;
+        passwordChange = me.passwordChange;
+      }
       final active = sets.sets.where((s) => s.id == sets.active).firstOrNull;
       final live = Live(widget.api, onRenewed: _renew)..open();
       if (!mounted) {
@@ -332,7 +424,7 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _catalog = catalog;
         _sets = sets;
-        _passwordChange = me.passwordChange;
+        _passwordChange = passwordChange;
         _live = live;
         _pins = catalog.stopsAt(sets.pins);
         // What was watched when the app was left, ticked or not a set;
@@ -346,14 +438,19 @@ class _HomeScreenState extends State<HomeScreen> {
       // The offline city is for private mode only: online it carries nothing
       // a search needs, and it is about twenty megabytes.
       if (widget.api.searchMode == SearchMode.private) {
+        _startLivePoll();
         unawaited(
           ensureOfflineBundle(widget.api).then((ready) {
             if (mounted) setState(() => _offlineReady = ready);
-            if (ready) unawaited(_loadLocal(catalog));
           }),
         );
         unawaited(_loadLocal(catalog));
       }
+      unawaited(
+        _citySize().then((size) {
+          if (mounted) setState(() => _cityMb = size);
+        }),
+      );
       _push();
       _resume();
       await _carryOldPins(catalog, sets.pins);
@@ -408,22 +505,29 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// Sends this device's pre-server pins up once. The old key is dropped only
-  /// after that has gone through.
+  /// after that has gone through. Local where the saved data lives on this
+  /// device, so nothing is sent.
   Future<void> _carryOldPins(Catalog catalog, List<String> mine) async {
-    final old = widget.api.oldPins(widget.username);
+    final user = widget.username;
+    if (user == null) return;
+    final old = widget.api.oldPins(user);
     if (old == null) return;
     final ids = [
       for (final i in old)
         if (i >= 0 && i < catalog.stops.length) catalog.stops[i].id,
     ];
     if (mine.isEmpty && ids.isNotEmpty) {
-      await widget.api.setPins(ids);
+      if (_local) {
+        await widget.api.setLocalPins(ids);
+      } else {
+        await widget.api.setPins(ids);
+      }
       if (mounted) {
         setState(() => _pins = catalog.stopsAt(ids));
         _watch();
       }
     }
-    await widget.api.forgetOldPins(widget.username);
+    await widget.api.forgetOldPins(user);
   }
 
   /// Keeps the routes watched on the device, so the next start shows them;
@@ -433,6 +537,41 @@ class _HomeScreenState extends State<HomeScreen> {
     if (listEquals(ids, _kept)) return;
     _kept = ids;
     unawaited(widget.api.setWatched(ids));
+  }
+
+  /// The snapshot poll in private mode: at once, every 60 s and on resume.
+  /// The socket stays shut, so nothing per rider is asked for. A failure
+  /// keeps the last snapshot and tries again at the next tick.
+  void _startLivePoll() {
+    _livePoll?.cancel();
+    _livePoll = Timer.periodic(_liveEvery, (_) => unawaited(_pollLive()));
+    unawaited(_pollLive());
+  }
+
+  Future<void> _pollLive() async {
+    final live = _live;
+    if (_polling ||
+        live == null ||
+        !mounted ||
+        widget.api.searchMode != SearchMode.private) {
+      return;
+    }
+    _polling = true;
+    try {
+      final got = await widget.api.liveSnapshot(tag: _liveEtag);
+      if (!mounted) return;
+      if (got == null) return; // 304: the snapshot held is still current.
+      _liveEtag = got.tag ?? _liveEtag;
+      try {
+        live.applySnapshot(decodeSnapshot(got.bytes));
+      } on FormatException {
+        live.markOffline();
+      }
+    } on Exception {
+      if (mounted) live.markOffline();
+    } finally {
+      _polling = false;
+    }
   }
 
   void _push() {
@@ -571,7 +710,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final sets = _sets;
     if (sets == null) return;
     try {
-      final saved = await widget.api.setPlaces(next);
+      final saved = _local
+          ? await widget.api.setLocalPlaces(next)
+          : await widget.api.setPlaces(next);
       if (!mounted) return;
       setState(
         () => _sets = Sets(
@@ -701,7 +842,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _leavePlanner();
     });
     _push();
-    unawaited(_here.start());
+    unawaited(_here.start(gpsOnly: widget.api.gpsOnly));
     _tracking.start();
   }
 
@@ -768,12 +909,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Searches the rest of a followed way again with the setting on: from the
   /// vehicle ridden, else from the fix. Follows the result when the plan broke
-  /// or another arrives clearly sooner; the card says so.
+  /// or another arrives clearly sooner; the card says so. Never in private
+  /// mode: the search would send the fix with it.
   Future<void> _refreshRoute() async {
     final followed = _followed;
     final reached = _reached;
     final here = _here.fix;
-    if (followed == null || reached == null || !_routeRefresh) return;
+    if (followed == null ||
+        reached == null ||
+        !_routeRefresh ||
+        widget.api.searchMode == SearchMode.private) {
+      return;
+    }
     if (!identical(reached.$1, followed.journey)) return;
     final progress = reached.$2;
     final stage = progress.stage;
@@ -860,7 +1007,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (held == null) return;
     setState(() => _followed = held);
     _push();
-    unawaited(_here.start());
+    unawaited(_here.start(gpsOnly: widget.api.gpsOnly));
     _tracking.start();
   }
 
@@ -891,6 +1038,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadStyle() async {
+    // In private mode the basemap comes from a downloaded pack: its style,
+    // tiles and sprites are read off disk, and no tile is asked for.
+    if (widget.api.searchMode == SearchMode.private) {
+      await _loadPackStyle(_theme);
+      return;
+    }
     final theme = _theme;
     try {
       final read = await StyleReader(uri: theme.styleUrl).read();
@@ -910,6 +1063,33 @@ class _HomeScreenState extends State<HomeScreen> {
       _lostBasemap(theme);
     } on String {
       // On an HTTP error the reader throws its message, not an exception
+      _lostBasemap(theme);
+    }
+  }
+
+  /// The theme's style from the downloaded pack, or nothing where none is
+  /// held yet: the map note then offers the download.
+  Future<void> _loadPackStyle(MapTheme theme) async {
+    try {
+      final store = MapPackStore(await getApplicationSupportDirectory());
+      final pack = await store.load();
+      if (pack == null) {
+        if (mounted && _theme.id == theme.id) {
+          setState(() => _packHeld = false);
+        }
+        return;
+      }
+      final style = await packStyle(pack, theme.id);
+      if (!mounted || _theme.id != theme.id) return;
+      setState(() {
+        _style = style;
+        _packHeld = true;
+        _packMb = _mbOf(store.bytes);
+      });
+    } on Exception {
+      _lostBasemap(theme);
+    } on String {
+      // On a pack that is not a style the reader throws its message
       _lostBasemap(theme);
     }
   }
@@ -952,7 +1132,12 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _pins = pins);
     _watch();
     try {
-      await widget.api.setPins([for (final i in pins) catalog.stops[i].id]);
+      final ids = [for (final i in pins) catalog.stops[i].id];
+      if (_local) {
+        await widget.api.setLocalPins(ids);
+      } else {
+        await widget.api.setPins(ids);
+      }
     } on Exception {
       // Optimistic: a pin that failed to save is back at the next sign-in
     }
@@ -962,6 +1147,23 @@ class _HomeScreenState extends State<HomeScreen> {
     final catalog = _catalog;
     final sets = _sets;
     if (catalog == null || sets == null) return;
+    if (_local) {
+      await widget.api.activateLocalSet(set.id);
+      if (!mounted) return;
+      setState(() {
+        _routes
+          ..clear()
+          ..addAll(catalog.routesAt(set.routes));
+        _sets = Sets(
+          sets: sets.sets,
+          active: set.id,
+          pins: sets.pins,
+          places: sets.places,
+        );
+      });
+      _push();
+      return;
+    }
     try {
       await widget.api.activateSet(set.id);
     } on Exception catch (e) {
@@ -983,12 +1185,13 @@ class _HomeScreenState extends State<HomeScreen> {
     _push();
   }
 
-  /// Runs [change] against the server's sets and then shows them as the
-  /// server now has them, since a rename or delete can also move the active one.
+  /// Runs [change] against the sets and then shows them as they now stand,
+  /// since a rename or delete can also move the active one. Local where the
+  /// saved data lives on this device, so nothing is sent.
   Future<void> _changeSets(Future<Object?> Function() change) async {
     try {
       await change();
-      final sets = await widget.api.sets();
+      final sets = _local ? widget.api.localSets : await widget.api.sets();
       if (mounted) setState(() => _sets = sets);
     } on Exception catch (e) {
       _tell(widget.api.failure(e));
@@ -1123,7 +1326,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// `Here` answers at once with an existing fix, else when the first lands,
   /// so the waiting end is remembered rather than awaited.
   Future<void> _hereFor(End which) async {
-    final at = await _here.start();
+    final at = await _here.start(gpsOnly: widget.api.gpsOnly);
     if (!mounted) return;
     if (at == null && _here.state == Locating.denied) {
       ScaffoldMessenger.of(context)
@@ -1297,6 +1500,33 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() => _routeRefresh = on);
         unawaited(widget.api.setRouteRefresh(on));
       },
+      privateMode: widget.api.searchMode == SearchMode.private,
+      onPrivateMode: (on) => _setPrivateMode(sheet, on),
+      // CoreLocation has no provider choice, so iOS gets no row.
+      gpsOnly: _noGpsChoice ? null : widget.api.gpsOnly,
+      onGpsOnly: _noGpsChoice
+          ? null
+          : (on) {
+              unawaited(widget.api.setGpsOnly(on));
+              // Takes effect on the next start; rebuild so the map's
+              // locate button reads the new choice.
+              setState(() {});
+            },
+      guest: widget.guest,
+      onSignIn: () {
+        Navigator.pop(sheet);
+        unawaited(_signOut());
+      },
+      offlineReady: _offlineReady,
+      citySize: _cityMb,
+      onDownloadCity: () => unawaited(_downloadCity()),
+      mapReady: _packHeld,
+      mapSize: _packMb,
+      mapBusy: _packBusy,
+      onDownloadMap: () {
+        Navigator.pop(sheet);
+        unawaited(_downloadPack());
+      },
       onLanguage: () {
         Navigator.pop(sheet);
         showFloatingSheet<void>(context, (_) => LanguageSheet(api: widget.api));
@@ -1321,6 +1551,69 @@ class _HomeScreenState extends State<HomeScreen> {
     scrollControlled: true,
   );
 
+  /// The account sheet's private-mode switch: the mode is kept, then the app
+  /// remounts in it, so the socket, the planner and the saved data all start
+  /// in the new mode. The sheet closes first, as it belongs to the old home.
+  Future<void> _setPrivateMode(BuildContext sheet, bool on) async {
+    Navigator.pop(sheet);
+    await widget.api.setSearchMode(on ? SearchMode.private : SearchMode.online);
+    widget.onModeChanged();
+  }
+
+  /// Fetches the offline city now, then plans from it in private mode.
+  Future<void> _downloadCity() async {
+    final ready = await ensureOfflineBundle(widget.api, maxAge: Duration.zero);
+    if (!mounted) return;
+    final size = await _citySize();
+    if (!mounted) return;
+    setState(() {
+      _offlineReady = ready;
+      _cityMb = size;
+    });
+    final catalog = _catalog;
+    if (ready &&
+        catalog != null &&
+        widget.api.searchMode == SearchMode.private) {
+      await _loadLocal(catalog);
+    }
+  }
+
+  /// Fetches the whole basemap once, then draws from it with no per-tile
+  /// request. Only in private mode, the one that draws from it.
+  Future<void> _downloadPack() async {
+    if (widget.api.searchMode != SearchMode.private || _packBusy) return;
+    setState(() {
+      _packBusy = true;
+      _packGot = 0;
+      _packTotal = null;
+    });
+    try {
+      final store = MapPackStore(await getApplicationSupportDirectory());
+      final ok = await store.download(
+        widget.api,
+        onProgress: (got, total) {
+          if (mounted) {
+            setState(() {
+              _packGot = got;
+              _packTotal = total;
+            });
+          }
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _packBusy = false;
+        _packHeld = ok && store.holds;
+        _packMb = _mbOf(store.bytes);
+      });
+      if (ok) await _loadPackStyle(_theme);
+    } on Exception catch (e) {
+      if (!mounted) return;
+      setState(() => _packBusy = false);
+      _tell(widget.api.failure(e));
+    }
+  }
+
   Future<void> _changePassword(BuildContext sheet) async {
     Navigator.pop(sheet);
     if (await changePassword(context, widget.api) && mounted) {
@@ -1330,10 +1623,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _signOut() async {
-    try {
-      await widget.api.logout();
-    } on Exception {
-      // A session the server has already forgotten is still gone
+    // A guest holds no session: signing in is just leaving this home.
+    if (!widget.guest) {
+      try {
+        await widget.api.logout();
+      } on Exception {
+        // A session the server has already forgotten is still gone
+      }
     }
     widget.onOut();
   }
@@ -1440,10 +1736,25 @@ class _HomeScreenState extends State<HomeScreen> {
                   top: floatingTop(context),
                   child: QuietBanner(live: live),
                 ),
+                if (widget.api.searchMode == SearchMode.private &&
+                    _style == null)
+                  Positioned(
+                    left: floatingGap,
+                    right: floatingGap,
+                    top: floatingTop(context) + topBarHeight + floatingGap,
+                    child: Center(
+                      child: _PrivateNote(
+                        label: txt.downloadMap(_packMb ?? txt.mapAboutSize),
+                        busy: _packBusy,
+                        got: _packGot,
+                        total: _packTotal,
+                        onDownload: () => unawaited(_downloadPack()),
+                        live: live,
+                      ),
+                    ),
+                  ),
                 _Status(
                   live: live,
-                  // a socket still connecting may carry live times any moment;
-                  // only a socket known to be away falls back to the timetable
                   offline:
                       _offlineReady &&
                       _followed != null &&
@@ -1618,6 +1929,7 @@ class _HomeScreenState extends State<HomeScreen> {
     api: widget.api,
     catalog: catalog,
     sets: _sets,
+    local: _local,
     picked: _routes,
     onToggle: _toggleRoute,
     onActivated: _watchOnly,
@@ -1816,6 +2128,87 @@ class _Tab extends StatelessWidget {
     );
     return bare ? Tooltip(message: label, child: tab) : tab;
   }
+}
+
+/// What floats over the map while private mode is on without its pack yet:
+/// the promise that planning stays on this device, and the pack to download
+/// once - with its progress while it is on its way.
+class _PrivateNote extends StatelessWidget {
+  const _PrivateNote({
+    required this.label,
+    required this.busy,
+    required this.got,
+    required this.total,
+    required this.onDownload,
+    required this.live,
+  });
+
+  /// "Download map (16.0 MB)", or with "about 16 MB" where the length is not
+  /// known yet.
+  final String label;
+  final bool busy;
+
+  /// Bytes got so far, of [total] where the server sent a length.
+  final int got;
+  final int? total;
+  final VoidCallback onDownload;
+
+  /// Its snapshot's epoch is read for the "Live as of" line below the chip.
+  final Live live;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Floating(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(txt.privateChip),
+              AnimatedBuilder(
+                animation: live,
+                builder: (context, _) => live.snapshotEpoch == null
+                    ? const SizedBox.shrink()
+                    : Text(
+                        txt.liveAsOf(clockTime(live.snapshotEpoch!)),
+                        style: material.Theme.of(context).textTheme.labelSmall,
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 4),
+      Floating(
+        child: busy
+            ? Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator.adaptive(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${(got / 1048576).toStringAsFixed(1)} MB'
+                      '${total == null ? '' : ' / ${(total! / 1048576).toStringAsFixed(1)} MB'}',
+                      style: material.Theme.of(context).textTheme.labelSmall,
+                    ),
+                  ],
+                ),
+              )
+            : TextButton(onPressed: onDownload, child: Text(label)),
+      ),
+    ],
+  );
 }
 
 /// A hairline along the top edge, red while the socket is away, saying the

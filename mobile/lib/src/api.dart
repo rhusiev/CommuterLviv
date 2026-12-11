@@ -4,6 +4,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:latlong2/latlong.dart';
@@ -70,6 +71,7 @@ class Api {
   Api._(this._prefs, this._base, this._cookies, this._mode);
 
   static const _baseKey = 'commuterlviv.base';
+  static const _accountsKey = 'commuterlviv.accounts';
   static const _jarKey = 'commuterlviv.cookies';
   static const _catalogKey = 'commuterlviv.catalog';
   static const _shapesKey = 'commuterlviv.shapes';
@@ -88,7 +90,7 @@ class Api {
       await prefs.remove(_jarKey);
     }
     final jar = await _safe.read(key: _jarKey);
-    return Api._(
+    final api = Api._(
       prefs,
       prefs.getString(_baseKey) ?? defaultBase,
       jar == null
@@ -96,6 +98,10 @@ class Api {
           : (jsonDecode(jar) as Map<String, dynamic>).cast<String, String>(),
       SearchMode.named(prefs.getString('commuterlviv.searchMode')),
     );
+    // The last answer stands in while offline, so a guest whose city is held
+    // still opens: a cached city means a start that heard this once.
+    api._accounts = prefs.getBool(_accountsKey) ?? true;
+    return api;
   }
 
   final SharedPreferences _prefs;
@@ -118,7 +124,7 @@ class Api {
   /// The paths [SearchMode.private] may send. They carry versioned city data,
   /// the map pack or the account: none carries a fix, a destination, a journey
   /// or a saved place. `/api/live` is the anonymous snapshot S4 adds and
-  /// `/tiles/pack` the whole map S3 downloads once.
+  /// `/api/tiles/pack` the whole map S3 downloads once.
   static const privateReads = {
     '/api/health',
     '/api/me',
@@ -127,6 +133,7 @@ class Api {
     '/api/traffic/streets',
     '/api/offline',
     '/api/live',
+    '/api/tiles/pack',
   };
 
   /// Account actions that carry no rider data, so a private download can
@@ -146,7 +153,7 @@ class Api {
     if (mode == SearchMode.online) return true;
     final at = Uri.parse(path).path;
     if (method == 'GET' || method == 'HEAD') {
-      return privateReads.contains(at) || at.startsWith('/tiles/pack');
+      return privateReads.contains(at);
     }
     return privateWrites.contains(at) || at.startsWith('/api/register/');
   }
@@ -283,6 +290,7 @@ class Api {
   Future<String> health() async {
     final h = await _call('GET', '/api/health') as Map<String, dynamic>;
     _accounts = h['accounts'] as bool? ?? true;
+    await _prefs.setBool(_accountsKey, _accounts);
     final origin = h['tiles'] == true ? '$_base/tiles' : null;
     setTileOrigin(origin);
     // private mode makes no request to the tile host, not even its version;
@@ -418,6 +426,9 @@ class Api {
   /// The ETag of the catalog held, which names the city it describes.
   String? get catalogTag => _prefs.getString('$_catalogKey.tag');
 
+  /// Whether a catalog is on disk, even if this session may not refresh it.
+  bool get holdsCatalog => _prefs.getString(_catalogKey) != null;
+
   Future<Catalog> catalog() async => Catalog.fromJson(
     await _held('/api/catalog', _catalogKey, what: 'The catalog'),
   );
@@ -456,6 +467,55 @@ class Api {
     return (body: text, etag: res.headers.value('etag'));
   }
 
+  /// The whole basemap in one file for private mode, as `MapPackStore`
+  /// downloads it: every tile, style and sprite in one `GET /api/tiles/pack`.
+  /// Streams, so the phone never holds the ~16 MB body; a [tag] the server
+  /// still serves answers 304 with an empty body.
+  Future<HttpClientResponse> pack(String? tag) => _send(
+    'GET',
+    '/api/tiles/pack',
+    headers: tag == null ? const {} : {'If-None-Match': tag},
+  );
+
+  /// The whole city's live data in one public body per epoch: every vehicle
+  /// and, per stop, the soonest arrivals (`Snapshot`). No query - the body is
+  /// the same for every rider - so [tag] is only the held body's ETag: a body
+  /// the server still serves answers 304, read as null, keeping the snapshot
+  /// held. Already in [privateReads], so private mode may ask.
+  Future<({Uint8List bytes, String? tag})?> liveSnapshot({String? tag}) async {
+    final res = await _send(
+      'GET',
+      '/api/live',
+      headers: tag == null ? const {} : {'If-None-Match': tag},
+    );
+    if (res.statusCode == 304) {
+      await res.drain<void>();
+      return null;
+    }
+    final body = await res.fold<List<int>>(
+      [],
+      (got, chunk) => got..addAll(chunk),
+    );
+    if (res.statusCode >= 400) {
+      final message = _errorText(body, res.statusCode);
+      throw ApiError(message, res.statusCode);
+    }
+    return (bytes: Uint8List.fromList(body), tag: res.headers.value('etag'));
+  }
+
+  /// The server's own words from an error [body], or its status.
+  String _errorText(List<int> body, int status) {
+    try {
+      final data = jsonDecode(utf8.decode(body));
+      if (data is Map && data['error'] is String) {
+        return data['error'] as String;
+      }
+    } on Exception {
+      // Not JSON: the status below is what is said.
+    }
+    return 'The live snapshot would not load ($status)';
+  }
+
   Future<Traffic> traffic() async => Traffic.fromJson(
     await _call('GET', '/api/traffic') as Map<String, dynamic>,
   );
@@ -487,9 +547,13 @@ class Api {
         path,
         headers: {if (tag != null && held != null) 'If-None-Match': tag},
       );
-    } on Exception {
-      // Offline: the request never left, so what is held is what there is
-      if (held != null) return jsonDecode(held) as Map<String, dynamic>;
+    } on Exception catch (e) {
+      // Offline, or a private session the server no longer accepts: the held
+      // city is still the city, and private mode keeps working from it.
+      if (held != null &&
+          (_mode == SearchMode.private || e is SocketException)) {
+        return jsonDecode(held) as Map<String, dynamic>;
+      }
       rethrow;
     }
     if (res.statusCode == 304 && held != null) {
@@ -555,6 +619,13 @@ class Api {
   Future<void> setBlur(bool on) => _keep('blur', on);
 
   Future<void> setShowLines(bool on) => _keep('lines', on);
+
+  /// Whether a private location starts from GPS alone, without the network
+  /// provider. On until turned off in private mode, off until turned on
+  /// online; Android only, as CoreLocation has no provider choice.
+  bool get gpsOnly => _setting('gpsOnly', _mode == SearchMode.private);
+
+  Future<void> setGpsOnly(bool on) => _keep('gpsOnly', on);
 
   /// Off unless asked for: it keeps location on with the app off the screen
   bool get followAway => _setting('followAway', false);
@@ -649,6 +720,104 @@ class Api {
   /// Pinned stops, by feed id, kept server-side so phone and browser agree.
   Future<void> setPins(List<String> stops) =>
       _call('POST', '/api/pins', body: {'pins': stops});
+
+  /// Saved data while a guest or in private mode: the same names and
+  /// behaviour as the server's sets, kept as JSON on this device under
+  /// [localSetsKey], and never sent anywhere.
+  static const localSetsKey = 'commuterlviv.local.sets';
+
+  static const _emptySets = Sets(sets: [], active: null, pins: [], places: []);
+
+  /// What the device holds for a guest or in private mode; empty until kept.
+  Sets get localSets {
+    final raw = _prefs.getString(localSetsKey);
+    if (raw == null) return _emptySets;
+    try {
+      return Sets.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } on Exception {
+      return _emptySets;
+    }
+  }
+
+  Future<void> setLocalSets(Sets sets) =>
+      _prefs.setString(localSetsKey, jsonEncode(sets.toJson()));
+
+  Sets _localWith({
+    List<RouteSet>? sets,
+    String? active,
+    bool noActive = false,
+    List<String>? pins,
+    List<Place>? places,
+  }) {
+    final held = localSets;
+    return Sets(
+      sets: sets ?? held.sets,
+      active: noActive ? null : (active ?? held.active),
+      pins: pins ?? held.pins,
+      places: places ?? held.places,
+    );
+  }
+
+  /// Keeps [pins] on this device, as `setPins` does on the server.
+  Future<void> setLocalPins(List<String> pins) =>
+      setLocalSets(_localWith(pins: pins));
+
+  /// Keeps [places] on this device, as `setPlaces` does on the server.
+  Future<List<Place>> setLocalPlaces(List<Place> places) async {
+    await setLocalSets(_localWith(places: places));
+    return places;
+  }
+
+  /// Saves [routes] as the set [name] on this device.
+  Future<RouteSet> createLocalSet(String name, List<String> routes) async {
+    final held = localSets;
+    final made = RouteSet(
+      id: 'local-${DateTime.now().microsecondsSinceEpoch}',
+      name: name,
+      routes: [...routes],
+      ord: held.sets.length,
+    );
+    await setLocalSets(_localWith(sets: [...held.sets, made]));
+    return made;
+  }
+
+  /// Renames the set [id] and keeps [routes] in it, on this device.
+  Future<RouteSet> updateLocalSet(
+    String id,
+    String name,
+    List<String> routes,
+  ) async {
+    final held = localSets;
+    final made = RouteSet(
+      id: id,
+      name: name,
+      routes: [...routes],
+      ord: held.sets.indexWhere((s) => s.id == id),
+    );
+    await setLocalSets(
+      _localWith(sets: [for (final s in held.sets) s.id == id ? made : s]),
+    );
+    return made;
+  }
+
+  Future<void> deleteLocalSet(String id) async {
+    final held = localSets;
+    final sets = [
+      for (final s in held.sets)
+        if (s.id != id) s,
+    ];
+    // An explicit null reads as "keep", so clearing the active set takes
+    // the flag.
+    if (held.active == id) {
+      await setLocalSets(_localWith(sets: sets, noActive: true));
+    } else {
+      await setLocalSets(_localWith(sets: sets));
+    }
+  }
+
+  Future<void> activateLocalSet(String? id) => setLocalSets(
+    id == null ? _localWith(noActive: true) : _localWith(active: id),
+  );
 
   Future<List<Place>> setPlaces(List<Place> places) async {
     final j = await _call(

@@ -95,6 +95,15 @@ class OfflineStore {
     }
   }
 
+  /// Bytes of the bundle file on disk, or null when none was ever written.
+  int? get bytes {
+    try {
+      return _file.lengthSync();
+    } on Exception {
+      return null;
+    }
+  }
+
   /// When the bundle on disk was written, or null when none is.
   DateTime? get written {
     try {

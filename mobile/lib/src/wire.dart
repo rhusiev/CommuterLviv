@@ -9,11 +9,19 @@ const version = 1;
 const snapshot = 0;
 const delta = 1;
 
-const _lat0 = 49.7;
-const _lon0 = 23.85;
-const _dLat = 0.3;
-const _dLon = 0.45;
-const _scale = 65535.0;
+/// The encodable box's south-west corner and size, in degrees. `snapshot.dart`
+/// decodes its positions with these, so the two readers cannot drift.
+const lat0 = 49.7;
+const lon0 = 23.85;
+const dLat = 0.3;
+const dLon = 0.45;
+const wireScale = 65535.0;
+
+const _lat0 = lat0;
+const _lon0 = lon0;
+const _dLat = dLat;
+const _dLon = dLon;
+const _scale = wireScale;
 
 const _row = 10;
 const _header = 10; // u8 kind, u8 version, u32 t, u16 n, u16 gone

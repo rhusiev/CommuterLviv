@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -8,7 +9,11 @@ import 'package:commuterlviv/src/map_tab.dart' show lviv;
 import 'package:commuterlviv/src/strings.dart';
 
 /// No tile layer: the controls only read the camera.
-Future<MapController> pump(WidgetTester tester, {double zoom = 13}) async {
+Future<MapController> pump(
+  WidgetTester tester, {
+  double zoom = 13,
+  bool gpsOnly = false,
+}) async {
   final map = MapController();
   await tester.pumpWidget(
     MaterialApp(
@@ -27,6 +32,7 @@ Future<MapController> pump(WidgetTester tester, {double zoom = 13}) async {
           MapControls(
             map: map,
             here: Here(onFirstFix: (_) {}),
+            gpsOnly: gpsOnly,
           ),
         ],
       ),
@@ -96,5 +102,43 @@ void main() {
     await tester.pump();
     expect(map.camera.rotation, 0);
     expect(find.byTooltip(txt.faceNorth), findsNothing);
+  });
+
+  testWidgets('the locate button passes the GPS-only choice to start', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final starts = <MethodCall>[];
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('nl.r1a.commuterlviv/here'),
+      (call) async {
+        starts.add(call);
+        return true;
+      },
+    );
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(
+        const MethodChannel('nl.r1a.commuterlviv/here'),
+        null,
+      ),
+    );
+    messenger.setMockStreamHandler(
+      const EventChannel('nl.r1a.commuterlviv/here/fixes'),
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    );
+    addTearDown(
+      () => messenger.setMockStreamHandler(
+        const EventChannel('nl.r1a.commuterlviv/here/fixes'),
+        null,
+      ),
+    );
+
+    await pump(tester, gpsOnly: true);
+    await tester.tap(find.byTooltip(txt.whereAmI));
+    await tester.pump();
+
+    expect(starts, hasLength(1));
+    expect(starts.single.method, 'start');
+    expect(starts.single.arguments, {'gpsOnly': true});
   });
 }

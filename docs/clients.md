@@ -269,7 +269,15 @@ again. A pinned stop is listed there once, with its arrivals.
 Nothing that is a toggle and nothing that signs you out sits loose on the map.
 That is `LayersSheet` and `AccountSheet` in `mobile/lib/src/sheets.dart` and
 `mine_tab.dart`, and `LayersPanel.tsx`, `MinePanel.tsx` and
-`AccountSettings.tsx` on the web.
+`AccountSettings.tsx` on the web. A server that needs no account lets the app
+in as a guest, and so does an offline phone with a cached catalogue: the
+account sheet says nothing is synced and offers a way to sign in, and every
+list is kept on the device. A "Private mode" switch beside it plans on the
+device from the downloaded city instead of asking the server, so no location,
+destination or saved data ever leaves the phone; the map draws from its
+downloaded pack, offered in the account sheet and over the map until it is
+held, and the route-update switch hides. Flipping the switch restarts the
+home screen in the new mode - socket, planner and saved data with it.
 
 The four tabs are Map, Lines, Journey and Mine - in Ukrainian Мапа, Лінії,
 Поїздка and Моє, since "Маршрут" for a journey read as one of the "Маршрути", the
@@ -340,12 +348,14 @@ served - hashed assets under `/assets/` for good, the document network-first -
 and never `/api` or `/ws`, because a minute-old arrival time is worse than none
 and a cached session would lie about who is signed in. Offline it opens and says
 the service is not answering, which is the truth: the times come from the socket.
-In private mode the clients instead poll `GET /api/live` every 60 s and
-open no socket: the snapshot is one public body, identical for every rider, so
-there is nothing per user to hold on the server (docs/service.md). A poll that
-answers 304 keeps what is shown, a failed one keeps it and says offline until
-the next round, and the header reads "Live as of HH:MM" from the held
-snapshot's epoch.
+In private mode the clients instead poll `GET /api/live` every 60 s, at once
+and on resume, and open no socket: the snapshot is one public body, identical
+for every rider, so there is nothing per user to hold on the server
+(docs/service.md). A 304 keeps the snapshot held; a failed poll keeps it too,
+says offline and tries again at the next tick. It feeds the map, the stop
+cards and the follow card, and a "Live as of hh:mm" line says how live it is -
+under the private chip on the phone, in the header on the web. It carries no
+user input and holds nothing for a report.
 
 When the service says the vehicles have gone quiet - too few reporting for the
 trips the timetable has under way, see
@@ -493,13 +503,24 @@ Its renderer (`vector_tile_renderer`) cannot read the styles' filters of the
 form `["in", x, ["literal", [...]]]` and would leave out every layer that uses
 one - all land use, parks and forests and most roads - so the app reads the
 style through `basemap_style.dart`, which writes them as the equivalent `match`.
-The one cost of that rule is paid by the locate-me button, which is a
+In private mode the basemap comes from a pack the phone downloads once -
+about 16 MB, every tile the styles draw, the eight style JSONs and the sprite
+set in one `GET /api/tiles/pack` (`mobile/lib/src/map_pack.dart`,
+docs/service.md) - and is drawn with no tile, style or sprite request after;
+the pack lives under the application support directory, so clearing the cache
+empties the rendered pictures but leaves the pack. The one cost of that rule is paid by the locate-me button, which is a
 hand-written channel - AOSP's `LocationManager` on Android, `CoreLocation` on
 iOS - rather than the usual package, which brings Play Services with it; see
 `mobile/README.md`. The app asks for the internet permission, and
 for location on the first press of that button or of Follow. Following sends
 no fix; planning from where you are, rebuilding a followed way and route
-updates send it to the planner.
+updates send it to the planner. In private mode the account sheet offers
+GPS-only on Android: the location then starts from the GPS provider alone,
+with a slower first fix and worse fixes indoors - and switching it off does
+not promise the network provider never runs, only that both are asked as
+usual. iOS has no provider choice, so it offers no switch and cannot promise
+it either. Reporting is off in private mode: the searches a report would send
+never leave the device.
 
 The service needs one line for it: `app://commuterlviv` in `COMMUTERLVIV_ORIGINS`. The
 app is not a web page and has no web origin, and that scheme is one no browser
