@@ -18,8 +18,9 @@ starting at an 8-byte aligned absolute file offset. The manifest says where:
 Keys are paths relative to the tile origin: `tiles/osm-vector/14/9285/5569`,
 `assets/styles/colorful/style.json`, `assets/sprites/base.json`. A key the
 server 404s is left out of `entries` and listed under `missing`, except a
-style: a partial style set fails the build, since that theme would draw no
-basemap.
+style or a sprite: a partial style set fails the build, since that theme would
+draw no basemap, and a partial sprite set would leave dense screens without
+icons.
 """
 import argparse
 import json
@@ -180,14 +181,16 @@ def build(origin, out, bbox=DEFAULT_BBOX, zoom=None):
     if not blobs:
         raise RuntimeError(f"no tile at {origin} in {list(bbox)}: "
                            "nothing to pack")
-    sprites = {}
+    sprites, absent = {}, []
     for name in SPRITES:
         key = f"assets/sprites/{name}"
         body = _get(origin, key)
         if body is None:
-            missing.append(key)
+            absent.append(name)
         else:
             sprites[key] = body
+    if absent:
+        raise RuntimeError(f"sprites missing at {origin}: {', '.join(absent)}")
     glyphs = {}
     for font in GLYPH_FONTS:
         for span in GLYPH_RANGES:

@@ -41,6 +41,12 @@ void main() {
     // still opens as a guest.
     final again = await Api.open();
     expect(again.accountsRequired, isFalse);
+
+    // Another server is another policy until its health answers.
+    expect(await again.setBase('http://127.0.0.1:2'), isTrue);
+    expect(again.accountsRequired, isTrue);
+    final moved = await Api.open();
+    expect(moved.accountsRequired, isTrue);
   });
 
   test('a refusal is told in the server\'s own words', () {
@@ -164,10 +170,10 @@ void main() {
   test(
     'local saved data round-trips on the device, and is never sent',
     () async {
-      expect(api.localSets.sets, isEmpty);
-      expect(api.localSets.pins, isEmpty);
-      expect(api.localSets.places, isEmpty);
-      expect(api.localSets.active, isNull);
+      expect(api.localSets().sets, isEmpty);
+      expect(api.localSets().pins, isEmpty);
+      expect(api.localSets().places, isEmpty);
+      expect(api.localSets().active, isNull);
 
       final made = await api.createLocalSet('Work', ['r1', 'r2']);
       expect(made.name, 'Work');
@@ -179,19 +185,36 @@ void main() {
 
       expect(saved.map((p) => p.name), ['Home']);
       final reopened = await Api.open();
-      expect(reopened.localSets.sets.map((s) => s.name), ['Work']);
-      expect(reopened.localSets.active, made.id);
-      expect(reopened.localSets.pins, ['s1']);
-      expect(reopened.localSets.places.map((p) => p.name), ['Home']);
+      expect(reopened.localSets().sets.map((s) => s.name), ['Work']);
+      expect(reopened.localSets().active, made.id);
+      expect(reopened.localSets().pins, ['s1']);
+      expect(reopened.localSets().places.map((p) => p.name), ['Home']);
 
       await reopened.updateLocalSet(made.id, 'Office', ['r1']);
       await reopened.deleteLocalSet(made.id);
       final dropped = await Api.open();
-      expect(dropped.localSets.sets, isEmpty);
-      expect(dropped.localSets.active, isNull);
-      expect(dropped.localSets.pins, ['s1']);
+      expect(dropped.localSets().sets, isEmpty);
+      expect(dropped.localSets().active, isNull);
+      expect(dropped.localSets().pins, ['s1']);
     },
   );
+
+  test('a guest and an account keep separate local lists', () async {
+    await api.setLocalPins(['g']);
+    await api.setLocalPins(['o'], user: 'olena');
+    await api.setLocalPins(['u'], user: 'олена');
+
+    expect(api.localSets().pins, ['g']);
+    expect(api.localSets(user: 'olena').pins, ['o']);
+    expect(api.localSets(user: 'олена').pins, ['u']);
+    expect(Api.localSetsKeyFor('olena'), isNot(Api.localSetsKey));
+    expect(Api.localSetsKeyFor(''), Api.localSetsKey);
+
+    await api.clearLocalSets(user: 'olena');
+    expect(api.localSets(user: 'olena').pins, isEmpty);
+    expect(api.localSets().pins, ['g']);
+    expect(api.localSets(user: 'олена').pins, ['u']);
+  });
 
   test('liveSnapshot reads the epoch body, and null on a 304', () async {
     final heldBody = _snapshotBody();

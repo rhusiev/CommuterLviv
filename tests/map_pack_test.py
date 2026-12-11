@@ -35,11 +35,11 @@ STYLE = {"version": 8,
 
 def _files(missing=()):
     """The origin's files: a version, every style, the sources' tiles and
-    two of the three sprites; whatever is in `missing` 404s instead."""
+    the four sprites; whatever is in `missing` 404s instead."""
     files = {"/version": b"1723"}
     for sid in map_pack.STYLE_IDS:
         files[f"/assets/styles/{sid}/style.json"] = json.dumps(STYLE).encode()
-    for name in ("base.json", "base.png", "base@2x.json"):
+    for name in map_pack.SPRITES:
         files[f"/assets/sprites/{name}"] = f"sprite {name}".encode()
     for font in map_pack.GLYPH_FONTS:
         for span in map_pack.GLYPH_RANGES:
@@ -59,9 +59,8 @@ def _files(missing=()):
 @pytest.fixture
 def origin():
     """A tile origin holding `_files`, as a base URL; one tile and one
-    sprite 404."""
-    with _serve(_files(missing=(MISSING_TILE, "assets/sprites/base@2x.png",
-                                  MISSING_GLYPH))) as url:
+    glyph 404."""
+    with _serve(_files(missing=(MISSING_TILE, MISSING_GLYPH))) as url:
         yield url
 
 
@@ -108,8 +107,7 @@ def test_the_pack_reads_back_every_entry_8_aligned(origin, tmp_path):
     assert found["sources"] == {"osm-vector": {"minzoom": 0, "maxzoom": 1},
                                 "landcover-vector": {"minzoom": 0,
                                                      "maxzoom": 0}}
-    assert found["missing"] == [MISSING_GLYPH,
-                                  "assets/sprites/base@2x.png", MISSING_TILE]
+    assert found["missing"] == [MISSING_GLYPH, MISSING_TILE]
     assert "assets/glyphs/noto_sans_regular/0-255.pbf" in found["entries"]
 
     pack = map_pack.read(out)
@@ -228,6 +226,14 @@ def test_a_missing_style_is_refused_not_silently_dropped(tmp_path):
     del files["/assets/styles/colorful-dark/style.json"]
     with _serve(files) as url:
         with pytest.raises(RuntimeError, match="colorful-dark"):
+            map_pack.build(url, tmp_path / "b.bin", BBOX)
+
+
+def test_a_missing_sprite_is_refused_not_silently_dropped(tmp_path):
+    files = _files()
+    del files["/assets/sprites/base@2x.json"]
+    with _serve(files) as url:
+        with pytest.raises(RuntimeError, match="base@2x.json"):
             map_pack.build(url, tmp_path / "b.bin", BBOX)
 
 

@@ -15,7 +15,7 @@ import { LayersPanel } from "./components/LayersPanel";
 import { Menu } from "./components/Menu";
 import { StopSearch } from "./components/StopSearch";
 import { VehicleCard } from "./components/VehicleCard";
-import { ApiError, api, cachedCatalog, catalog as fetchCatalog, catalogTag } from "./lib/api";
+import { ApiError, accountsRequired, api, cachedCatalog, catalog as fetchCatalog, catalogTag } from "./lib/api";
 import { searchMode } from "./lib/mode";
 import { ensureLocalPlanner } from "./lib/offline";
 import { serverPlanner, type Planner } from "./lib/planner";
@@ -219,12 +219,19 @@ export function App() {
   useEffect(() => {
     meRef.current = me;
   }, [me]);
+  const identity =
+    me === undefined ? undefined : guest ? "guest" : me?.username || "guest";
+  const loadedFor = useRef<string | undefined>(undefined);
   useEffect(() => {
-    // Only a change of who is signed in reloads the city; a local save
-    // replaces the `me` object but must not rebuild the map or the catalog.
+    // Load the city once per identity: a local save replaces the `me` object
+    // but must not rebuild the map, and signing out changes only the lists.
+    if (identity === undefined || loadedFor.current === identity) return;
+    const previous = loadedFor.current;
+    loadedFor.current = identity;
+    if (previous !== undefined && identity === "guest") return;
     const who = meRef.current;
     if (who) void loadCatalog(who);
-  }, [me?.username, loadCatalog]);
+  }, [identity, loadCatalog]);
 
   const stopIndex = useIndex(cat?.stops);
 
@@ -493,6 +500,8 @@ export function App() {
   };
 
   const { load } = session;
+  // The private header takes two rows on a phone, so panels start below it
+  const panelTop = priv ? "top-31 lg:top-19" : "top-19";
 
   if (code !== null && !me)
     return <SignIn code={code} onIn={() => void load()} />;
@@ -502,7 +511,21 @@ export function App() {
     ) : (
       <Splash text={notice} onRetry={() => void load()} />
     );
-  if (me === null) return <SignIn code={null} onIn={() => void load()} />;
+  if (me === null)
+    return (
+      <SignIn
+        code={null}
+        onIn={() => void load()}
+        onBack={
+          priv || !accountsRequired()
+            ? () => {
+                openTab("map");
+                void load();
+              }
+            : undefined
+        }
+      />
+    );
   if (!cat)
     return notice === null ? (
       <Splash text={t.loading} />
@@ -516,9 +539,11 @@ export function App() {
       />
     );
 
-  // Top 19 and bottom 20: a panel grows with what it holds down to the tab bar,
-  // rather than standing full height around one line
-  const tall = "max-h-[calc(100%-9.75rem)]";
+  // A panel grows with what it holds down to the tab bar, rather than standing
+  // full height around one line. The private header adds a phone row.
+  const tall = priv
+    ? "max-h-[calc(100%-12.75rem)] lg:max-h-[calc(100%-9.75rem)]"
+    : "max-h-[calc(100%-9.75rem)]";
   // On a phone the other tabs' panels span the width, so the map's corner
   // controls would only show blurred through them
   const mapOnly = tab === "map" ? "" : "max-sm:hidden";
@@ -569,6 +594,7 @@ export function App() {
         traffic={traffic}
         theme={theme}
         covered={tab !== "map" && !lineOpen}
+        privateMode={priv}
       />
       {held && (
         <HoldMenu
@@ -600,8 +626,18 @@ export function App() {
         />
       )}
 
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start gap-2 p-3">
-        <div className="pointer-events-auto min-w-0 flex-1 sm:max-w-sm">
+      <header
+        className={`pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start gap-2 p-3 ${
+          priv ? "flex-wrap" : ""
+        }`}
+      >
+        <div
+          className={`pointer-events-auto min-w-0 ${
+            priv
+              ? "basis-full lg:basis-0 lg:flex-1 lg:max-w-sm"
+              : "flex-1 sm:max-w-sm"
+          }`}
+        >
           <StopSearch
             catalog={cat}
             onGo={showStop}
@@ -694,7 +730,7 @@ export function App() {
         </div>
       )}
 
-      <div className="pointer-events-none absolute inset-x-3 top-19 z-40 flex flex-col items-center gap-2 max-sm:right-16">
+      <div className={`pointer-events-none absolute inset-x-3 ${panelTop} z-40 flex flex-col items-center gap-2 max-sm:right-16`}>
         {notice !== null ? (
           <Banner tone="error" text={notice} onClose={() => setNotice(null)} />
         ) : (
@@ -714,7 +750,7 @@ export function App() {
       {tab === "plan" && (
         <aside
           ref={panel}
-          className={`panel absolute right-3 top-19 z-20 w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto p-3 ${tall}`}
+          className={`panel absolute right-3 ${panelTop} z-20 w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto p-3 ${tall}`}
         >
           <JourneyPanel
             catalog={cat}
@@ -745,7 +781,7 @@ export function App() {
 
       {tab === "mine" && (
         <section
-          className={`panel absolute left-3 right-3 top-19 z-20 mx-auto max-w-lg overflow-y-auto p-4 ${tall}`}
+          className={`panel absolute left-3 right-3 ${panelTop} z-20 mx-auto max-w-lg overflow-y-auto p-4 ${tall}`}
         >
           <MinePanel
             catalog={cat}
@@ -771,7 +807,7 @@ export function App() {
                 passwordChange={me.password_change ?? false}
                 onOut={session.signOut}
                 guest={session.guest}
-                onSignIn={() => void session.signOut()}
+                onSignIn={session.signIn}
               />
             }
           />
@@ -782,7 +818,7 @@ export function App() {
         <aside
           ref={panel}
           // A folded line is its title alone, so the map shows the line
-          className={`panel absolute left-3 top-19 z-20 w-80 max-w-[calc(100vw-1.5rem)] p-3 ${route !== null && lineFolded ? "" : "bottom-20"}`}
+          className={`panel absolute left-3 ${panelTop} z-20 w-80 max-w-[calc(100vw-1.5rem)] p-3 ${route !== null && lineFolded ? "" : "bottom-20"}`}
         >
           {route === null ? (
             <LinesBrowse

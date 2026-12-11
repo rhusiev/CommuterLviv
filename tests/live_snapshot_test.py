@@ -237,3 +237,24 @@ def test_the_clients_shared_snapshot_fixture():
         (0, [(1, 7, 120, 9), (2, 9, 180, 6)]),
         (1, [(2, 9, 300, 6)]),
     ]
+
+    # The encoder reproduces the same bytes from what the clients read. Cells
+    # are encoded from their centres; the heading byte round-trips through
+    # degrees exactly as the encoder writes it.
+    veh = np.zeros(len(vehicles), state.VEH)
+    veh["id"] = vehicles["id"]
+    veh["route"] = vehicles["route"]
+    veh["lat"] = wire.LAT0 + (vehicles["y"] + 0.5) / wire.SCALE * wire.DLAT
+    veh["lon"] = wire.LON0 + (vehicles["x"] + 0.5) / wire.SCALE * wire.DLON
+    veh["heading"] = vehicles["heading"] * 360.0 / 256.0
+    veh["flags"] = vehicles["flags"]
+    eta = np.array([
+        (stop, r["route"], r["veh"], epoch + int(r["t"]),
+         r["flags"] & snapshot.PLANNED)
+        for stop, arrivals in stops for r in arrivals
+    ], dtype=state.ETA)
+    eta = eta[np.lexsort((eta["t"], eta["stop"]))]
+    start = np.searchsorted(eta["stop"], np.arange(len(stops) + 1))
+    assert snapshot.encode(
+        epoch, tag, state.Positions(epoch, veh),
+        state.Arrivals(epoch, eta, start.astype("i8"))) == body

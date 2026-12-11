@@ -3,7 +3,7 @@ import { accountsRequired, api, cachedCatalog, ApiError } from "./api";
 import { t } from "./i18n";
 import { loadWatched, saveWatched } from "./lines";
 import { searchMode } from "./mode";
-import { clearLocalSets, emptySets, loadLocalSets, saveLocalSets } from "./localSets";
+import { clearLocalSets, loadLocalSets, saveLocalSets } from "./localSets";
 import type { Me, Place, RouteSet, Sets } from "./types";
 
 /** The username last signed in with, kept on the device: private mode asks
@@ -30,7 +30,8 @@ const lastUser = (): string | null => {
  * same shapes: nobody is signed in on an optional-accounts service (a 401),
  * or the network failed but a catalog is held (an offline start). Private
  * mode is always local: it asks `/api/me` for the name and never asks
- * `/api/sets`, `/api/pins` or `/api/places`. `guest` says the account area has nobody to name. */
+ * `/api/sets`, `/api/pins` or `/api/places`. `guest` says no session is signed
+ * in; a remembered name may still be shown beside it. */
 export function useSession(linked: string[] | null) {
   /** Undefined while asking, null when signed out */
   const [me, setMe] = useState<Me | null | undefined>(undefined);
@@ -88,32 +89,22 @@ export function useSession(linked: string[] | null) {
     if (searchMode() === "private") {
       // An account action is allowed privately: know who is signed in, so
       // their name and the sign-in path survive, but keep the lists local.
-      // A refusal or a network failure still leaves a usable guest home.
+      // A refusal or a network failure leaves a guest home, with the
+      // remembered name shown and the lists that name kept on disk.
+      const remembered = lastUser();
       const local = () => {
-        setGuest(lastUser() === null);
-        applyLocal(loadLocalSets(), lastUser() ?? "");
+        setGuest(true);
+        applyLocal(loadLocalSets(remembered), remembered ?? "");
       };
-      return api.me().then(
-        (who) => {
-          try {
-            localStorage.setItem(USER_KEY, who.username);
-          } catch {
-            // the name simply will not survive a reload
-          }
-          setGuest(false);
-          applyLocal(loadLocalSets(), who.username);
-        },
-        (err) => {
-          if (err instanceof ApiError && err.status === 401) {
-            // A remembered name outlasts its session. Stay a guest, so the
-            // account area offers a sign-in, and keep the lists on disk.
-            setGuest(true);
-            applyLocal(loadLocalSets(), lastUser() ?? "");
-            return;
-          }
-          local();
-        },
-      );
+      return api.me().then((who) => {
+        try {
+          localStorage.setItem(USER_KEY, who.username);
+        } catch {
+          // the name simply will not survive a reload
+        }
+        setGuest(false);
+        applyLocal(loadLocalSets(who.username), who.username);
+      }, local);
     }
     return api.me().then((who) => {
       try {
@@ -148,25 +139,35 @@ export function useSession(linked: string[] | null) {
   /** What the lists are kept as when nobody is signed in or private mode is on */
   const keepLocal = useCallback(
     (next: Sets) => {
-      saveLocalSets(next);
-      setMe({ username: lastUser() ?? "", sets: next });
+      // The name on screen owns the lists. An online guest keeps none, so a
+      // stale remembered name cannot take over on its first pin.
+      saveLocalSets(next, me?.username);
+      setMe({ username: me?.username ?? "", sets: next });
     },
-    [],
+    [me?.username],
   );
+
+  /** A guest asks for the sign-in screen without dropping the lists it kept. */
+  const signIn = useCallback(() => setMe(null), []);
 
   const signOut = async () => {
     // Signed out whether or not the request landed
     await api.logout().catch(() => undefined);
+    const name = me?.username ?? "";
     try {
       localStorage.removeItem(USER_KEY);
     } catch {
       // Already gone
     }
     // A signed-in rider's local lists go with them; a guest's own stay.
-    if (!guest) clearLocalSets();
+    if (!guest) clearLocalSets(name);
     if (searchMode() === "private") {
-      applyLocal(guest ? loadLocalSets() : emptySets(), "");
+      applyLocal(loadLocalSets(), "");
       setGuest(true);
+    } else if (!accountsRequired()) {
+      // An optional-account service keeps a guest home behind the sign-in
+      setGuest(true);
+      applyLocal(loadLocalSets(), "");
     } else {
       setMe(null);
       setGuest(false);
@@ -272,6 +273,7 @@ export function useSession(linked: string[] | null) {
     me,
     guest,
     load,
+    signIn,
     signOut,
     failed,
     notice,

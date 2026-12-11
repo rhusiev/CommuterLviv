@@ -408,7 +408,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final Sets sets;
       final bool passwordChange;
       if (_local) {
-        sets = widget.api.localSets;
+        sets = widget.api.localSets(user: widget.username);
         passwordChange = false;
       } else {
         final me = await widget.api.me();
@@ -518,7 +518,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ];
     if (mine.isEmpty && ids.isNotEmpty) {
       if (_local) {
-        await widget.api.setLocalPins(ids);
+        await widget.api.setLocalPins(ids, user: widget.username);
       } else {
         await widget.api.setPins(ids);
       }
@@ -711,7 +711,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (sets == null) return;
     try {
       final saved = _local
-          ? await widget.api.setLocalPlaces(next)
+          ? await widget.api.setLocalPlaces(next, user: widget.username)
           : await widget.api.setPlaces(next);
       if (!mounted) return;
       setState(
@@ -1134,7 +1134,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     try {
       final ids = [for (final i in pins) catalog.stops[i].id];
       if (_local) {
-        await widget.api.setLocalPins(ids);
+        await widget.api.setLocalPins(ids, user: widget.username);
       } else {
         await widget.api.setPins(ids);
       }
@@ -1148,7 +1148,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final sets = _sets;
     if (catalog == null || sets == null) return;
     if (_local) {
-      await widget.api.activateLocalSet(set.id);
+      await widget.api.activateLocalSet(set.id, user: widget.username);
       if (!mounted) return;
       setState(() {
         _routes
@@ -1191,7 +1191,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _changeSets(Future<Object?> Function() change) async {
     try {
       await change();
-      final sets = _local ? widget.api.localSets : await widget.api.sets();
+      final sets = _local
+          ? widget.api.localSets(user: widget.username)
+          : await widget.api.sets();
       if (mounted) setState(() => _sets = sets);
     } on Exception catch (e) {
       _tell(widget.api.failure(e));
@@ -1927,6 +1929,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _linesPage(Catalog catalog) => LinesTab(
     api: widget.api,
+    username: widget.username,
     catalog: catalog,
     sets: _sets,
     local: _local,

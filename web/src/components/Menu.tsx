@@ -40,7 +40,7 @@ export function Menu({
             className="fixed inset-0 cursor-default"
           />
           {/* Opaque: it opens over the map controls, which showed through */}
-          <div className={`panel absolute right-0 z-10 w-52 bg-panel p-2 ${quiet ? "top-9" : "top-12"}`}>{children}</div>
+          <div className={`panel absolute right-0 z-10 max-h-[calc(100dvh-12rem)] w-52 overflow-y-auto overscroll-contain bg-panel p-2 ${quiet ? "top-9" : "top-12"}`}>{children}</div>
         </>
       )}
     </>

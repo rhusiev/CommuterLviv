@@ -174,6 +174,9 @@ class Api {
     _cookies.clear();
     await _prefs.setString(_baseKey, trimmed);
     await _safe.delete(key: _jarKey);
+    // Another server may ask for an account: the last answer was this one's.
+    await _prefs.remove(_accountsKey);
+    _accounts = true;
     for (final key in [_catalogKey, _shapesKey, _streetsKey]) {
       await _prefs.remove(key);
       await _prefs.remove('$key.tag');
@@ -722,15 +725,25 @@ class Api {
       _call('POST', '/api/pins', body: {'pins': stops});
 
   /// Saved data while a guest or in private mode: the same names and
-  /// behaviour as the server's sets, kept as JSON on this device under
-  /// [localSetsKey], and never sent anywhere.
+  /// behaviour as the server's sets, kept as JSON on this device and never
+  /// sent anywhere. A guest keeps the legacy [localSetsKey]; each account
+  /// gets its own suffix, so two riders on one phone never adopt each
+  /// other's lists.
   static const localSetsKey = 'commuterlviv.local.sets';
+
+  static String localSetsKeyFor(String? user) {
+    final name = user?.trim();
+    return name == null || name.isEmpty
+        ? localSetsKey
+        : '$localSetsKey.${Uri.encodeComponent(name)}';
+  }
 
   static const _emptySets = Sets(sets: [], active: null, pins: [], places: []);
 
-  /// What the device holds for a guest or in private mode; empty until kept.
-  Sets get localSets {
-    final raw = _prefs.getString(localSetsKey);
+  /// What the device holds for [user], or for the guest when null; empty
+  /// until kept.
+  Sets localSets({String? user}) {
+    final raw = _prefs.getString(localSetsKeyFor(user));
     if (raw == null) return _emptySets;
     try {
       return Sets.fromJson(jsonDecode(raw) as Map<String, dynamic>);
@@ -739,8 +752,13 @@ class Api {
     }
   }
 
-  Future<void> setLocalSets(Sets sets) =>
-      _prefs.setString(localSetsKey, jsonEncode(sets.toJson()));
+  Future<void> setLocalSets(Sets sets, {String? user}) =>
+      _prefs.setString(localSetsKeyFor(user), jsonEncode(sets.toJson()));
+
+  /// Drops one rider's saved lists, such as on sign-out. No user drops the
+  /// guest's lists.
+  Future<void> clearLocalSets({String? user}) =>
+      _prefs.remove(localSetsKeyFor(user));
 
   Sets _localWith({
     List<RouteSet>? sets,
@@ -748,8 +766,9 @@ class Api {
     bool noActive = false,
     List<String>? pins,
     List<Place>? places,
+    String? user,
   }) {
-    final held = localSets;
+    final held = localSets(user: user);
     return Sets(
       sets: sets ?? held.sets,
       active: noActive ? null : (active ?? held.active),
@@ -759,25 +778,37 @@ class Api {
   }
 
   /// Keeps [pins] on this device, as `setPins` does on the server.
-  Future<void> setLocalPins(List<String> pins) =>
-      setLocalSets(_localWith(pins: pins));
+  Future<void> setLocalPins(List<String> pins, {String? user}) => setLocalSets(
+    _localWith(pins: pins, user: user),
+    user: user,
+  );
 
   /// Keeps [places] on this device, as `setPlaces` does on the server.
-  Future<List<Place>> setLocalPlaces(List<Place> places) async {
-    await setLocalSets(_localWith(places: places));
+  Future<List<Place>> setLocalPlaces(List<Place> places, {String? user}) async {
+    await setLocalSets(
+      _localWith(places: places, user: user),
+      user: user,
+    );
     return places;
   }
 
   /// Saves [routes] as the set [name] on this device.
-  Future<RouteSet> createLocalSet(String name, List<String> routes) async {
-    final held = localSets;
+  Future<RouteSet> createLocalSet(
+    String name,
+    List<String> routes, {
+    String? user,
+  }) async {
+    final held = localSets(user: user);
     final made = RouteSet(
       id: 'local-${DateTime.now().microsecondsSinceEpoch}',
       name: name,
       routes: [...routes],
       ord: held.sets.length,
     );
-    await setLocalSets(_localWith(sets: [...held.sets, made]));
+    await setLocalSets(
+      _localWith(sets: [...held.sets, made], user: user),
+      user: user,
+    );
     return made;
   }
 
@@ -785,9 +816,10 @@ class Api {
   Future<RouteSet> updateLocalSet(
     String id,
     String name,
-    List<String> routes,
-  ) async {
-    final held = localSets;
+    List<String> routes, {
+    String? user,
+  }) async {
+    final held = localSets(user: user);
     final made = RouteSet(
       id: id,
       name: name,
@@ -795,13 +827,17 @@ class Api {
       ord: held.sets.indexWhere((s) => s.id == id),
     );
     await setLocalSets(
-      _localWith(sets: [for (final s in held.sets) s.id == id ? made : s]),
+      _localWith(
+        sets: [for (final s in held.sets) s.id == id ? made : s],
+        user: user,
+      ),
+      user: user,
     );
     return made;
   }
 
-  Future<void> deleteLocalSet(String id) async {
-    final held = localSets;
+  Future<void> deleteLocalSet(String id, {String? user}) async {
+    final held = localSets(user: user);
     final sets = [
       for (final s in held.sets)
         if (s.id != id) s,
@@ -809,14 +845,23 @@ class Api {
     // An explicit null reads as "keep", so clearing the active set takes
     // the flag.
     if (held.active == id) {
-      await setLocalSets(_localWith(sets: sets, noActive: true));
+      await setLocalSets(
+        _localWith(sets: sets, noActive: true, user: user),
+        user: user,
+      );
     } else {
-      await setLocalSets(_localWith(sets: sets));
+      await setLocalSets(
+        _localWith(sets: sets, user: user),
+        user: user,
+      );
     }
   }
 
-  Future<void> activateLocalSet(String? id) => setLocalSets(
-    id == null ? _localWith(noActive: true) : _localWith(active: id),
+  Future<void> activateLocalSet(String? id, {String? user}) => setLocalSets(
+    id == null
+        ? _localWith(noActive: true, user: user)
+        : _localWith(active: id, user: user),
+    user: user,
   );
 
   Future<List<Place>> setPlaces(List<Place> places) async {

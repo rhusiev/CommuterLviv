@@ -124,6 +124,8 @@ type Props = {
   panel: RefObject<HTMLElement | null>;
   /** A click sets a journey end instead of choosing a stop */
   picking: boolean;
+  /** The private header takes two rows on a phone: keep clear of it */
+  privateMode?: boolean;
   onPickPoint: (lat: number, lon: number) => void;
   /** A long press or right click: the point, and where on the page it was */
   onHoldPoint: (at: Held) => void;
@@ -165,6 +167,7 @@ export function MapCanvas(props: Props) {
     traffic,
     theme,
     covered,
+    privateMode,
   } = props;
   const box = useRef<HTMLDivElement>(null);
   const under = useRef<HTMLDivElement>(null);
@@ -793,7 +796,7 @@ export function MapCanvas(props: Props) {
           }
         }}
         title={locating === "denied" ? t.noFix.refused : t.whereAmI}
-        className={`fab absolute right-3 top-19 z-10 ${covered ? "max-sm:hidden" : ""} ${
+        className={`fab absolute ${privateMode ? "right-16 top-31 lg:right-3 lg:top-19" : "right-3 top-19"} z-10 ${covered ? "max-sm:hidden" : ""} ${
           locating === "denied"
             ? "text-slate-600"
             : locating === "on"

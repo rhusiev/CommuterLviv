@@ -681,6 +681,41 @@ void main() {
     await _done(tester, reported);
   });
 
+  testWidgets('a signed-in private home keeps its own local lists', (
+    tester,
+  ) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    final reported = FlutterError.onError!;
+    FlutterError.onError = (e) {
+      if (!e.exceptionAsString().contains('RenderFlex overflowed')) reported(e);
+    };
+    await _pumpHome(
+      tester,
+      catalog: _lineCatalog,
+      shapes: _lineShapes,
+      username: 'olena',
+      prefs: {'commuterlviv.searchMode': 'private'},
+    );
+
+    await tester.tap(find.byTooltip(txt.lines));
+    await tester.pump(_open);
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await pumpUntil(tester, () => tester.any(find.text(_lineStop(0))));
+    await tester.tap(find.text(_lineStop(0)));
+    await tester.pump();
+    await tester.pump(_open);
+    await tester.tap(find.byTooltip(txt.pin));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('commuterlviv.local.sets.olena'), contains('s0'));
+    expect(prefs.getString('commuterlviv.local.sets'), isNull);
+    await pumpQuiet(tester);
+    await _done(tester, reported);
+  });
+
   testWidgets('a guest home asks for no account, and keeps a pin on the '
       'device', (tester) async {
     useLang(Lang.en);

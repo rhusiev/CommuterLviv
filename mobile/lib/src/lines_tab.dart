@@ -38,11 +38,15 @@ class LinesTab extends StatefulWidget {
     required this.onActivated,
     required this.onSets,
     required this.onOpen,
+    this.username,
     required this.recent,
     required this.here,
   });
 
   final Api api;
+
+  /// Null for a guest; names the account whose local lists this is.
+  final String? username;
   final Catalog catalog;
   final Sets? sets;
 
@@ -103,7 +107,7 @@ class _LinesTabState extends State<LinesTab> {
 
   Future<void> _reload() async {
     if (widget.local) {
-      widget.onSets(widget.api.localSets);
+      widget.onSets(widget.api.localSets(user: widget.username));
       return;
     }
     final sets = await widget.api.sets();
@@ -114,8 +118,12 @@ class _LinesTabState extends State<LinesTab> {
     final name = await askName(context, txt.nameSet);
     if (name == null || name.isEmpty) return;
     if (widget.local) {
-      final made = await widget.api.createLocalSet(name, _ids);
-      await widget.api.activateLocalSet(made.id);
+      final made = await widget.api.createLocalSet(
+        name,
+        _ids,
+        user: widget.username,
+      );
+      await widget.api.activateLocalSet(made.id, user: widget.username);
       if (mounted) await _reload();
       return;
     }
@@ -130,7 +138,12 @@ class _LinesTabState extends State<LinesTab> {
 
   Future<void> _update(RouteSet set) async {
     if (widget.local) {
-      await widget.api.updateLocalSet(set.id, set.name, _ids);
+      await widget.api.updateLocalSet(
+        set.id,
+        set.name,
+        _ids,
+        user: widget.username,
+      );
     } else {
       await widget.api.updateSet(set.id, set.name, _ids);
     }
@@ -139,7 +152,7 @@ class _LinesTabState extends State<LinesTab> {
 
   Future<void> _activate(RouteSet set) async {
     if (widget.local) {
-      await widget.api.activateLocalSet(set.id);
+      await widget.api.activateLocalSet(set.id, user: widget.username);
     } else {
       await widget.api.activateSet(set.id);
     }
@@ -151,7 +164,7 @@ class _LinesTabState extends State<LinesTab> {
   /// Every route watched, or none: either way no saved set is.
   Future<void> _pick(bool all) async {
     if (widget.local) {
-      await widget.api.activateLocalSet(null);
+      await widget.api.activateLocalSet(null, user: widget.username);
     } else {
       await widget.api.activateSet(null);
     }

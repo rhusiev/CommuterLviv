@@ -142,6 +142,60 @@ void main() {
     },
   );
 
+  test('a stalled body fails the download, and the next one runs', () async {
+    var requests = 0;
+    respond = (req) async {
+      requests++;
+      if (requests == 1) {
+        final res = req.response;
+        res.headers.contentType = ContentType('application', 'octet-stream');
+        res.contentLength = pack.length;
+        res.add(pack.sublist(0, 8));
+        await res.flush();
+        return;
+      }
+      return reply(req, body: pack, etag: '"p1"');
+    };
+    final store = MapPackStore(dir);
+    final first = store.download(api, stall: const Duration(milliseconds: 100));
+    final second = store.download(api);
+
+    await expectLater(first, throwsA(isA<TimeoutException>()));
+    expect(await second, isTrue);
+    expect(requests, 2);
+    expect(File('${dir.path}/map/pack.bin.tmp').existsSync(), isFalse);
+  });
+
+  test('a request that sends nothing fails on the stall timeout', () async {
+    final never = Completer<void>();
+    respond = (req) => never.future;
+    final store = MapPackStore(dir);
+
+    await expectLater(
+      store.download(api, stall: const Duration(milliseconds: 100)),
+      throwsA(isA<TimeoutException>()),
+    );
+  });
+
+  test('a dropped body leaves no pack and no temp file', () async {
+    respond = (req) async {
+      final res = req.response;
+      res.headers.contentType = ContentType('application', 'octet-stream');
+      res.contentLength = pack.length + 100;
+      res.add(pack);
+      try {
+        await res.close();
+      } on Exception {
+        // the client may close first when the length does not add up
+      }
+    };
+    final store = MapPackStore(dir);
+
+    await expectLater(store.download(api), throwsA(anything));
+    expect(store.holds, isFalse);
+    expect(File('${dir.path}/map/pack.bin.tmp').existsSync(), isFalse);
+  });
+
   test('two downloads at once do not share the temp file', () async {
     final gate = Completer<void>();
     var requests = 0;
