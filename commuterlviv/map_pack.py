@@ -114,10 +114,27 @@ def _sources(styles):
         for name, src in json.loads(body).get("sources", {}).items():
             if src.get("type") != "vector":
                 continue
-            zooms = out.setdefault(name, {"minzoom": 99, "maxzoom": -1})
+            # the style's source id (`versatiles-shortbread`) is not the tile
+            # path (`osm-vector`); read the path from the template it draws
+            path = _tile_path(src) or name
+            zooms = out.setdefault(path, {"minzoom": 99, "maxzoom": -1})
             zooms["minzoom"] = min(zooms["minzoom"], src.get("minzoom", 0))
             zooms["maxzoom"] = max(zooms["maxzoom"], src.get("maxzoom", 14))
     return out
+
+
+def _tile_path(src):
+    """The tile path a style source draws, from `/tiles/<path>/{z}...`; the
+    source id itself may differ (`versatiles-shortbread` draws `osm-vector`)."""
+    tiles = src.get("tiles") or []
+    if not tiles:
+        return None
+    url = str(tiles[0]).split("?")[0]
+    at = url.find("/tiles/")
+    if at < 0:
+        return None
+    rest = url[at + len("/tiles/"):]
+    return rest.split("/{z}")[0] or None
 
 
 def build(origin, out, bbox=DEFAULT_BBOX, zoom=None):
