@@ -4,7 +4,15 @@ import { t } from "../lib/i18n";
 
 /** Sign in, register, or take up an invite. Which of the three the server allows
  * is its `COMMUTERLVIV_REGISTRATION`, read from `/api/health`. */
-export function SignIn({ code, onIn }: { code: string | null; onIn: () => void }) {
+export function SignIn({
+  code,
+  onIn,
+  onBack,
+}: {
+  code: string | null;
+  onIn: () => void;
+  onBack?: () => void;
+}) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
@@ -111,6 +119,16 @@ export function SignIn({ code, onIn }: { code: string | null; onIn: () => void }
             className="w-full text-sm text-slate-500 hover:text-slate-300"
           >
             {joining ? t.haveAccount : t.wantAccount}
+          </button>
+        )}
+
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="w-full text-sm text-slate-400 hover:text-slate-200"
+          >
+            {t.backToMap}
           </button>
         )}
       </form>

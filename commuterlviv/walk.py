@@ -179,9 +179,21 @@ def hill(rise, run):
     return np.exp(-3.5 * (np.abs(s + 0.05) - 0.05))
 
 
+def cos_lat(lat):
+    """The cosine of a latitude in degrees, rounded to 12 decimals.
+
+    The last bit of `cos` differs between glibc, Android's bionic and the
+    web's engines. On a tie between the two directions of one segment that
+    bit picks which way its Tobler seconds run, and a client that plans from
+    the same bundle must pick the same way. A thousandth of a millimetre on
+    the ground is far below anything a coordinate carries.
+    """
+    return round(math.cos(math.radians(lat)), 12)
+
+
 def metres(lat1, lon1, lat2, lon2):
     """Equirectangular distance, exact enough over a city block."""
-    k = math.cos(math.radians((lat1 + lat2) / 2))
+    k = cos_lat((lat1 + lat2) / 2)
     return math.hypot((lat2 - lat1) * LAT_M, (lon2 - lon1) * LAT_M * k)
 
 
@@ -465,7 +477,7 @@ class Walk:
             return self.wall
         # a cell is narrower east to west than north to south, so a join up to
         # `within` long needs more cells across than along
-        across = self.cell * LAT_M * math.cos(math.radians(lat))
+        across = self.cell * LAT_M * cos_lat(lat)
         r = int(within / min(self.cell * LAT_M, across)) + 1
         cy, cx = int(lat / self.cell), int(lon / self.cell)
         found = set()
@@ -508,13 +520,17 @@ class Walk:
             return None
         e = np.concatenate([np.arange(self.start[i], self.start[i + 1]) for i in near])
         u, v = np.repeat(near, np.diff(self.start)[near]), self.to[e]
-        k = LAT_M * math.cos(math.radians(lat))
+        k = LAT_M * cos_lat(lat)
         ux, uy = (self.lon[u] - lon) * k, (self.lat[u] - lat) * LAT_M
         dx, dy = (self.lon[v] - lon) * k - ux, (self.lat[v] - lat) * LAT_M - uy
         t = np.clip(-(ux * dx + uy * dy) / np.maximum(dx * dx + dy * dy, 1e-9), 0, 1)
         dist = np.hypot(ux + t * dx, uy + t * dy)
         walls = self._walls(lat, lon, within)
-        order = np.argsort(dist, kind="stable")
+        # the two directions of one segment tie in exact arithmetic, and the
+        # last bit of a platform's hypot can put one a hair nearer. A
+        # nanometre key makes the order the same in every language; a client
+        # picks the direction, and its Tobler seconds, by the same rule.
+        order = np.argsort(np.round(dist, 9), kind="stable")
         j = None
         for i in order.tolist():
             a, b, f = int(u[i]), int(v[i]), float(t[i])

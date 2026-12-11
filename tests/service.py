@@ -34,7 +34,8 @@ def settings_for(database, origin):
         origins=(origin,), web_base=origin, registration="open", password_change=True,
         session_idle=3600.0, session_max=86400.0, remember_days=1.0,
         trust_proxy=False, build_planner=False, self_tiles=False, photon_url="",
-        places_url="", poll_veh=POLL_S, epoch=EPOCH_S, dev=False, argon2=FAST_ARGON2)
+        places_url="", poll_veh=POLL_S, epoch=EPOCH_S, dev=False, argon2=FAST_ARGON2,
+        require_account=True)
 
 
 def offline(net):

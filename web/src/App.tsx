@@ -9,13 +9,17 @@ import { StopCard } from "./components/StopCard";
 import { HoldMenu, type Held } from "./components/HoldMenu";
 import { Confirm } from "./components/Confirm";
 import { PlaceCard } from "./components/PlaceCard";
-import { AccountSettings } from "./components/AccountSettings";
+import { AccountSettings, PrivateToggle } from "./components/AccountSettings";
 import { MinePanel, type MineSection } from "./components/MinePanel";
 import { LayersPanel } from "./components/LayersPanel";
 import { Menu } from "./components/Menu";
 import { StopSearch } from "./components/StopSearch";
 import { VehicleCard } from "./components/VehicleCard";
-import { api, catalog as fetchCatalog, catalogTag } from "./lib/api";
+import { ApiError, accountsRequired, api, cachedCatalog, catalog as fetchCatalog, catalogTag } from "./lib/api";
+import { searchMode } from "./lib/mode";
+import { ensureLocalPlanner } from "./lib/offline";
+import { serverPlanner, type Planner } from "./lib/planner";
+import type { LocalPlanner } from "./lib/plan/local";
 import { pointLabel, useIndex, usePositions } from "./lib/catalog";
 import { replaces, samePlace, saved, type Shown } from "./lib/places";
 import { loadFlag, loadTheme, saveFlag, saveTheme, type Theme } from "./lib/theme";
@@ -23,6 +27,7 @@ import { RAMP, useTraffic } from "./lib/traffic";
 import { directions, loadRecent, opened as openedLately, saveRecent } from "./lib/lines";
 import { readUrl, TABS, writeUrl, type UrlState } from "./lib/url";
 import { heldFollowed, holdFollowed, type Followed } from "./lib/followed";
+import { clock } from "./lib/eta";
 import { useFollow } from "./lib/useFollow";
 import { takeRenewed, useLive } from "./lib/useLive";
 import { useMapLayers } from "./lib/useMapLayers";
@@ -89,6 +94,8 @@ export function App() {
   const [opened] = useState(readUrl);
   const session = useSession(opened.routes);
   const { me, failed, notice, setNotice, picked, places, keepPlaces } = session;
+  // Read once per load: toggling the mode reloads the page
+  const priv = searchMode() === "private";
   const [cat, setCat] = useState<Catalog | null>(null);
   const [stop, setStop] = useState<number | null>(null);
   const [veh, setVeh] = useState<number | null>(null);
@@ -109,6 +116,24 @@ export function App() {
   const [recent, setRecent] = useState(loadRecent);
   const [allLines, setAllLines] = useState(() => loadFlag(LINES_KEY));
   const planner = usePlanner(tab === "plan", (why) => setNotice(t.noFix[why]));
+  /** Private mode plans from the held bundle, wired here once per city and
+   * kept in memory; without a bundle the server planner stays, the allowlist
+   * refuses the search and the panel says the city is not downloaded */
+  const [localPlanner, setLocalPlanner] = useState<LocalPlanner | null>(null);
+  useEffect(() => {
+    if (!priv || !cat) return;
+    let kept = true;
+    void ensureLocalPlanner(cat).then((got) => {
+      if (kept) setLocalPlanner(got);
+    });
+    return () => {
+      kept = false;
+    };
+  }, [priv, cat]);
+  // Only private mode reads the bundle, and only then is 20 MB fetched and
+  // wired: an online page never pays for it. Flipping the switch downloads it
+  // once, on the reload the switch already does.
+  const panelPlanner: Planner = priv && localPlanner ? localPlanner : serverPlanner;
   const [journey, setJourney] = useState<Journey | null>(null);
   /** Being travelled: it keeps the map, whichever tab is open, and a reload */
   const [followed, setFollowed] = useState<Followed | null>(null);
@@ -138,18 +163,19 @@ export function App() {
   };
 
   const code = JOIN.exec(location.pathname)?.[1] ?? null;
-  const { live, connection, count, quiet } = useLive();
+  const { live, connection, count, quiet, arrivalsAt } = useLive();
   if (!quiet && quietShut) setQuietShut(false);
   // Asked for again every minute, and only while the view is open
   const traffic = useTraffic(jams);
 
   /** The catalog, and everything that waited for it: where the address pointed,
    * the journey followed before the page loaded and the pins from before the
-   * server kept them */
-  const { showPins } = session;
+   * server kept them. A failed fetch still starts from the held catalog, with
+   * the bundle loading in the background; only with neither held is it a note. */
+  const { showPins, guest } = session;
   const loadCatalog = useCallback(
-    (who: Me) =>
-      fetchCatalog().then((got) => {
+    (who: Me | null) => {
+      const wire = (got: Catalog, withPins: boolean) => {
         setCat(got);
         if (takeRenewed()) setInfo(t.renewed);
         const tag = catalogTag();
@@ -164,15 +190,48 @@ export function App() {
           setStop(i);
           setFocus({ lat: got.stops[i]!.lat, lon: got.stops[i]!.lon });
         }
-        const old = carryOldPins(got, who);
-        if (old.length > 0) showPins(old);
-      }, failed),
-    [failed, opened, showPins],
+        // Only where the server keeps them: a guest and private mode keep
+        // their pins on this device
+        if (withPins && who && !priv && !guest) {
+          const old = carryOldPins(got, who);
+          if (old.length > 0) showPins(old);
+        }
+      };
+      return fetchCatalog().then(
+        (got) => wire(got, true),
+        (err) => {
+          const held = cachedCatalog();
+          if (held !== null) {
+            wire(held, false);
+            setInfo(t.offlineCatalog);
+          } else if (err instanceof ApiError) {
+            failed(err);
+          } else {
+            setNotice(t.noCity);
+          }
+        },
+      );
+    },
+    [failed, opened, showPins, priv, guest, setNotice],
   );
 
+  const meRef = useRef(me);
   useEffect(() => {
-    if (me) void loadCatalog(me);
-  }, [me, loadCatalog]);
+    meRef.current = me;
+  }, [me]);
+  const identity =
+    me === undefined ? undefined : guest ? "guest" : me?.username || "guest";
+  const loadedFor = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    // Load the city once per identity: a local save replaces the `me` object
+    // but must not rebuild the map, and signing out changes only the lists.
+    if (identity === undefined || loadedFor.current === identity) return;
+    const previous = loadedFor.current;
+    loadedFor.current = identity;
+    if (previous !== undefined && identity === "guest") return;
+    const who = meRef.current;
+    if (who) void loadCatalog(who);
+  }, [identity, loadCatalog]);
 
   const stopIndex = useIndex(cat?.stops);
 
@@ -441,6 +500,8 @@ export function App() {
   };
 
   const { load } = session;
+  // The private header takes two rows on a phone, so panels start below it
+  const panelTop = priv ? "top-31 lg:top-19" : "top-19";
 
   if (code !== null && !me)
     return <SignIn code={code} onIn={() => void load()} />;
@@ -450,7 +511,21 @@ export function App() {
     ) : (
       <Splash text={notice} onRetry={() => void load()} />
     );
-  if (me === null) return <SignIn code={null} onIn={() => void load()} />;
+  if (me === null)
+    return (
+      <SignIn
+        code={null}
+        onIn={() => void load()}
+        onBack={
+          priv || !accountsRequired()
+            ? () => {
+                openTab("map");
+                void load();
+              }
+            : undefined
+        }
+      />
+    );
   if (!cat)
     return notice === null ? (
       <Splash text={t.loading} />
@@ -464,9 +539,11 @@ export function App() {
       />
     );
 
-  // Top 19 and bottom 20: a panel grows with what it holds down to the tab bar,
-  // rather than standing full height around one line
-  const tall = "max-h-[calc(100%-9.75rem)]";
+  // A panel grows with what it holds down to the tab bar, rather than standing
+  // full height around one line. The private header adds a phone row.
+  const tall = priv
+    ? "max-h-[calc(100%-12.75rem)] lg:max-h-[calc(100%-9.75rem)]"
+    : "max-h-[calc(100%-9.75rem)]";
   // On a phone the other tabs' panels span the width, so the map's corner
   // controls would only show blurred through them
   const mapOnly = tab === "map" ? "" : "max-sm:hidden";
@@ -517,6 +594,7 @@ export function App() {
         traffic={traffic}
         theme={theme}
         covered={tab !== "map" && !lineOpen}
+        privateMode={priv}
       />
       {held && (
         <HoldMenu
@@ -548,8 +626,18 @@ export function App() {
         />
       )}
 
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start gap-2 p-3">
-        <div className="pointer-events-auto min-w-0 flex-1 sm:max-w-sm">
+      <header
+        className={`pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start gap-2 p-3 ${
+          priv ? "flex-wrap" : ""
+        }`}
+      >
+        <div
+          className={`pointer-events-auto min-w-0 ${
+            priv
+              ? "basis-full lg:basis-0 lg:flex-1 lg:max-w-sm"
+              : "flex-1 sm:max-w-sm"
+          }`}
+        >
           <StopSearch
             catalog={cat}
             onGo={showStop}
@@ -559,6 +647,17 @@ export function App() {
             around={around}
           />
         </div>
+        {priv && (
+          <span className="bar pointer-events-auto flex h-10 items-center px-3.5 text-xs text-accent">
+            <span className="sm:hidden">{t.privateShort}</span>
+            <span className="max-sm:hidden">{t.privateChip}</span>
+          </span>
+        )}
+        {priv && arrivalsAt > 0 && (
+          <span className="pointer-events-auto flex h-10 items-center text-xs text-slate-500">
+            {t.liveAsOf(clock(arrivalsAt))}
+          </span>
+        )}
         <span
           className="bar pointer-events-auto ml-auto flex h-10 items-center gap-2 px-3.5 text-xs text-slate-400"
           title={`${t.connection[connection]} - ${t.vehicles(count)}`}
@@ -582,6 +681,7 @@ export function App() {
           lit={allLines || jams}
           onToggle={setLayersOpen}
         >
+          <PrivateToggle />
           <LayersPanel
             lines={allLines}
             onLines={(on) => {
@@ -631,7 +731,7 @@ export function App() {
         </div>
       )}
 
-      <div className="pointer-events-none absolute inset-x-3 top-19 z-40 flex flex-col items-center gap-2 max-sm:right-16">
+      <div className={`pointer-events-none absolute inset-x-3 ${panelTop} z-40 flex flex-col items-center gap-2 max-sm:right-16`}>
         {notice !== null ? (
           <Banner tone="error" text={notice} onClose={() => setNotice(null)} />
         ) : (
@@ -651,10 +751,11 @@ export function App() {
       {tab === "plan" && (
         <aside
           ref={panel}
-          className={`panel absolute right-3 top-19 z-20 w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto p-3 ${tall}`}
+          className={`panel absolute right-3 ${panelTop} z-20 w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto p-3 ${tall}`}
         >
           <JourneyPanel
             catalog={cat}
+            planner={panelPlanner}
             from={planner.from}
             to={planner.to}
             picking={planner.picking}
@@ -681,7 +782,7 @@ export function App() {
 
       {tab === "mine" && (
         <section
-          className={`panel absolute left-3 right-3 top-19 z-20 mx-auto max-w-lg overflow-y-auto p-4 ${tall}`}
+          className={`panel absolute left-3 right-3 ${panelTop} z-20 mx-auto max-w-lg overflow-y-auto p-4 ${tall}`}
         >
           <MinePanel
             catalog={cat}
@@ -699,13 +800,15 @@ export function App() {
             active={session.routeSets.active}
             onActivate={session.routeSets.activate}
             onDelete={session.routeSets.remove}
-            username={me.username}
+            username={me.username || t.guest}
             section={mineSection}
             onSection={setMineSection}
             account={
               <AccountSettings
                 passwordChange={me.password_change ?? false}
                 onOut={session.signOut}
+                guest={session.guest}
+                onSignIn={session.signIn}
               />
             }
           />
@@ -716,7 +819,7 @@ export function App() {
         <aside
           ref={panel}
           // A folded line is its title alone, so the map shows the line
-          className={`panel absolute left-3 top-19 z-20 w-80 max-w-[calc(100vw-1.5rem)] p-3 ${route !== null && lineFolded ? "" : "bottom-20"}`}
+          className={`panel absolute left-3 ${panelTop} z-20 w-80 max-w-[calc(100vw-1.5rem)] p-3 ${route !== null && lineFolded ? "" : "bottom-20"}`}
         >
           {route === null ? (
             <LinesBrowse

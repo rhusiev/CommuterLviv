@@ -5,11 +5,11 @@ export const VERSION = 1;
 export const SNAPSHOT = 0;
 export const DELTA = 1;
 
-const LAT0 = 49.7;
-const LON0 = 23.85;
-const DLAT = 0.3;
-const DLON = 0.45;
-const SCALE = 65535;
+export const LAT0 = 49.7;
+export const LON0 = 23.85;
+export const DLAT = 0.3;
+export const DLON = 0.45;
+export const SCALE = 65535;
 
 /** Where a frame can place a vehicle, as `[west, south, east, north]` */
 export const BOX: [number, number, number, number] = [LON0, LAT0, LON0 + DLON, LAT0 + DLAT];

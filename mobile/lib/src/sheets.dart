@@ -273,6 +273,19 @@ class AccountSheet extends StatefulWidget {
     required this.onFollowAway,
     required this.routeRefresh,
     required this.onRouteRefresh,
+    required this.privateMode,
+    required this.onPrivateMode,
+    required this.guest,
+    required this.onSignIn,
+    this.gpsOnly,
+    this.onGpsOnly,
+    required this.offlineReady,
+    required this.citySize,
+    required this.onDownloadCity,
+    this.mapReady = false,
+    this.mapSize,
+    this.mapBusy = false,
+    this.onDownloadMap,
     required this.onLanguage,
     required this.onSpeed,
     required this.onServer,
@@ -291,6 +304,35 @@ class AccountSheet extends StatefulWidget {
   final ValueChanged<bool> onFollowAway;
   final bool routeRefresh;
   final ValueChanged<bool> onRouteRefresh;
+
+  /// Whether searches run on the device from a downloaded city. The switch
+  /// takes [onPrivateMode], which remounts the app in the new mode.
+  final bool privateMode;
+  final ValueChanged<bool> onPrivateMode;
+
+  /// Without an account everything stays on this device: the sheet says so
+  /// and offers [onSignIn] rather than a way out.
+  final bool guest;
+  final VoidCallback onSignIn;
+
+  /// Whether a private location starts from GPS alone. Null where the
+  /// platform offers no provider choice (iOS), which hides the row.
+  final bool? gpsOnly;
+  final ValueChanged<bool>? onGpsOnly;
+
+  /// Whether an offline city is held, its file of [citySize] such as
+  /// "18.4 MB" when known, and what fetches one when none is.
+  final bool offlineReady;
+  final String? citySize;
+  final VoidCallback onDownloadCity;
+
+  /// Whether the whole basemap is held as one downloaded pack, its size in
+  /// [mapSize], and what fetches it when none is. Shown only in private mode,
+  /// the one that draws from it. Null [onDownloadMap] hides the download row.
+  final bool mapReady;
+  final String? mapSize;
+  final bool mapBusy;
+  final VoidCallback? onDownloadMap;
   final VoidCallback onLanguage;
   final VoidCallback onSpeed;
   final VoidCallback onServer;
@@ -306,6 +348,8 @@ class AccountSheet extends StatefulWidget {
 class _AccountSheetState extends State<AccountSheet> {
   late bool _followAway = widget.followAway;
   late bool _routeRefresh = widget.routeRefresh;
+  late bool _private = widget.privateMode;
+  late bool? _gpsOnly = widget.gpsOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -315,6 +359,75 @@ class _AccountSheetState extends State<AccountSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            SwitchListTile(
+              secondary: const Icon(Icons.privacy_tip_outlined),
+              title: Text(txt.privateMode),
+              subtitle: Text(txt.privateModeHint),
+              value: _private,
+              onChanged: (on) {
+                setState(() => _private = on);
+                widget.onPrivateMode(on);
+              },
+            ),
+            if (widget.guest)
+              ListTile(
+                leading: const Icon(Icons.person_outline),
+                title: Text(txt.guest),
+              ),
+            // The pack the private map draws from: once held, said so; until
+            // then, fetched here. Nowhere else draws from it.
+            if (widget.privateMode)
+              widget.mapReady
+                  ? ListTile(
+                      leading: const Icon(Icons.map_outlined),
+                      title: Text(txt.mapDownloaded),
+                      subtitle: widget.mapSize == null
+                          ? null
+                          : Text(txt.mapOnDevice(widget.mapSize!)),
+                    )
+                  : ListTile(
+                      leading: const Icon(Icons.download_outlined),
+                      title: Text(
+                        widget.mapBusy
+                            ? txt.downloadingMap
+                            : txt.downloadMap(
+                                widget.mapSize ?? txt.mapAboutSize,
+                              ),
+                      ),
+                      subtitle: Text(txt.downloadMapHint),
+                      trailing: widget.mapBusy
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator.adaptive(
+                                strokeWidth: 3,
+                              ),
+                            )
+                          : null,
+                      onTap: widget.mapBusy ? null : widget.onDownloadMap,
+                    ),
+            // GPS alone, where the platform lets the app choose its provider.
+            // Null on iOS, which has no provider choice, hides the row.
+            if (widget.privateMode &&
+                widget.gpsOnly != null &&
+                widget.onGpsOnly != null)
+              SwitchListTile(
+                secondary: const Icon(Icons.satellite_alt_outlined),
+                title: Text(txt.gpsOnly),
+                subtitle: Text(txt.gpsOnlyHint),
+                value: _gpsOnly ?? false,
+                onChanged: (on) {
+                  setState(() => _gpsOnly = on);
+                  widget.onGpsOnly!(on);
+                },
+              ),
+            // Nothing to report in private mode: the searches that a report
+            // would send never leave the device.
+            if (widget.privateMode)
+              ListTile(
+                leading: const Icon(Icons.report_outlined),
+                title: Text(txt.privateNoReports),
+              ),
             ListTile(
               leading: const Icon(Icons.translate),
               title: Text(txt.language),
@@ -338,16 +451,30 @@ class _AccountSheetState extends State<AccountSheet> {
                 widget.onFollowAway(on);
               },
             ),
-            SwitchListTile(
-              secondary: const Icon(Icons.autorenew),
-              title: Text(txt.routeRefresh),
-              subtitle: Text(txt.routeRefreshHint),
-              value: _routeRefresh,
-              onChanged: (on) {
-                setState(() => _routeRefresh = on);
-                widget.onRouteRefresh(on);
-              },
-            ),
+            // In private mode nothing is searched again on its own: the fix
+            // would leave the device with the search.
+            if (!widget.privateMode)
+              SwitchListTile(
+                secondary: const Icon(Icons.autorenew),
+                title: Text(txt.routeRefresh),
+                subtitle: Text(txt.routeRefreshHint),
+                value: _routeRefresh,
+                onChanged: (on) {
+                  setState(() => _routeRefresh = on);
+                  widget.onRouteRefresh(on);
+                },
+              ),
+            if (!widget.offlineReady)
+              ListTile(
+                leading: const Icon(Icons.download_outlined),
+                title: Text(txt.downloadCity),
+                subtitle: Text(
+                  widget.citySize == null
+                      ? txt.downloadCityHint
+                      : txt.cityOnDevice(widget.citySize!),
+                ),
+                onTap: widget.onDownloadCity,
+              ),
             ListTile(
               leading: const Icon(Icons.dns_outlined),
               title: Text(txt.server),
@@ -361,11 +488,21 @@ class _AccountSheetState extends State<AccountSheet> {
                 onTap: onPassword,
               ),
             const Divider(height: 1),
-            ListTile(
-              leading: Icon(Icons.logout, color: colours.error),
-              title: Text(txt.signOut, style: TextStyle(color: colours.error)),
-              onTap: widget.onOut,
-            ),
+            if (widget.guest)
+              ListTile(
+                leading: const Icon(Icons.login),
+                title: Text(txt.signIn),
+                onTap: widget.onSignIn,
+              )
+            else
+              ListTile(
+                leading: Icon(Icons.logout, color: colours.error),
+                title: Text(
+                  txt.signOut,
+                  style: TextStyle(color: colours.error),
+                ),
+                onTap: widget.onOut,
+              ),
           ],
         ),
       ),

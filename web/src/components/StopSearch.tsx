@@ -7,6 +7,7 @@ import { heldSearched, holdSearched, type Searched } from "../lib/searched";
 import { hereOnce, ONE_FIX, type NoFix } from "../lib/position";
 import type { Catalog, Found, Place } from "../lib/types";
 import { t } from "../lib/i18n";
+import { searchMode } from "../lib/mode";
 import { RouteBadge } from "./RouteBadge";
 
 const LIMIT = 8;
@@ -76,6 +77,14 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
   useEffect(() => {
     const q = query.trim();
     if (near !== null || q.length < MIN_TYPED) return;
+    if (searchMode() === "private") {
+      // The allowlist refuses it, so saying the network failed would lie
+      const slow = window.setTimeout(() => {
+        setFound([]);
+        setWhy(t.placeSearchOff);
+      }, SETTLE);
+      return () => window.clearTimeout(slow);
+    }
     const stop = new AbortController();
     const timer = window.setTimeout(() => {
       api.search(q, stop.signal).then(

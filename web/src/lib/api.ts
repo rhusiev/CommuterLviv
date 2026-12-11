@@ -1,3 +1,4 @@
+import { allows, PrivateRequest, searchMode } from "./mode";
 import { readJson, writeJson } from "./storage";
 import type {
   Catalog,
@@ -47,7 +48,9 @@ function csrf(): string {
 }
 
 async function call<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const unsafe = options.method !== undefined && options.method !== "GET";
+  const method = options.method ?? "GET";
+  if (!allows(searchMode(), method, path)) throw new PrivateRequest(method, path);
+  const unsafe = method !== "GET";
   const res = await fetch(BASE + path, {
     ...options,
     credentials: "include",
@@ -67,6 +70,11 @@ async function call<T>(path: string, options: RequestInit = {}): Promise<T> {
 const post = <T>(path: string, body?: unknown) =>
   call<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
+/** What a client asks before anyone is signed in: does the city need an
+ * account? False lets a rider go on as a guest, with nothing synced. */
+let accounts = true;
+export const accountsRequired = () => accounts;
+
 export const api = {
   me: (): Promise<Me> => call("/api/me"),
   login: (username: string, password: string, remember: boolean): Promise<{ sets: Sets }> =>
@@ -85,8 +93,11 @@ export const api = {
       remember,
     }),
   /** The one endpoint readable before sign-in */
-  health: (): Promise<{ registration?: string; tiles?: boolean }> =>
-    call("/api/health"),
+  health: async (): Promise<{ registration?: string; tiles?: boolean; accounts?: boolean }> => {
+    const h = await call<{ registration?: string; tiles?: boolean; accounts?: boolean }>("/api/health");
+    accounts = h.accounts ?? true;
+    return h;
+  },
   logout: () => post<void>("/api/logout"),
   password: (oldPassword: string, newPassword: string) =>
     post<void>("/api/password", { old: oldPassword, new: newPassword }),
@@ -107,6 +118,20 @@ export const api = {
 
   vehicle: (veh: number): Promise<VehicleStops> =>
     call(`/api/vehicle?veh=${veh}`),
+  /** The anonymous live snapshot: one public body per epoch, identical for
+   *  every rider. `call` parses JSON, so this goes through `fetch` directly:
+   *  no query - any is a 400 - and a matching `If-None-Match` is a bodiless
+   *  304, which reads as null and keeps the current data. */
+  liveSnapshot: async (tag?: string): Promise<{ bytes: ArrayBuffer; tag: string | null } | null> => {
+    if (!allows(searchMode(), "GET", "/api/live")) throw new PrivateRequest("GET", "/api/live");
+    const res = await fetch(BASE + "/api/live", {
+      credentials: "include",
+      headers: tag ? { "If-None-Match": tag } : {},
+    });
+    if (res.status === 304) return null;
+    if (!res.ok) throw new ApiError(`/api/live ${res.status}`, res.status);
+    return { bytes: await res.arrayBuffer(), tag: res.headers.get("ETag") };
+  },
   /** The timetabled departures of a route from a stop today, unix seconds */
   departures: (route: number, stop: number): Promise<{ t: number; dep: number[] }> =>
     call(`/api/departures?route=${route}&stop=${stop}`),
@@ -151,6 +176,7 @@ const tags = new Map<string, string>();
 /** Cached in local storage against the service's ETag: the usual request comes
  * back 304 with no body. */
 async function held<T>(path: string, key: string): Promise<T> {
+  if (!allows(searchMode(), "GET", path)) throw new PrivateRequest("GET", path);
   const had = readJson<{ tag: string; data: T }>(key);
   const res = await fetch(BASE + path, {
     credentials: "include",
@@ -173,6 +199,15 @@ async function held<T>(path: string, key: string): Promise<T> {
 const CATALOG = "commuterlviv.catalog";
 
 export const catalog = () => held<Catalog>("/api/catalog", CATALOG);
+
+/** The catalog held on the device, without asking the network: what an
+ * offline start renders from while the bundle loads in the background. */
+export function cachedCatalog(): Catalog | null {
+  const held = readJson<{ tag: string; data: Catalog }>(CATALOG);
+  return held && Array.isArray(held.data?.routes) && Array.isArray(held.data?.stops)
+    ? held.data
+    : null;
+}
 
 /** Which catalog this page holds, once it holds one */
 export const catalogTag = () => tags.get(CATALOG);

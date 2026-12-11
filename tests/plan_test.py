@@ -53,6 +53,20 @@ def test_a_next_stop_further_off_than_any_walk_still_stays_on(planner):
     assert (ride.kind, ride.veh, ride.b) == ("ride", VEH, _stop(planner, MIDDLE))
 
 
+def test_a_search_lists_no_later_departures(planner):
+    """The wire carries what to ride, not what could be ridden next: later
+    departures belong to a client that plans from the offline bundle."""
+    from commuterlviv.live.state import Arrivals
+
+    end = city._point(city.LENGTH)
+    found, _ = planner.search(DOOR, end, Arrivals(NOW), NOW)
+
+    assert found["options"]
+    for opt in found["options"]:
+        for leg in opt["legs"]:
+            assert "later" not in leg
+
+
 def test_a_ride_already_on_board_does_not_weigh_on_the_backups():
     ride = plan.Leg("ride", NOW, NOW + 60, 0, 1, 0, VEH)
     walk = plan.Leg("walk", NOW + 60, NOW + 120, 1, -1)

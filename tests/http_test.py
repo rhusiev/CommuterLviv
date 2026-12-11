@@ -70,6 +70,8 @@ def test_health_is_public_and_says_how_to_register(client):
 
     assert r.status_code == 200
     assert r.json()["registration"] == "open"
+    # what a client asks before anyone is signed in: can it go on as a guest?
+    assert r.json()["accounts"] is True
 
 
 def test_the_data_needs_a_session(client):

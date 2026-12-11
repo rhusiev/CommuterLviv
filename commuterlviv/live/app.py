@@ -16,14 +16,14 @@ import uuid as uuidlib
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.gzip import GZipMiddleware
-from starlette.responses import JSONResponse, Response
+from starlette.responses import (FileResponse, JSONResponse, Response)
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocketDisconnect
 
-from .. import __version__, localtime, network, plan
+from .. import __version__, localtime, map_pack, network, plan
 from ..logs import brief, log
 from . import (auth, db, geocode, hub, journeys, prefs, refresh, reports,
-               security, service, settings)
+               security, service, settings, snapshot)
 
 SESSION_COOKIE = "lp_sess"
 CSRF_COOKIE = "lp_csrf"
@@ -57,6 +57,9 @@ class Guard:
         self.api = security.Bucket(per_minute=600, burst=200)
         self.socket = security.Bucket(per_minute=60, burst=20)
         self.search = security.Bucket(per_minute=60, burst=15)
+        # a search is expensive (half a second of a worker); a guest has no
+        # account to charge, so the address is charged instead
+        self.plan = security.Bucket(per_minute=30, burst=10)
 
     def name(self, base):
         return self.prefix + base
@@ -193,6 +196,37 @@ def protected(handler, unsafe=True):
         if session is None:
             return error("Sign in", 401)
         if unsafe and request.method not in ("GET", "HEAD"):
+            if not g.origin_ok(request):
+                return error("Bad origin", 403)
+            if not g.csrf_ok(request, session):
+                return error("Bad csrf token", 403)
+        resp = await handler(request, session)
+        apply_issue(resp, g, issue, app.settings)
+        return resp
+    return inner
+
+
+def city_data(handler, unsafe=True):
+    """Wrap a city-data handler in rules 1 and 3, and rule 2 where it applies.
+
+    Like `protected`, but a session is only required while `REQUIRE_ACCOUNT`
+    is true. A guest reads nothing held per account: handlers needing a user
+    id take the guest path themselves. Unsafe methods, of which city data has
+    none, keep the origin and CSRF checks where a session exists."""
+    async def inner(request):
+        app = request.app.state
+        g = app.guard
+        if not g.api.take(g.ip(request)):
+            return error("Slow down", 429)
+        session, issue = await resolve(request)
+        if issue == "theft":
+            resp = error("This session was ended for safety; sign in again", 401)
+            g.clear(resp)
+            return resp
+        if session is None:
+            if app.settings.require_account:
+                return error("Sign in", 401)
+        elif unsafe and request.method not in ("GET", "HEAD"):
             if not g.origin_ok(request):
                 return error("Bad origin", 403)
             if not g.csrf_ok(request, session):
@@ -372,6 +406,40 @@ async def vehicle(request, session):
         for r in rows]})
 
 
+def _live_frame(app):
+    """The epoch's snapshot body and tag, serialised once per epoch and then
+    read as-is: the body depends only on the epoch, so every rider gets the
+    same bytes. Single event loop, so no lock; two polls racing on a new
+    epoch only serialise the same state twice."""
+    live = app.svc.live
+    epoch = int(live.arrivals.t)
+    if not epoch:
+        return None
+    if app.live_epoch != epoch:
+        body = snapshot.encode(epoch, live.cat.tag, live.positions,
+                               live.arrivals)
+        app.live_epoch, app.live_body = epoch, body
+        app.live_etag = f'W/"{epoch}-{len(body)}"'
+    return app.live_body, app.live_etag
+
+
+async def live_snapshot(request, session):
+    """The whole city in one binary body per epoch: every vehicle and, per
+    stop, the soonest arrivals. No query - the body is the same for every
+    rider - and nothing is held for a report."""
+    if request.query_params:
+        return error("Live takes no query")
+    framed = _live_frame(request.app.state)
+    if framed is None:
+        return error("The live data is getting ready", 503)
+    body, tag = framed
+    headers = {"ETag": tag,
+               "Cache-Control": "public, max-age=60, stale-while-revalidate=60"}
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304, headers=headers)
+    return Response(body, media_type="application/octet-stream", headers=headers)
+
+
 def _point(raw):
     """A "lat,lon" query parameter, or None; points outside the city's box are
     refused, since the footpath graph ends there."""
@@ -463,6 +531,9 @@ async def journey(request, session):
     app = request.app.state
     if app.planner is None:
         return _no_planner(app)
+    who = session["user_id"] if session is not None else app.guard.ip(request)
+    if not app.guard.plan.take(who):
+        return error("Slow down", 429)
     origin = _origin(request.query_params)
     dest = _point(request.query_params.get("to"))
     if origin is None or dest is None:
@@ -497,6 +568,9 @@ async def journey(request, session):
     if failed is not None:
         return failed
     found, ways = searched
+    if session is None:
+        # a guest holds nothing to report or to draw a backup from
+        return JSONResponse(found)
     rid = app.recent.hold(session["user_id"], {
         "from": origin, "to": dest, "t": found["t"], "asked": asked,
         "speed": speed, "hurry": hurry, "avoid": avoid, "close": close,
@@ -535,6 +609,52 @@ async def departures(request, session):
     now = time.time()
     return JSONResponse({"t": round(now), "dep": planner.departures(
         cat.routes[route], cat.stops[stop], now)})
+
+
+async def offline(request, session):
+    """The static city for offline use: timetable, transfers and the digests
+    they were built from, versioned so the phone swaps it atomically. Wi-Fi
+    fodder, fetched rarely: the ETag names the city, and a match is a
+    bodiless 304."""
+    app = request.app.state
+    planner = app.planner
+    if planner is None:
+        return _no_planner(app)
+    if planner.cat is not app.svc.live.cat:
+        return error("The city is being renewed; try again in a moment", 503)
+    # the tag is over the body without `built`, so a renewal of the trips, the
+    # calendar, the format or the planner's constants changes it
+    tag = planner.offline_tag
+    gz = "gzip" in request.headers.get("accept-encoding", "")
+    etag = tag[:-1] + '-gz\"' if gz else tag
+    headers = {"ETag": etag, "Vary": "Accept-Encoding"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    if gz:
+        headers["Content-Encoding"] = "gzip"
+        return Response(planner.offline_gzip, media_type="application/json",
+                        headers=headers)
+    return Response(planner.offline_body, media_type="application/json",
+                    headers=headers)
+
+
+async def pack(request, session):
+    """The whole basemap in one file: every tile, style and sprite a private
+    client draws with, so one download replaces every per-tile request.
+    Built by `python -m commuterlviv pack` into `data/map-pack.bin`; absent
+    until then. Revalidated on every use, never kept: the body is streamed
+    off disk and a match is a bodiless 304."""
+    try:
+        found = map_pack.read(map_pack.PACK)
+    except FileNotFoundError:
+        return error("No map pack", 404)
+    size = map_pack.PACK.stat().st_size
+    tag = map_pack.etag(found, size)
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304, headers={"ETag": tag})
+    return FileResponse(map_pack.PACK, media_type="application/octet-stream",
+                        headers={"ETag": tag,
+                                 "Cache-Control": "private, no-cache"})
 
 
 async def backup(request, session):
@@ -599,7 +719,10 @@ async def places_near(request, session):
     shortest, longest = PLACE_QUERY
     if len(q) < shortest:
         return JSONResponse({"places": []})
-    if not app.guard.search.take(session["user_id"]):
+    # a guest has no user id; the guard still binds them, by address
+    if not app.guard.search.take(session["user_id"]
+                                 if session is not None
+                                 else app.guard.ip(request)):
         return error("Slow down", 429)
     try:
         found = await asyncio.to_thread(app.geocoder.find, q[:longest])
@@ -685,13 +808,14 @@ async def active(request, session):
 
 
 async def health(request):
-    """Public and deliberately thin; `registration` and `tiles` are here
-    because a client needs both before anyone is signed in."""
+    """Public and deliberately thin; `registration`, `tiles` and `accounts` are
+    here because a client needs them before anyone is signed in."""
     app = request.app.state
     return JSONResponse({"ok": app.svc.live.epochs > 0 or app.svc.polls > 0,
                          "uptime": round(time.time() - app.started, 1),
                          "version": __version__,
                          "registration": app.settings.registration,
+                         "accounts": app.settings.require_account,
                          "tiles": app.settings.self_tiles})
 
 
@@ -720,14 +844,19 @@ async def socket(ws):
     raw = ws.cookies.get(g.name(SESSION_COOKIE))
     session = await auth.load_session(
         app.pool, raw, app.settings.session_idle, app.settings.session_max)
-    if session is None:
+    if session is None and app.settings.require_account:
         await ws.close(code=4401)
         return
     await ws.accept()
+    if session is None:
+        # nothing to recheck: the socket stays until the client goes
+        with contextlib.suppress(WebSocketDisconnect):
+            await app.hub.serve(ws, None, ip=g.ip(ws))
+        return
     watch = asyncio.create_task(expire(ws, app, raw))
     try:
         with contextlib.suppress(WebSocketDisconnect):
-            await app.hub.serve(ws, session["user_id"])
+            await app.hub.serve(ws, session["user_id"], ip=g.ip(ws))
     finally:
         watch.cancel()
         await asyncio.gather(watch, return_exceptions=True)
@@ -755,19 +884,22 @@ def routes():
         Route("/api/logout", protected(logout), methods=["POST"]),
         Route("/api/password", protected(password), methods=["POST"]),
         Route("/api/me", protected(me), methods=["GET"]),
-        Route("/api/catalog", protected(catalog), methods=["GET"]),
-        Route("/api/traffic", protected(traffic_now, unsafe=False)),
-        Route("/api/traffic/streets", protected(traffic_streets, unsafe=False)),
-        Route("/api/shapes", protected(shapes), methods=["GET"]),
-        Route("/api/arrivals", protected(arrivals), methods=["GET"]),
-        Route("/api/vehicle", protected(vehicle), methods=["GET"]),
-        Route("/api/plan", protected(journey), methods=["GET"]),
+        Route("/api/catalog", city_data(catalog), methods=["GET"]),
+        Route("/api/traffic", city_data(traffic_now, unsafe=False)),
+        Route("/api/traffic/streets", city_data(traffic_streets, unsafe=False)),
+        Route("/api/shapes", city_data(shapes), methods=["GET"]),
+        Route("/api/arrivals", city_data(arrivals), methods=["GET"]),
+        Route("/api/vehicle", city_data(vehicle), methods=["GET"]),
+        Route("/api/live", city_data(live_snapshot), methods=["GET"]),
+        Route("/api/plan", city_data(journey), methods=["GET"]),
         Route("/api/report", protected(report), methods=["POST"]),
         Route("/api/backup", protected(backup), methods=["GET"]),
-        Route("/api/departures", protected(departures), methods=["GET"]),
+        Route("/api/departures", city_data(departures), methods=["GET"]),
+        Route("/api/offline", city_data(offline), methods=["GET"]),
+        Route("/api/tiles/pack", city_data(pack), methods=["GET"]),
         Route("/api/pins", protected(pins), methods=["GET", "POST"]),
         Route("/api/places", protected(places), methods=["GET", "POST"]),
-        Route("/api/search", protected(places_near, unsafe=False)),
+        Route("/api/search", city_data(places_near, unsafe=False)),
         Route("/api/sets", protected(sets), methods=["GET", "POST"]),
         Route("/api/sets/active", protected(active), methods=["POST"]),
         Route("/api/sets/{sid:uuid}", protected(one_set),
@@ -806,6 +938,7 @@ def build(st=None, net=None):
         s.hub = hub.Hub(s.svc.live)
         s.planning = asyncio.Semaphore(PLAN_WORKERS)
         s.recent = reports.Recent()
+        s.live_epoch, s.live_body, s.live_etag = 0, b"", ""
         s.tasks = [*await s.svc.start(s.hub), asyncio.create_task(sweeper(s.pool))]
         if s.planner is None and st.build_planner:
             s.tasks.append(asyncio.create_task(
@@ -830,8 +963,27 @@ def build(st=None, net=None):
     # gzip only ever sees complete HTTP responses; the websocket's packed bytes
     # are untouched
     return Starlette(routes=routes(), lifespan=lifespan,
-                     middleware=[Middleware(GZipMiddleware, minimum_size=1024)],
+                     middleware=[Middleware(GZipExcept,
+                                            paths=("/api/tiles/pack",),
+                                            minimum_size=1024)],
                      exception_handlers={BadBodyError: _bad_body})
+
+
+class GZipExcept:
+    """GZip for every HTTP response except the named paths. The map pack is
+    already compressed vector tiles: gzipping it costs a 16 MB pass on the
+    loop and drops the Content-Length a download needs for progress."""
+
+    def __init__(self, app, *, paths=(), minimum_size=1024):
+        self.plain = app
+        self.gzip = GZipMiddleware(app, minimum_size=minimum_size)
+        self.paths = frozenset(paths)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope.get("path") in self.paths:
+            await self.plain(scope, receive, send)
+        else:
+            await self.gzip(scope, receive, send)
 
 
 async def sweeper(pool, every=3600.0):

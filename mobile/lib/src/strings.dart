@@ -57,6 +57,8 @@ class Strings {
     required this.account,
     required this.findStop,
     required this.tryAgain,
+    required this.offlineLabel,
+    required this.privateNoCity,
     required this.filterRoutes,
     required this.clear,
     required this.saveAsSet,
@@ -219,6 +221,23 @@ class Strings {
     required this.followAwayHint,
     required this.routeRefresh,
     required this.routeRefreshHint,
+    required this.privateMode,
+    required this.privateModeHint,
+    required this.privateChip,
+    required this.liveAsOf,
+    required this.gpsOnly,
+    required this.gpsOnlyHint,
+    required this.privateNoReports,
+    required this.downloadCity,
+    required this.downloadCityHint,
+    required this.cityOnDevice,
+    required this.downloadMap,
+    required this.downloadMapHint,
+    required this.mapOnDevice,
+    required this.mapAboutSize,
+    required this.mapDownloaded,
+    required this.downloadingMap,
+    required this.guest,
     required this.routeUpdated,
     required this.followChannel,
     required this.alertChannel,
@@ -295,6 +314,11 @@ class Strings {
   final String account;
   final String findStop;
   final String tryAgain;
+
+  /// Shown while the socket is away and a journey is followed: times are
+  /// the timetable's, not tracked.
+  final String offlineLabel;
+  final String privateNoCity;
   final String filterRoutes;
   final String clear;
   final String saveAsSet;
@@ -499,6 +523,50 @@ class Strings {
   /// Said on the card when that search changed the route
   final String routeUpdated;
 
+  /// The switch that plans on the device from a downloaded city instead of
+  /// asking the server, sending no location, destination or saved data.
+  final String privateMode;
+  final String privateModeHint;
+
+  /// The pill shown over the map while private mode is on.
+  final String privateChip;
+
+  /// Under the private chip, once a snapshot is held: how live the map is.
+  final String Function(String time) liveAsOf;
+
+  /// The switch that starts a private location from GPS alone, Android only.
+  final String gpsOnly;
+  final String gpsOnlyHint;
+
+  /// Said in private mode, where a search leaves nothing to report.
+  final String privateNoReports;
+
+  /// Fetches the offline city the private planner runs on.
+  final String downloadCity;
+  final String downloadCityHint;
+
+  /// The bundle held on this device, of [size] such as "18.4 MB".
+  final String Function(String size) cityOnDevice;
+
+  /// Fetches the whole basemap in one file for private mode.
+  final String Function(String size) downloadMap;
+  final String downloadMapHint;
+
+  /// The pack held on this device, of [size] such as "16.0 MB".
+  final String Function(String size) mapOnDevice;
+
+  /// What the pack's size reads as before it is known: the pack is ~16 MB.
+  final String mapAboutSize;
+
+  /// The pack is held, so the private map draws with no per-tile request.
+  final String mapDownloaded;
+
+  /// The pack is on its way down now.
+  final String downloadingMap;
+
+  /// No account: everything stays on this device and nothing syncs.
+  final String guest;
+
   /// Names of the notification channels, as the phone's settings list them
   final String followChannel;
   final String alertChannel;
@@ -573,6 +641,8 @@ const _en = Strings(
   account: 'Account',
   findStop: 'Find a stop or a place',
   tryAgain: 'Try again',
+  offlineLabel: 'Offline – scheduled times',
+  privateNoCity: 'Private mode: the offline city is not downloaded yet',
   filterRoutes: 'Filter routes',
   clear: 'Clear',
   saveAsSet: 'Save as a set',
@@ -710,7 +780,8 @@ const _en = Strings(
   wholeWalk: 'Walk the whole way',
   follow: 'Follow it',
   followHint:
-      'Says what to do next as you travel. Where you are stays on this phone.',
+      'Says what to do next as you travel. Following sends no location; '
+      'rebuilding the way or route updates do.',
   endFollow: 'End',
   locating: 'Finding where you are',
   walkTo: _enWalkTo,
@@ -732,10 +803,30 @@ const _en = Strings(
   findAnother: 'Find another way',
   planAgain: 'Search again',
   followAway: 'Follow with the app closed',
-  followAwayHint: 'Follows with the screen off and shows the next step in a notification. Your location stays on this phone.',
+  followAwayHint:
+      'Follows with the screen off and shows the next step in a notification.',
   routeRefresh: 'Keep the route updated',
   routeRefreshHint: 'While you follow a journey, searches again every 30 seconds so the way and its times stay current. With this on, your position is sent while following.',
   routeUpdated: 'Route updated',
+  privateMode: 'Private mode',
+  privateModeHint: 'Plans on the device from the downloaded city, sends no location or destination, the map comes from a downloaded pack, nothing syncs.',
+  privateChip: 'Private – planned on this device',
+  liveAsOf: _enLiveAsOf,
+  gpsOnly: 'GPS only',
+  gpsOnlyHint: 'Starts the location from GPS alone: a slower first fix, worse indoors. Android only.',
+  privateNoReports:
+      'Reports are off in private mode. Switch to online to report a search.',
+  downloadCity: 'Download city data',
+  downloadCityHint: 'For plans and times without a connection',
+  cityOnDevice: _enCityOnDevice,
+  downloadMap: _enDownloadMap,
+  downloadMapHint:
+      'The whole basemap in one file, drawn with no per-tile request',
+  mapOnDevice: _enMapOnDevice,
+  mapAboutSize: 'about 16 MB',
+  mapDownloaded: 'Map downloaded',
+  downloadingMap: 'Downloading the map…',
+  guest: 'Guest – nothing is synced',
   followChannel: 'Journey being followed',
   alertChannel: 'When to get off',
   arrived: 'You have arrived',
@@ -763,10 +854,14 @@ const _en = Strings(
 );
 
 String _enUpdateSet(String name) => 'Update “$name”';
+String _enCityOnDevice(String size) => 'City data on this device: $size';
+String _enDownloadMap(String size) => 'Download map ($size)';
+String _enMapOnDevice(String size) => 'Map on this device: $size';
 String _enNothingNearLines(int metres) =>
     'No stop within $metres m of where you are';
 String _enWalkLeg(int m) => 'Walk $m min';
 String _enHereAt(String time) => 'Where I was at $time';
+String _enLiveAsOf(String time) => 'Live as of $time';
 String _enDoubtStuck(String route) => '$route has stood still for over 5 min';
 String _enDoubtSilent(String route) =>
     '$route has stopped reporting where it is';
@@ -874,6 +969,8 @@ const _uk = Strings(
   account: 'Обліковий запис',
   findStop: 'Зупинка або місце',
   tryAgain: 'Спробувати ще',
+  offlineLabel: 'Офлайн — за розкладом',
+  privateNoCity: 'Приватний режим: офлайн-місто ще не завантажено',
   filterRoutes: 'Пошук маршруту',
   clear: 'Очистити',
   saveAsSet: 'Зберегти як набір',
@@ -1011,7 +1108,9 @@ const _uk = Strings(
   quietWhy: 'За розкладом курсує, але транспорту цього маршруту не видно вже годину. Можливо, він не їздить.',
   wholeWalk: 'Пішки весь шлях',
   follow: 'Вести',
-  followHint: 'Підказує, що робити далі, поки ви в дорозі. Де ви є, лишається на цьому телефоні.',
+  followHint:
+      'Підказує, що робити далі, поки ви в дорозі. Супровід не надсилає ваше '
+      'місце; його надсилають перебудова шляху та оновлення маршруту.',
   endFollow: 'Завершити',
   locating: 'Визначаємо, де ви',
   walkTo: _ukWalkTo,
@@ -1033,10 +1132,29 @@ const _uk = Strings(
   findAnother: 'Знайти інший шлях',
   planAgain: 'Шукати знову',
   followAway: 'Супровід із закритим застосунком',
-  followAwayHint: 'Супроводжує з вимкненим екраном і показує наступний крок у сповіщенні. Де ви є, лишається на цьому телефоні.',
+  followAwayHint:
+      'Супроводжує з вимкненим екраном і показує наступний крок у '
+      'сповіщенні.',
   routeRefresh: 'Тримати маршрут актуальним',
   routeRefreshHint: 'Під час супроводу шукає знову кожні 30 секунд, щоб маршрут і час були актуальні. Коли це увімкнено, позиція надсилається під час супроводу.',
   routeUpdated: 'Маршрут оновлено',
+  privateMode: 'Приватний режим',
+  privateModeHint: 'Планує на пристрої із завантаженого міста, не надсилає місце чи напрямок, мапа — із завантаженого пакета, нічого не синхронізується.',
+  privateChip: 'Приватно — сплановано на цьому пристрої',
+  liveAsOf: _ukLiveAsOf,
+  gpsOnly: 'Лише GPS',
+  gpsOnlyHint: 'Визначає місце лише за GPS: перше визначення повільніше, у приміщенні гірше. Лише Android.',
+  privateNoReports: 'У приватному режимі звіти вимкнено. Щоб повідомити про пошук, перейдіть в онлайн-режим.',
+  downloadCity: 'Завантажити дані міста',
+  downloadCityHint: 'Для планів і часу без зʼєднання',
+  cityOnDevice: _ukCityOnDevice,
+  downloadMap: _ukDownloadMap,
+  downloadMapHint: 'Уся мапа одним файлом, малюється без запитів по тайлах',
+  mapOnDevice: _ukMapOnDevice,
+  mapAboutSize: 'близько 16 МБ',
+  mapDownloaded: 'Мапу завантажено',
+  downloadingMap: 'Завантажуємо мапу…',
+  guest: 'Гість — нічого не синхронізується',
   followChannel: 'Поїздка, яку супроводжують',
   alertChannel: 'Коли виходити',
   arrived: 'Ви на місці',
@@ -1064,10 +1182,14 @@ const _uk = Strings(
 );
 
 String _ukUpdateSet(String name) => 'Оновити «$name»';
+String _ukCityOnDevice(String size) => 'Дані міста на пристрої: $size';
+String _ukDownloadMap(String size) => 'Завантажити мапу ($size)';
+String _ukMapOnDevice(String size) => 'Мапа на пристрої: $size';
 String _ukNothingNearLines(int metres) =>
     'Немає зупинки ближче ніж за $metres м';
 String _ukWalkLeg(int m) => 'Пішки $m хв';
 String _ukHereAt(String time) => 'Моє місце о $time';
+String _ukLiveAsOf(String time) => 'Наживо станом на $time';
 String _ukDoubtStuck(String route) => '$route стоїть понад 5 хв';
 String _ukDoubtSilent(String route) => '$route перестав повідомляти, де він';
 String _ukLastSeen(String ago) => 'Востаннє видно $ago тому';

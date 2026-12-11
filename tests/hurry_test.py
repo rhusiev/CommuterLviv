@@ -81,6 +81,53 @@ def test_a_bus_missed_by_more_than_the_grace_needs_a_hurry_pace(planner):
     assert walk["arr"] <= ride["dep"]
 
 
+class _Stub:
+    """Just the `options` call `hurrying` makes on the profile."""
+    def __init__(self, j):
+        self.j = j
+
+    def options(self, access, now):
+        return [(self.j, ("way",))]
+
+
+def _waved(walk_s, hurry, ride_dep):
+    """A journey walking to stop 7 at `hurry` times `walk_s` and riding a
+    tracked bus that leaves `ride_dep` s after now, 5 s before it gets there."""
+    ride = plan.Leg("ride", ride_dep, ride_dep + 600, 7, 9, "r1", 1, True,
+                    "live")
+    walk = plan.Leg("walk", 0.0, walk_s * hurry - plan.GRACE, -1, 7)
+    return plan.Journey((walk, ride))
+
+
+def test_a_wave_at_the_end_of_a_long_run_is_not_a_hurry_option():
+    # 1000 s of walking at the usual pace, past the 576 s dash cap, and a
+    # tracked bus leaving 5 s before the hurried walk gets there: waving does
+    # not make it a hurry option
+    j = _waved(walk_s=1000.0, hurry=0.5, ride_dep=495.0)
+
+    assert scan._Profile.hurrying(_Stub(j), {7: 1000.0}, 0.5, 0.0, [], 576.0,
+                                  math.inf) == []
+
+
+def test_a_wave_at_the_end_of_a_short_run_is_still_a_hurry_option():
+    j = _waved(walk_s=400.0, hurry=0.5, ride_dep=195.0)
+
+    got = scan._Profile.hurrying(_Stub(j), {7: 400.0}, 0.5, 0.0, [], 576.0,
+                                 math.inf)
+
+    assert len(got) == 1 and got[0][0].hurry
+
+
+def test_a_wave_without_a_hurry_pace_keeps_the_long_walk():
+    # no hurry pace: the walk is the same one the traveller would take anyway
+    j = _waved(walk_s=1000.0, hurry=1.0, ride_dep=995.0)
+
+    got = scan._Profile.hurrying(_Stub(j), {7: 1000.0}, 1.0, 0.0, [], 576.0,
+                                 math.inf)
+
+    assert len(got) == 1 and got[0][0].hurry
+
+
 def test_a_journey_that_loses_to_walking_unhurried_is_not_offered_at_all():
     # five minutes of running to catch a ride reaching the door in 34 minutes,
     # where walking takes 35: unhurried the journey takes 39 and nobody takes

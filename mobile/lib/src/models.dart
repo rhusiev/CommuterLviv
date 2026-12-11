@@ -156,6 +156,13 @@ class RouteSet {
   final String name;
   final List<String> routes;
   final int ord;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'routes': routes,
+    'ord': ord,
+  };
 }
 
 /// A saved place. The name is the identity: one place per name, server-side.
@@ -213,6 +220,13 @@ class Sets {
   final List<String> pins;
 
   final List<Place> places;
+
+  Map<String, Object?> toJson() => {
+    'sets': [for (final s in sets) s.toJson()],
+    'active': active,
+    'pins': pins,
+    'places': [for (final p in places) p.toJson()],
+  };
 }
 
 class Me {
@@ -395,7 +409,8 @@ class Leg {
     backups: backups,
   );
 
-  /// As [Leg.fromJson] reads it, without the backups
+  /// As [Leg.fromJson] reads it, backups kept: a persisted journey still
+  /// offers another way when the ridden one is gone
   Map<String, Object?> toJson() => {
     'kind': kind,
     'dep': dep,
@@ -410,6 +425,7 @@ class Leg {
       for (final p in pts) [p.latitude, p.longitude],
     ],
     'stops': stops,
+    'backups': [for (final b in backups) b.toJson()],
   };
 }
 
@@ -460,6 +476,16 @@ class Backup {
   /// The index in the plan's options of the one riding exactly these rides,
   /// or -1; an older service sends none.
   final int option;
+
+  /// As [Backup.fromJson] reads it: the rides carry no points or backups of
+  /// their own, so a persisted journey stays small
+  Map<String, Object?> toJson() => {
+    'rides': [for (final r in rides) r.toJson()],
+    'arr': arr,
+    'walk': walk,
+    'planned': planned,
+    'option': option,
+  };
 }
 
 /// What a ride rests on: a vehicle being tracked, one on a trip it is yet to set
@@ -537,7 +563,8 @@ class Journey {
         if (catalog.stopAt(i) case final stop?) LatLng(stop.lat, stop.lon),
   ];
 
-  /// As [Journey.fromJson] reads it, without the legs' backups
+  /// As [Journey.fromJson] reads it, the legs' backups kept: a persisted
+  /// journey still offers another way when the ridden one is gone
   Map<String, Object?> toJson() => {
     'dep': dep,
     'arr': arr,

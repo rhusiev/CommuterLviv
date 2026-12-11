@@ -43,6 +43,10 @@ class MainActivity : FlutterActivity(), LocationListener {
     private var asking: MethodChannel.Result? = null
     private var listening = false
 
+    /// The `gpsOnly` the last `start` asked for, kept so a re-listen after
+    /// the permission dialog uses the same providers
+    private var gpsOnly = false
+
     /** Following a journey with the app off the screen was asked for */
     private var away = false
 
@@ -56,10 +60,14 @@ class MainActivity : FlutterActivity(), LocationListener {
             when (call.method) {
                 "start" ->
                     if (granted()) {
+                        gpsOnly = call.argument<Boolean>("gpsOnly") == true
                         result.success(listen())
                     } else {
                         // One request at a time: a second tap while the system
-                        // dialog is up must not leave the first call unanswered
+                        // dialog is up must not leave the first call unanswered.
+                        // The choice is kept, so the re-listen after the grant
+                        // uses the providers this start asked for
+                        gpsOnly = call.argument<Boolean>("gpsOnly") == true
                         asking?.success(false)
                         asking = result
                         ActivityCompat.requestPermissions(this, PERMISSIONS, REQUEST)
@@ -150,11 +158,15 @@ class MainActivity : FlutterActivity(), LocationListener {
     private fun listen(): Boolean {
         if (listening) return true
         // Both providers, because the one that answers first differs indoors
-        // and out, and a fix from either is better than a blank map
-        val providers =
-            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).filter {
-                locations.allProviders.contains(it)
+        // and out, and a fix from either is better than a blank map - unless
+        // GPS-only was asked for, which listens to GPS alone
+        val want =
+            if (gpsOnly) {
+                listOf(LocationManager.GPS_PROVIDER)
+            } else {
+                listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
             }
+        val providers = want.filter { locations.allProviders.contains(it) }
         if (providers.isEmpty()) return false
         try {
             for (provider in providers) {

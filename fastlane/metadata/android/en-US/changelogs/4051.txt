@@ -1,0 +1,4 @@
+- Private mode plans on the phone or web without sending your location or saved lists; the city and map download once
+- Start without an account where allowed; sets, pins and places stay on the device and each rider keeps their own
+- The downloaded city and map survive a reload; live vehicles arrive without a per-rider request and reports are off
+- Walking routes cross fences correctly; A41 no longer stops at Lvivska Politekhnika (65); basemap tiles load again

@@ -142,6 +142,7 @@ class StopSearch extends SearchDelegate<Hit?> {
       (final idle?, _) => idle(context, () => close(context, null)),
       (null, final here?) => _Near(
         here: here,
+        gpsOnly: api.gpsOnly,
         catalog: catalog,
         onPick: pick,
         onSave: onSave,
@@ -204,12 +205,16 @@ Future<void> _saveAs(
 class _Near extends StatelessWidget {
   const _Near({
     required this.here,
+    required this.gpsOnly,
     required this.catalog,
     required this.onPick,
     required this.onSave,
   });
 
   final Here here;
+
+  /// Whether asking starts the location GPS-only, on Android.
+  final bool gpsOnly;
   final Catalog catalog;
   final void Function(Hit hit) onPick;
   final void Function(String name, LatLng at) onSave;
@@ -246,7 +251,7 @@ class _Near extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : null,
-          onTap: waiting ? null : () => unawaited(here.start()),
+          onTap: waiting ? null : () => unawaited(here.start(gpsOnly: gpsOnly)),
         ),
       ],
     );

@@ -1,5 +1,6 @@
 /// Where the phone thinks it is. Nothing is asked of the OS until the button
-/// is pressed, and the fix never leaves the device.
+/// is pressed. Following sends no fix, but planning from here, rebuilding a
+/// followed way and route updates do send it to the server.
 ///
 /// The platform half is hand-written (`MainActivity.kt`, `ios/Runner/Here.swift`)
 /// rather than `geolocator`, which would pull Play services and bar F-Droid.
@@ -56,7 +57,12 @@ class Here extends ChangeNotifier {
   StreamSubscription<dynamic>? _stream;
   bool _first = true;
 
-  Future<LatLng?> start() async {
+  /// Asks the platform for fixes. With [gpsOnly] the Android half listens to
+  /// the GPS provider alone; elsewhere it listens to GPS and network.
+  /// CoreLocation has no provider choice, so the iOS half always starts as
+  /// now. Takes effect on the next start: an ongoing subscription keeps the
+  /// providers it began with.
+  Future<LatLng?> start({bool gpsOnly = false}) async {
     if (state == Locating.on) return fix?.point;
     if (_stream != null) return null;
 
@@ -72,7 +78,7 @@ class Here extends ChangeNotifier {
       },
     );
 
-    if (!await _call('start')) return _deny();
+    if (!await _call('start', {'gpsOnly': gpsOnly})) return _deny();
     return null;
   }
 

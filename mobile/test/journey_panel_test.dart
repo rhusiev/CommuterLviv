@@ -11,6 +11,7 @@ import 'package:commuterlviv/src/api.dart';
 import 'package:commuterlviv/src/hurry_pill.dart';
 import 'package:commuterlviv/src/journey_panel.dart';
 import 'package:commuterlviv/src/models.dart';
+import 'package:commuterlviv/src/planner.dart';
 import 'package:commuterlviv/src/route_badge.dart';
 import 'package:commuterlviv/src/strings.dart';
 
@@ -50,6 +51,7 @@ Future<void> pump(
         body: StatefulBuilder(
           builder: (context, setState) => JourneyPanel(
             api: api,
+            planner: ServerPlanner(api),
             catalog: catalog,
             from: from,
             aboard: aboard,
@@ -794,7 +796,11 @@ void main() {
     await pumpUntil(tester, () => asked.isNotEmpty);
 
     expect(asked.single.path, '/api/plan');
-    expect(asked.single.queryParameters.keys.toSet(), {'veh', 'to', 'speed'});
+    expect(asked.single.queryParameters.keys.toSet(), {
+      'veh',
+      'to',
+      'speed',
+    });
     expect(asked.single.queryParameters['veh'], '12');
   });
 

@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { lang, setLang, t } from "../lib/i18n";
+import { loadPack } from "../lib/mapPack";
+import { searchMode, setSearchMode } from "../lib/mode";
 import { heldClose, holdClose } from "../lib/prefer";
 import { heldRefresh, holdRefresh } from "../lib/refresh";
 import { HURRY_KMH, heldHurry, heldSpeed, holdHurry, holdSpeed } from "../lib/walking";
@@ -7,12 +9,59 @@ import { PasswordForm } from "./PasswordForm";
 import { Speed } from "./Speed";
 import { Toggle } from "./Toggle";
 
+/** The private switch, for the account sheet and the layers menu alike:
+ * plans on this device, sends no location or destination. Toggling reloads
+ * the page, which is the simplest reliable way to rebuild the socket and the
+ * planner. */
+export function PrivateToggle() {
+  const [priv, setPriv] = useState(() => searchMode() === "private");
+  return (
+    <>
+      <Toggle
+        label={t.privateMode}
+        on={priv}
+        onChange={(on) => {
+          setPriv(on);
+          setSearchMode(on ? "private" : "online");
+          location.reload();
+        }}
+      />
+      <p className="px-2 text-xs text-slate-500">{t.privateHint}</p>
+    </>
+  );
+}
+
+/** Whether the basemap pack is on the device, read without asking the
+ * network: private mode draws from it, so the account sheet says whether it
+ * is downloaded. The map tab downloads it; this only reports. */
+function MapPackState() {
+  const [state, setState] = useState<{ size: number } | false | null>(null);
+  useEffect(() => {
+    let kept = true;
+    void loadPack().then((pack) => {
+      if (kept) setState(pack ? { size: pack.size } : false);
+    });
+    return () => {
+      kept = false;
+    };
+  }, []);
+  if (state === null) return null;
+  return (
+    <p className="px-2 text-xs text-slate-500">
+      {state === false ? t.mapNotDownloaded : `${t.mapDownloaded} · ${(state.size / 1e6).toFixed(1)} MB`}
+    </p>
+  );
+}
+
 /** Everything that belongs to the account rather than to the map. Signing out
  * sits below a rule, so it is never the click next to anything else. */
 
 type Props = {
   passwordChange: boolean;
   onOut: () => void;
+  /** Nobody is signed in: the lists live on this device */
+  guest?: boolean;
+  onSignIn?: () => void;
 };
 
 export function AccountSettings(p: Props) {
@@ -26,7 +75,25 @@ export function AccountSettings(p: Props) {
   };
   return (
     <div className="flex flex-col gap-1">
-      <h2 className="px-2 text-xs uppercase tracking-wide text-slate-500">
+      {p.guest ? (
+        <>
+          <p className="px-2 text-xs text-slate-500">{t.guestHint}</p>
+          {p.onSignIn && (
+            <button
+              onClick={p.onSignIn}
+              className="rounded-md px-2 py-1.5 text-left text-sm text-accent hover:bg-raised/70"
+            >
+              {t.signIn}
+            </button>
+          )}
+        </>
+      ) : (
+        searchMode() === "private" && (
+          <p className="px-2 text-xs text-slate-500">{t.syncOff}</p>
+        )
+      )}
+      {searchMode() === "private" && <MapPackState />}
+      <h2 className="mt-1 px-2 text-xs uppercase tracking-wide text-slate-500">
         {t.language}
       </h2>
       {(["uk", "en"] as const).map((l) => (
@@ -89,6 +156,10 @@ export function AccountSettings(p: Props) {
         }}
       />
       <p className="px-2 text-xs text-slate-500">{t.routeRefreshHint}</p>
+      <PrivateToggle />
+      {searchMode() === "private" && (
+        <p className="px-2 text-xs text-slate-500">{t.reportsOff}</p>
+      )}
       {p.passwordChange && <PasswordForm />}
       <hr className="my-1 border-hair" />
       <button

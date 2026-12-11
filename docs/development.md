@@ -74,6 +74,25 @@ Unicode's NFKD, the app with a table written out by hand, since Dart has no NFKD
 `tests/fold_test.py` keeps it equal to Python's NFKD (and rewrites it when run as
 `python3 -m tests.fold_test`), and both clients check every case.
 
+The offline planner's parity contract is `tests/plan_cases.json`: searches on
+the made-up city with the server's answers as the clients must give them,
+planned on the bundle's own rounded city (`commuterlviv/plan/bundled.py`), not
+on the full-precision originals. `tests/plan_cases_test.py` writes it; the
+Dart and TypeScript ports read it. Neither client may guess the service day
+from the runner's clock: a search names its day (midnight and three ISO dates),
+because CI runs in UTC and the city is Kyiv, so `bundleDepartures` and
+`LocalPlanner.plan` take the day explicitly and the app passes the device's
+local one. For a real check,
+`python -m commuterlviv plan --parity OUT --count 200` writes the same file
+from the production data; setting `CLV_PLAN_CASES=OUT` makes both client test
+suites read it instead. Keep a real corpus out of the repository: its bundle
+is about 20 MB. Bit parity needs the latitude cosine rounded to 12 decimals
+(`walk.cos_lat`, `_cosDeg`, `round12`) and edge distances rounded to 9
+decimals for ordering (`attach`): glibc, Android's bionic and browser engines
+differ in `cos`'s and `hypot`'s last bit, and that bit picks the direction of a
+sloped segment on a tie. A one-second walk difference means a tie flipped, not
+that the test should allow a tolerance.
+
 ## The version
 
 **One version line, which the app follows when it changes.**

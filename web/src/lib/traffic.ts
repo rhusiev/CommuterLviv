@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, EPOCH_MS, streets as fetchStreets } from "./api";
+import { searchMode } from "./mode";
 import type { Streets, Traffic } from "./types";
 
 /** How fast the streets are running, for as long as the view is open.
@@ -41,6 +42,8 @@ export function useTraffic(open: boolean): Pace | null {
 
   useEffect(() => {
     if (!open) return;
+    // Private mode sends no traffic watch: the numbers name where vehicles are
+    if (searchMode() === "private") return;
     let gone = false;
     const ask = () => void api.traffic().then((got) => !gone && setNow(got), console.warn);
     ask();

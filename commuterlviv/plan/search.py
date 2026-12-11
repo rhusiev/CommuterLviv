@@ -17,6 +17,9 @@ from .transfers import TRANSFER_CAP, _at_stops, _reach
 
 ROUNDS = 3      # rides per journey; a fourth round costs as much as the first three
 
+# journeys one search offers
+KEEP = 8
+
 # Each walk also capped to this many seconds, in slots of the scan of their
 # own: the earliest arrival alone loses a ride from the door to a slightly
 # faster one behind a long walk. Both caps here are at `walk.SPEED`; a search
@@ -31,7 +34,7 @@ FIRST_WALK = 300.0
 
 
 def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
-             catalog=None, rounds=ROUNDS, keep=8, assess=True, hurry=1.0,
+             catalog=None, rounds=ROUNDS, keep=KEEP, assess=True, hurry=1.0,
              avoid=frozenset(), close=False):
     """Ranked journeys from `origin` to `dest` (both (lat, lon)) leaving at
     `now`, which may be in the future: the vehicles being tracked are still

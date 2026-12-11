@@ -180,6 +180,20 @@ tile reader keys its disk cache by tile and source rather than by URL. The
 web app fetches a style with `cache: "no-cache"` so it sees the new URLs; the
 phone reads the style on every map start.
 
+A client in private mode downloads the whole basemap once, with no later
+per-tile request, from `GET /api/tiles/pack` (see [the basemap in one
+file](service.md#the-basemap-in-one-file)). After every tile refresh, build it
+again from the service container - `deploy/tiles.sh` already knows the origin,
+which is the site with `/tiles` after it:
+
+```sh
+docker compose exec service python -m commuterlviv pack data/map-pack.bin --origin https://commuterlviv.r1a.nl/tiles
+```
+
+It is served from the service volume, about 16 MB measured 2026-12-11, and rebuilt
+when the tile version moves; without it the route is a 404 and private mode
+draws no basemap until one is built.
+
 Neither app is built knowing any of it. The service reports
 `COMMUTERLVIV_SELF_TILES` on `/api/health`, and the web app and the phone app
 both ask before they draw a map - so one web image and one APK work under any
