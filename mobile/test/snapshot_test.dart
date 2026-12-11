@@ -2,6 +2,7 @@
 /// `commuterlviv/live/snapshot.py` writes it.
 library;
 
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -146,5 +147,22 @@ void main() {
       ..add(_body())
       ..addByte(0);
     expect(() => decodeSnapshot(long.toBytes()), throwsFormatException);
+  });
+
+  test('the shared production fixture decodes as the server wrote it', () {
+    final body = File('../tests/snapshot_frame.bin').readAsBytesSync();
+    final s = decodeSnapshot(body);
+
+    expect(s.epoch, 1791180600);
+    expect(s.tag, 'W/"fixture"');
+    expect(s.ids, [7, 9]);
+    expect(s.routes, [3, 4]);
+    expect(s.flags, [1, 12]);
+    final first = s.arrivals[0]!;
+    expect(first.singleWhere((a) => a.veh == 7).planned, isTrue);
+    expect(first.singleWhere((a) => a.veh == 7).doubt, Doubt.silent);
+    expect(first.singleWhere((a) => a.veh == 9).lowFloor, isTrue);
+    expect(first.singleWhere((a) => a.veh == 9).doubt, Doubt.stuck);
+    expect(s.arrivals[1]!.single.t, 1791180600 + 300);
   });
 }
