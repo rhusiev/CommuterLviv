@@ -162,6 +162,8 @@ const en = {
   reportNote:
     "What looks wrong? Optional. The search and the live data it ran on are sent with it.",
   reported: "Reported, thank you",
+  reportsOff: "Reports are off in private mode. Switch to online to report a search.",
+  reportingOff: "Reporting is off in private mode",
   walkLeg: (m: number) => `Walk ${m} min`,
   waitLeg: (m: number) => `Wait ${m} min`,
   rideLeg: (m: number) => `Ride ${m} min`,
@@ -445,6 +447,8 @@ const uk: Strings = {
   reportNote:
     "Що не так? Необов'язково. Разом із цим надсилається пошук і живі дані, за якими його зроблено.",
   reported: "Надіслано, дякуємо",
+  reportsOff: "Звіти вимкнено в приватному режимі. Перемкніться в онлайн, щоб повідомити про пошук.",
+  reportingOff: "Звітування вимкнено в приватному режимі",
   walkLeg: (m: number) => `Пішки ${m} хв`,
   waitLeg: (m: number) => `Чекати ${m} хв`,
   rideLeg: (m: number) => `Їхати ${m} хв`,

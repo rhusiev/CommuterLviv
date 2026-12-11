@@ -368,7 +368,9 @@ switching reloads the page: the reload rebuilds the socket and the planner.
 While it is on a chip reads "Private - planned on this device", no socket
 opens, and no `/api/me`, `/api/sets`, `/api/pins` or `/api/places` call leaves
 - the account's lists are the device's own, and the account area says sync is
-off. The planner is a `LocalPlanner` built from the offline bundle, which
+off. A private search carries no report id, so it cannot be reported: under
+its options the panel says reporting is off, and the account sheet says
+reports are off, with how to switch back online to report one. The planner is a `LocalPlanner` built from the offline bundle, which
 `GET /api/offline` answers with an ETag and the page keeps in IndexedDB
 (database `commuterlviv`, store `offline`), parsed and wired once per city and
 kept in memory - an online page never opens the database. The catalog is asked

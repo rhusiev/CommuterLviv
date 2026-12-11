@@ -139,6 +139,9 @@ export function AccountSettings(p: Props) {
       />
       <p className="px-2 text-xs text-slate-500">{t.routeRefreshHint}</p>
       <PrivateToggle />
+      {searchMode() === "private" && (
+        <p className="px-2 text-xs text-slate-500">{t.reportsOff}</p>
+      )}
       {searchMode() === "private" && <MapPackState />}
       {p.guest ? (
         <>

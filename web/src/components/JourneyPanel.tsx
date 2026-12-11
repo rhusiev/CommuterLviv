@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { api, ApiError } from "../lib/api";
-import { PrivateRequest } from "../lib/mode";
+import { PrivateRequest, searchMode } from "../lib/mode";
 import { pointLabel } from "../lib/catalog";
 import { mins } from "../lib/eta";
 import { t } from "../lib/i18n";
@@ -405,6 +405,9 @@ export function JourneyPanel({
             </button>
           )}
         </p>
+      )}
+      {options !== null && searchMode() === "private" && (
+        <p className="text-xs text-slate-500">{t.reportingOff}</p>
       )}
       {askingNote && (
         <Prompt
