@@ -82,8 +82,13 @@ export function useSession(linked: string[] | null) {
       }
       if (!(err instanceof ApiError) && cachedCatalog() !== null) {
         // Only the first load settles a guest from the held city. A later
-        // failure must not move a signed-in rider onto the guest lists.
-        if (meRef.current === undefined) asGuest();
+        // failure must not move a signed-in rider onto the guest lists, but
+        // Back from a sign-in screen may return a guest where one is allowed.
+        const guestBack =
+          meRef.current === undefined ||
+          (meRef.current === null &&
+            (searchMode() === "private" || !accountsRequired()));
+        if (guestBack) asGuest();
         else setNotice(t.noService);
         return;
       }

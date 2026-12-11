@@ -217,6 +217,39 @@ describe("guest session", () => {
     expect(session().pinIds).toEqual(["g"]);
   });
 
+  test("a failed load after Sign in returns an optional guest home", async () => {
+    localStorage.setItem(
+      "commuterlviv.catalog",
+      JSON.stringify({ tag: '"city-1"', data: { routes: [], stops: [] } }),
+    );
+    let meCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/api/health")) return health(false);
+        if (!url.endsWith("/api/me")) return new Response(null, { status: 204 });
+        meCalls++;
+        if (meCalls === 1) return refused();
+        throw new TypeError("offline");
+      }),
+    );
+    expect(await api.health()).toEqual(expect.objectContaining({ accounts: false }));
+    const { session } = await mounted();
+    expect(session().guest).toBe(true);
+
+    await act(async () => {
+      session().signIn();
+    });
+    expect(session().me).toBeNull();
+
+    await act(async () => {
+      await session().load();
+    });
+    // Signing in needs the network; Back still returns the guest home
+    expect(session().guest).toBe(true);
+    expect(session().me?.username).toBe("");
+  });
+
   test("a later network failure keeps the signed-in lists", async () => {
     setSearchMode("private");
     localStorage.setItem("commuterlviv.lastUser", "olena");
