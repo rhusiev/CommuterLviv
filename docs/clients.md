@@ -348,6 +348,9 @@ served - hashed assets under `/assets/` for good, the document network-first -
 and never `/api` or `/ws`, because a minute-old arrival time is worse than none
 and a cached session would lie about who is signed in. Offline it opens and says
 the service is not answering, which is the truth: the times come from the socket.
+In private mode the clients instead poll `GET /api/live` once per epoch and
+open no socket: the snapshot is one public body, identical for every rider, so
+there is nothing per user to hold on the server (docs/service.md).
 
 When the service says the vehicles have gone quiet - too few reporting for the
 trips the timetable has under way, see
