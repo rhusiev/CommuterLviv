@@ -205,11 +205,19 @@ class MapPackStore {
   Future<bool> download(
     Api api, {
     void Function(int got, int? total)? onProgress,
+    bool retry = true,
   }) async {
     final res = await api.pack(tag);
     if (res.statusCode == 304) {
       await res.drain<void>();
-      return holds;
+      if (await load() != null) return true;
+      // The held file is not one this build reads: forget its tag too, or
+      // every later download is another 304.
+      await forget();
+      if (retry) {
+        return download(api, onProgress: onProgress, retry: false);
+      }
+      return false;
     }
     if (res.statusCode == 404) {
       await res.drain<void>();
@@ -236,9 +244,24 @@ class MapPackStore {
     } finally {
       await out.close();
     }
+    final MapPack? fresh;
+    try {
+      fresh = await MapPack.open(tmp);
+    } on FormatException {
+      await tmp.delete();
+      throw ApiError('The map pack is not one this build reads', 200);
+    }
+    if (fresh == null) {
+      await tmp.delete();
+      throw ApiError('The map pack is empty', 200);
+    }
     await tmp.rename(_file.path);
-    final etag = res.headers.value('etag');
-    if (etag != null) await _tag.writeAsString(etag);
+    // A server or captive portal that sends no ETag must not leave the old
+    // one beside the new file: `holds` would then lie.
+    final tagSaid =
+        res.headers.value('etag') ??
+        'W/"${fresh.manifest['built']}-${await _file.length()}"';
+    await _tag.writeAsString(tagSaid);
     return true;
   }
 

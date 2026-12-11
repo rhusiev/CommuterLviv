@@ -439,12 +439,12 @@ switch is hidden and never runs, and a search with no city downloaded says so
 rather than sending anything.
 
 A server that needs no account lets a rider in as a guest, and an offline
-phone with a cached catalogue goes on as one too: no `/api/me`, no
-`/api/sets`, no pins or places sync. The Mine tab is unchanged, and the
+phone with a cached catalogue goes on as one too: `/api/me` is asked once for
+a name, never `/api/sets`, and pins or places do not sync. The Mine tab is unchanged, and the
 account sheet says "Guest - nothing is synced" with a way to sign in. In
-private mode the app never blocks startup on `/api/me`: it opens from the
-cache even signed out, or says the city is not downloaded yet, with a way to
-sign in or try again.
+private mode the app does not depend on `/api/me`: it opens from the cache
+even signed out, or says the city is not downloaded yet, with a way to sign
+in or try again.
 
 Saved data while a guest or in private mode lives on the device as JSON under
 `commuterlviv.local.sets` in the preferences: the same sets, pins and places

@@ -79,10 +79,10 @@ Snapshot decodeSnapshot(Uint8List buf) {
   }
   final epoch = v.getUint32(5, Endian.little);
   final tagLen = v.getUint8(_head);
-  final tagBytes = buf.sublist(_head + 1, _head + 1 + tagLen);
   if (_head + 1 + tagLen + 4 > buf.length) {
     throw const FormatException('snapshot body ends inside its header');
   }
+  final tagBytes = buf.sublist(_head + 1, _head + 1 + tagLen);
   for (final b in tagBytes) {
     if (b > 127) {
       throw const FormatException('snapshot catalog tag is not ASCII');

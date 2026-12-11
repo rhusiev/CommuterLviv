@@ -139,6 +139,11 @@ void main() {
   test('a body that ends early or runs long is refused', () {
     final short = _body().sublist(0, 20);
     expect(() => decodeSnapshot(short), throwsFormatException);
+    // A tag longer than the body left must be a FormatException, not a
+    // RangeError that escapes the poller.
+    final cut = _body();
+    cut[9] = 200;
+    expect(() => decodeSnapshot(cut), throwsFormatException);
 
     final cutStops = _body().sublist(0, _body().length - 3);
     expect(() => decodeSnapshot(cutStops), throwsFormatException);

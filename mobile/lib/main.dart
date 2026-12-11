@@ -1,6 +1,8 @@
 /// Lviv's buses, on a phone.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
@@ -58,11 +60,27 @@ class _CommuterLvivAppState extends State<CommuterLvivApp> {
     var guest = false;
     String? blocked;
     if (widget.api.searchMode == SearchMode.private) {
+      // An account action is allowed privately: know who is signed in, so
+      // switching back online keeps their sets and places. A refusal or a
+      // network failure still leaves a usable private home from the cache.
+      try {
+        who = (await widget.api.me()).username;
+      } on ApiError catch (e) {
+        if (!e.unauthorised) {
+          // a network failure: the cached city is enough
+        }
+      } on Exception {
+        // ditto
+      }
       try {
         await widget.api.catalog();
-        guest = true;
+        guest = who == null;
       } on Exception catch (e) {
-        blocked = widget.api.failure(e);
+        if (widget.api.holdsCatalog) {
+          guest = who == null;
+        } else {
+          blocked = widget.api.failure(e);
+        }
       }
     } else {
       try {
@@ -104,8 +122,12 @@ class _CommuterLvivAppState extends State<CommuterLvivApp> {
   }
 
   /// The private-mode switch flipped in the account sheet: remount the home
-  /// in the new mode, so everything starts in it.
-  void _modeChanged() => setState(() {});
+  /// in the new mode, so everything starts in it, and ask again whether a
+  /// session is held: a private start does not end one.
+  void _modeChanged() {
+    setState(() {});
+    unawaited(_resume());
+  }
 
   /// A signed-in home signs out to the sign-in screen; a guest home signs in
   /// from it.

@@ -236,3 +236,18 @@ def test_the_tile_path_reads_a_double_tiles_prefix():
     segment before `{z}`, never `tiles/osm-vector`."""
     src = {"tiles": ["https://lviv.test/tiles/tiles/osm-vector/{z}/{x}/{y}?v=1"]}
     assert map_pack._tile_path(src) == "osm-vector"
+
+
+def test_a_large_pack_keeps_its_length_under_gzip(packed_client):
+    """The pack is compressed tiles already; gzip would drop Content-Length
+    and recompress 16 MB on the loop, so the route is exempt."""
+    _signed_in(packed_client, "pack-large")
+    with open(map_pack.PACK, "ab") as f:
+        f.write(b"\0" * 200_000)
+
+    r = packed_client.get("/api/tiles/pack",
+                          headers={"Accept-Encoding": "gzip"})
+
+    assert r.status_code == 200
+    assert "content-encoding" not in r.headers
+    assert int(r.headers["content-length"]) > 200_000

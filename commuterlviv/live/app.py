@@ -963,8 +963,27 @@ def build(st=None, net=None):
     # gzip only ever sees complete HTTP responses; the websocket's packed bytes
     # are untouched
     return Starlette(routes=routes(), lifespan=lifespan,
-                     middleware=[Middleware(GZipMiddleware, minimum_size=1024)],
+                     middleware=[Middleware(GZipExcept,
+                                            paths=("/api/tiles/pack",),
+                                            minimum_size=1024)],
                      exception_handlers={BadBodyError: _bad_body})
+
+
+class GZipExcept:
+    """GZip for every HTTP response except the named paths. The map pack is
+    already compressed vector tiles: gzipping it costs a 16 MB pass on the
+    loop and drops the Content-Length a download needs for progress."""
+
+    def __init__(self, app, *, paths=(), minimum_size=1024):
+        self.plain = app
+        self.gzip = GZipMiddleware(app, minimum_size=minimum_size)
+        self.paths = frozenset(paths)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope.get("path") in self.paths:
+            await self.plain(scope, receive, send)
+        else:
+            await self.gzip(scope, receive, send)
 
 
 async def sweeper(pool, every=3600.0):

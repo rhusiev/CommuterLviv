@@ -165,12 +165,13 @@ class Live extends ChangeNotifier {
   }
 
   /// The held snapshot's vehicles, drawn only for the routes watched - as the
-  /// socket's watch would have sent - while the stops keep every arrival.
+  /// socket's watch would have sent, and none when nothing is watched - while
+  /// the stops keep every arrival.
   void _fill(Snapshot s) {
     final watched = _routes.toSet();
     vehicles.clear();
     for (var i = 0; i < s.n; i++) {
-      if (watched.isNotEmpty && !watched.contains(s.routes[i])) continue;
+      if (!watched.contains(s.routes[i])) continue;
       vehicles[s.ids[i]] = Vehicle(
         route: s.routes[i],
         flags: s.flags[i],

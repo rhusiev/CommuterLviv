@@ -108,7 +108,7 @@ void main() {
       await accepted();
       final epoch = DateTime.now().millisecondsSinceEpoch ~/ 1000 - 30;
       live
-        ..setRoutes([])
+        ..setRoutes([0, 1])
         ..applySnapshot(decodeSnapshot(_snapshot(epoch: epoch, tag: _snapTag)));
 
       expect(live.connection, Connection.live);
@@ -141,8 +141,9 @@ void main() {
     // The stops keep every arrival, watched or not
     expect(live.arrivals.keys, {3, 5});
 
+    // Nothing watched draws nothing, as an empty socket watch sends none
     live.setRoutes([]);
-    expect(live.vehicles.keys, {7, 8});
+    expect(live.vehicles, isEmpty);
   });
 
   test('a snapshot of another catalog renews instead of applying', () async {

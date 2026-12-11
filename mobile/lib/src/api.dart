@@ -420,6 +420,9 @@ class Api {
   /// The ETag of the catalog held, which names the city it describes.
   String? get catalogTag => _prefs.getString('$_catalogKey.tag');
 
+  /// Whether a catalog is on disk, even if this session may not refresh it.
+  bool get holdsCatalog => _prefs.getString(_catalogKey) != null;
+
   Future<Catalog> catalog() async => Catalog.fromJson(
     await _held('/api/catalog', _catalogKey, what: 'The catalog'),
   );
@@ -538,9 +541,13 @@ class Api {
         path,
         headers: {if (tag != null && held != null) 'If-None-Match': tag},
       );
-    } on Exception {
-      // Offline: the request never left, so what is held is what there is
-      if (held != null) return jsonDecode(held) as Map<String, dynamic>;
+    } on Exception catch (e) {
+      // Offline, or a private session the server no longer accepts: the held
+      // city is still the city, and private mode keeps working from it.
+      if (held != null &&
+          (_mode == SearchMode.private || e is SocketException)) {
+        return jsonDecode(held) as Map<String, dynamic>;
+      }
       rethrow;
     }
     if (res.statusCode == 304 && held != null) {

@@ -192,7 +192,7 @@ docker compose exec service python -m commuterlviv pack data/map-pack.bin --orig
 
 It is served from the service volume, about 16 MB measured 2026-12-11, and rebuilt
 when the tile version moves; without it the route is a 404 and private mode
-fetches per tile as before.
+draws no basemap until one is built.
 
 Neither app is built knowing any of it. The service reports
 `COMMUTERLVIV_SELF_TILES` on `/api/health`, and the web app and the phone app
