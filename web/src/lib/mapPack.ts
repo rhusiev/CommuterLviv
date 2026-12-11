@@ -109,8 +109,8 @@ export function parsePackBuffer(buf: ArrayBuffer, tag = ""): Pack {
 /** The entry a `pack://` URL names, or null when it names none. Tiles arrive
  * as `pack://tiles/<source>/<z>/<x>/<y>` and sprites as
  * `pack://sprites/base.json` or `base.png`, which is what MapLibre asks of a
- * `pack://sprites/base` sprite URL. The pack holds no `@2x` sprite JSON, so
- * one asked on a dense screen reads as the plain one. */
+ * `pack://sprites/base` sprite URL. A pack holds both the 1x and 2x sprite
+ * JSON; falling back from one to the other would cut the wrong pixels. */
 export function routePackUrl(url: string, pack: Pack): Uint8Array | null {
   const match = /^pack:\/\/([^?#]*)/.exec(url);
   if (!match) return null;
@@ -118,7 +118,6 @@ export function routePackUrl(url: string, pack: Pack): Uint8Array | null {
   if (rest.startsWith("tiles/")) return pack.entry(rest);
   if (rest.startsWith("sprites/")) {
     const name = rest.slice("sprites/".length);
-    if (name === "base@2x.json") return pack.sprite("base.json");
     if (name === "base" || name === "") return null;
     return pack.sprite(name);
   }

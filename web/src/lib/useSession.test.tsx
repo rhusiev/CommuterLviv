@@ -97,19 +97,19 @@ describe("guest session", () => {
     expect(session().me).not.toBeNull();
   });
 
-  test("private mode never asks who is signed in", async () => {
+  test("private mode asks only who is signed in, never the lists", async () => {
     setSearchMode("private");
     const calls: string[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
         calls.push(url);
-        throw new TypeError("nothing leaves the device");
+        return refused();
       }),
     );
 
     const { session } = await mounted();
-    expect(calls).toEqual([]);
+    expect(calls).toEqual(["/api/me"]);
     expect(session().me).not.toBeNull();
     expect(session().guest).toBe(true);
   });

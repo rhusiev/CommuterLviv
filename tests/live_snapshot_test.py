@@ -215,3 +215,25 @@ def test_the_snapshot_waits_for_the_first_epoch(open_client):
     finally:
         svc.live = real
         app_state.live_epoch = real_epoch
+
+
+def test_the_clients_shared_snapshot_fixture():
+    """`tests/snapshot_frame.bin` is the contract both client decoders read:
+    two vehicles, three arrivals, every flag bit. Do not regenerate it without
+    updating the Dart and TypeScript tests that read the same file."""
+    from pathlib import Path
+
+    from commuterlviv.live import snapshot
+
+    body = (Path(__file__).parent / "snapshot_frame.bin").read_bytes()
+    epoch, tag, vehicles, stops = snapshot.decode(body)
+
+    assert (epoch, tag) == (1791180600, 'W/"fixture"')
+    assert [(int(v["id"]), int(v["route"]), int(v["flags"]))
+            for v in vehicles] == [(7, 3, 1), (9, 4, 12)]
+    assert [(stop, [(int(r["route"]), int(r["veh"]), int(r["t"]),
+                     int(r["flags"])) for r in rows])
+            for stop, rows in stops] == [
+        (0, [(1, 7, 120, 9), (2, 9, 180, 6)]),
+        (1, [(2, 9, 300, 6)]),
+    ]

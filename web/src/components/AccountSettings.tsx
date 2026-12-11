@@ -146,7 +146,7 @@ export function AccountSettings(p: Props) {
       {p.guest ? (
         <>
           <p className="px-2 text-xs text-slate-500">{t.guestHint}</p>
-          {p.onSignIn && searchMode() === "online" && (
+          {p.onSignIn && (
             <button
               onClick={p.onSignIn}
               className="rounded-md px-2 py-1.5 text-left text-sm text-accent hover:bg-raised/70"

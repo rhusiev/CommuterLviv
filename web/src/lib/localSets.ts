@@ -23,3 +23,12 @@ export function loadLocalSets(): Sets {
 export function saveLocalSets(sets: Sets) {
   writeJson(KEY, sets);
 }
+
+/** Drops the device's saved lists, such as on sign-out. */
+export function clearLocalSets(): void {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // storage is off
+  }
+}

@@ -372,7 +372,7 @@ Private mode plans on the device and sends no location or destination. The
 switch sits in the account sheet and in the layers menu, and reads that
 switching reloads the page: the reload rebuilds the socket and the planner.
 While it is on a chip reads "Private - planned on this device", no socket
-opens, and no `/api/me`, `/api/sets`, `/api/pins` or `/api/places` call leaves
+opens, and no `/api/sets`, `/api/pins` or `/api/places` call leaves
 - the account's lists are the device's own, and the account area says sync is
 off. A private search carries no report id, so it cannot be reported: under
 its options the panel says reporting is off, and the account sheet says

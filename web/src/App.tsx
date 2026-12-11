@@ -215,9 +215,16 @@ export function App() {
     [failed, opened, showPins, priv, guest, setNotice],
   );
 
+  const meRef = useRef(me);
   useEffect(() => {
-    if (me) void loadCatalog(me);
-  }, [me, loadCatalog]);
+    meRef.current = me;
+  }, [me]);
+  useEffect(() => {
+    // Only a change of who is signed in reloads the city; a local save
+    // replaces the `me` object but must not rebuild the map or the catalog.
+    const who = meRef.current;
+    if (who) void loadCatalog(who);
+  }, [me?.username, loadCatalog]);
 
   const stopIndex = useIndex(cat?.stops);
 

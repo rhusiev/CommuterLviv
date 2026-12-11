@@ -18,7 +18,7 @@ export function rewriteStyleForPack(style: unknown): StyleSpecification {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const out = JSON.parse(JSON.stringify(style)) as any;
   for (const src of Object.values<{ type?: string; tiles?: string[]; url?: string }>(
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (out.sources ?? {}) as Record<string, any>,
   )) {
     if (src.type !== "vector" || !Array.isArray(src.tiles)) continue;
@@ -58,40 +58,45 @@ export function styleFromPack(themeId: string): StyleSpecification | null {
   return rewriteStyleForPack(raw);
 }
 
-type Params = { url: string };
-type Reply = (err: Error | null, result?: { data: ArrayBuffer }) => void;
+type Params = { url: string; type?: string };
+/** MapLibre 6 waits for a promise: `(params, abort) => Promise<{data}>`. */
+type Answered = Promise<{ data: ArrayBuffer | unknown }>;
 
-const answered = (bytes: Uint8Array | null, url: string, reply: Reply): void => {
-  if (!bytes) {
-    reply(new Error(`no pack entry for ${url}`));
-    return;
+const answered = (bytes: Uint8Array | null, url: string, json: boolean): Answered => {
+  if (!bytes) return Promise.reject(new Error(`no pack entry for ${url}`));
+  // A view of the whole pack: copy, so MapLibre owns exactly these bytes.
+  // A sprite index is read with getJSON, which takes the parsed object.
+  if (json) {
+    return Promise.resolve({
+      data: JSON.parse(new TextDecoder().decode(bytes)) as unknown,
+    });
   }
-  // A view of the whole pack: copy, so MapLibre owns exactly these bytes
-  reply(null, { data: bytes.slice().buffer as ArrayBuffer });
+  return Promise.resolve({ data: bytes.slice().buffer as ArrayBuffer });
 };
 
 /** The `pack://` handler, answering tiles and sprites from `pack`, or from
  * the held pack when none is given (as MapLibre calls it). */
 export const packProtocolHandler =
   (pack?: Pack) =>
-  (params: Params, reply: Reply): void => {
+  (params: Params, _abort?: AbortController): Answered => {
     try {
       const got = pack ?? heldPack();
-      answered(got ? routePackUrl(params.url, got) : null, params.url, reply);
+      const json = /[.]json(?:[?#]|$)/.test(params.url);
+      return answered(got ? routePackUrl(params.url, got) : null, params.url, json);
     } catch (err) {
-      reply(err as Error);
+      return Promise.reject(err);
     }
   };
 
 /** The `packglyphs://` handler, answering glyph ranges the same way. */
 export const glyphProtocolHandler =
   (pack?: Pack) =>
-  (params: Params, reply: Reply): void => {
+  (params: Params, _abort?: AbortController): Answered => {
     try {
       const got = pack ?? heldPack();
-      answered(got ? routeGlyphUrl(params.url, got) : null, params.url, reply);
+      return answered(got ? routeGlyphUrl(params.url, got) : null, params.url, false);
     } catch (err) {
-      reply(err as Error);
+      return Promise.reject(err);
     }
   };
 
@@ -99,8 +104,11 @@ export const glyphProtocolHandler =
 let registered = false;
 
 export function registerPackProtocols(ml: {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  addProtocol: (scheme: string, handler: any) => void;
+  addProtocol: (
+    scheme: string,
+    handler: (params: { url: string; type?: string }, abort: AbortController) =>
+      Promise<{ data: unknown }>,
+  ) => void;
 }): void {
   if (registered) return;
   registered = true;

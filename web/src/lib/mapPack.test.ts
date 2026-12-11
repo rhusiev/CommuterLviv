@@ -100,6 +100,7 @@ function entries(): Record<string, Uint8Array> {
     "assets/styles/colorful/style.json": enc.encode(JSON.stringify(STYLE)),
     "assets/sprites/base.json": enc.encode('{"icon":{}}'),
     "assets/sprites/base.png": enc.encode("png"),
+    "assets/sprites/base@2x.json": enc.encode('{"icon":{"2":true}}'),
     "assets/glyphs/noto_sans_regular/0-255.pbf": enc.encode("glyphs"),
   };
 }
@@ -180,39 +181,40 @@ describe("style rewritten for the pack", () => {
 });
 
 describe("protocol handlers", () => {
-  function answered(
-    handler: (params: { url: string }, reply: (err: Error | null, result?: { data: ArrayBuffer }) => void) => void,
+  async function answered(
+    handler: (params: { url: string; type?: string }) => Promise<{ data: unknown }>,
     url: string,
-  ): Uint8Array {
-    let data: Uint8Array | null = null;
-    let failure: Error | null = null;
-    handler({ url }, (err, result) => {
-      failure = err;
-      data = result ? new Uint8Array(result.data) : null;
-    });
-    if (failure) throw failure;
-    return data!;
+    type?: string,
+  ): Promise<unknown> {
+    const data = (await handler({ url, type })).data;
+    return data instanceof ArrayBuffer ? new Uint8Array(data) : data;
   }
 
-  test("the pack handler answers tiles and sprites", () => {
+  test("the pack handler answers tiles, sprites and parsed JSON", async () => {
     const pack = parsePackBuffer(buildPack(entries()));
     const handle = packProtocolHandler(pack);
-    expect(answered(handle, "pack://tiles/osm-vector/1/0/0")).toEqual(enc.encode("tile-osm"));
-    expect(answered(handle, "pack://tiles/landcover-vector/0/0/0")).toEqual(enc.encode("tile-land"));
-    expect(answered(handle, "pack://sprites/base.json")).toEqual(enc.encode('{"icon":{}}'));
-    expect(answered(handle, "pack://sprites/base.png")).toEqual(enc.encode("png"));
-    // The pack holds no @2x sprite JSON: a dense screen reads the plain one
-    expect(answered(handle, "pack://sprites/base@2x.json")).toEqual(enc.encode('{"icon":{}}'));
+    expect(await answered(handle, "pack://tiles/osm-vector/1/0/0", "arrayBuffer"))
+      .toEqual(enc.encode("tile-osm"));
+    expect(await answered(handle, "pack://tiles/landcover-vector/0/0/0", "arrayBuffer"))
+      .toEqual(enc.encode("tile-land"));
+    expect(await answered(handle, "pack://sprites/base.json", "json"))
+      .toEqual({ icon: {} });
+    expect(await answered(handle, "pack://sprites/base.png", "arrayBuffer"))
+      .toEqual(enc.encode("png"));
+    expect(await answered(handle, "pack://sprites/base@2x.json", "json"))
+      .toEqual({ icon: { 2: true } });
   });
 
-  test("the glyph handler answers ranges, with or without the suffix", () => {
+  test("the glyph handler answers ranges, with or without the suffix", async () => {
     const pack = parsePackBuffer(buildPack(entries()));
     const handle = glyphProtocolHandler(pack);
-    expect(answered(handle, "packglyphs://noto_sans_regular/0-255.pbf")).toEqual(enc.encode("glyphs"));
-    expect(answered(handle, "packglyphs://noto_sans_regular/0-255")).toEqual(enc.encode("glyphs"));
+    expect(await answered(handle, "packglyphs://noto_sans_regular/0-255.pbf"))
+      .toEqual(enc.encode("glyphs"));
+    expect(await answered(handle, "packglyphs://noto_sans_regular/0-255"))
+      .toEqual(enc.encode("glyphs"));
   });
 
-  test("unknown keys fail the request, rather than hanging the map", () => {
+  test("unknown keys fail the request, rather than hanging the map", async () => {
     const pack = parsePackBuffer(buildPack(entries()));
     for (const [handle, url] of [
       [packProtocolHandler(pack), "pack://tiles/osm-vector/9/9/9"],
@@ -220,11 +222,7 @@ describe("protocol handlers", () => {
       [packProtocolHandler(pack), "https://tiles.example/tiles/tiles/osm-vector/1/0/0"],
       [glyphProtocolHandler(pack), "packglyphs://noto_sans_regular/256-511.pbf"],
     ] as const) {
-      let failure: Error | null = null;
-      handle({ url }, (err) => {
-        failure = err;
-      });
-      expect(failure, url).not.toBeNull();
+      await expect(handle({ url }), url).rejects.toThrow();
     }
   });
 
