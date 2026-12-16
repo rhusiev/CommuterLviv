@@ -128,6 +128,9 @@ export function JourneyPanel({
   const reportSaid = current ? reported : null;
   const [askingNote, setAskingNote] = useState(false);
   const held = useRef(fresh(null));
+  /** Newest search asked for: an older answer landing later is dropped, so
+   * turning the timetable off mid-search cannot be overwritten by it */
+  const askSeq = useRef(0);
   /** Unix seconds, or null for now - which is what the service assumes */
   const [at, setAt] = useState<number | null>(null);
   const [prefer, setPrefer] = useState<Prefer>(heldPrefer);
@@ -140,6 +143,7 @@ export function JourneyPanel({
   const [names, setNames] = useState(() => new Map<string, string>());
   // Options found for other ends are not these ends' options
   useEffect(() => {
+    askSeq.current++;
     held.current = fresh(null);
     onShow(null);
   }, [from, to, onShow]);
@@ -149,6 +153,7 @@ export function JourneyPanel({
   /** `leaving` out these types, the ones held unless just changed */
   const search = async (leaving: Mode[] = avoid, useTimetable: boolean = timetable) => {
     if (!from || !to) return;
+    const mine = ++askSeq.current;
     setSearched({ from, to });
     setBusy(true);
     setFailure(null);
@@ -167,10 +172,12 @@ export function JourneyPanel({
         heldClose(),
         useTimetable,
       );
+      if (mine !== askSeq.current) return;
       setFound(got.options);
       setReportable(got.report ?? null);
       held.current = fresh(got);
     } catch (err) {
+      if (mine !== askSeq.current) return;
       setFailure(
         err instanceof PrivateRequest
           ? t.offlineCity
@@ -182,7 +189,7 @@ export function JourneyPanel({
       );
       setFound(null);
     } finally {
-      setBusy(false);
+      if (mine === askSeq.current) setBusy(false);
     }
   };
 
@@ -361,8 +368,9 @@ export function JourneyPanel({
           timetable={timetable}
           onTimetable={(next) => {
             setTimetable(next);
-            // Shown options may rest on what is now left out: ask again
-            if (found !== null) void search(avoid, next);
+            // Shown options may rest on what is now left out: ask again, and
+            // supersede a search still in flight that was asked with it on
+            if (found !== null || busy) void search(avoid, next);
           }}
           onAvoid={(next) => {
             setAvoid(next);

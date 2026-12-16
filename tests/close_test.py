@@ -57,13 +57,13 @@ def test_close_options_keep_every_option_of_a_search_without_them(planner):
 def test_a_report_keeps_what_its_search_left_out_and_whether_it_was_close(tmp_path):
     search = {"from": [49.8, 24.0], "to": [49.81, 24.04], "t": NOW, "asked": NOW,
               "speed": None, "hurry": None, "avoid": frozenset({"tram"}),
-              "close": True, "answer": {"options": []},
+              "close": True, "timetable": False, "answer": {"options": []},
               "arrivals": Arrivals(NOW),
               "cat": SimpleNamespace(tag="t", stops=["s0"], routes=["r1"])}
 
     got = reports.read(tmp_path / reports.write(search, "", "u", tmp_path))
 
-    assert (got["avoid"], got["close"]) == (["tram"], True)
+    assert (got["avoid"], got["close"], got["timetable"]) == (["tram"], True, False)
 
 
 def _tracked(journey, veh=99):
@@ -100,7 +100,8 @@ def test_without_the_timetable_no_ride_rests_on_it(planner):
     found, _ = planner.search(DOOR, end, arrivals, NOW, timetable=False)
 
     assert found["options"]
-    for option in found["options"]:
-        for leg in option["legs"]:
-            if leg["kind"] == "ride":
-                assert leg["confidence"] in ("live", "terminus")
+    rides = [leg for option in found["options"] for leg in option["legs"]
+             if leg["kind"] == "ride"]
+    # tracked rides are still offered; only timetable ones are gone
+    assert rides
+    assert all(leg["confidence"] in ("live", "terminus") for leg in rides)

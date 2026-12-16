@@ -561,8 +561,8 @@ taps "Something looks wrong? Report it" under the options, which sends
 characters. That writes one compressed file to `data/reports/`: the request,
 those arrivals, the catalog's stop and route ids they are indexed by, the answer
 as sent, the version, the account's id and the note. The request holds the
-vehicle types left out and whether close options were asked for since
-2026-11-02. An id is good for one
+vehicle types left out, whether close options were asked for since
+2026-11-02, and whether the timetable was left out. An id is good for one
 report, and only the account that searched can use it, for the report and for
 `/api/backup`; one that has expired is a 404. Past 200 files (`reports.FILES`)
 new reports are a 507 until some are read and deleted.

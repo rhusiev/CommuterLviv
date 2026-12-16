@@ -57,9 +57,9 @@ const trafficRamp = <(double, Color)>[
   (1.6, Color(0xffef4444)),
 ];
 
-/// Null where too little has been seen to say, drawn grey by the layer.
+/// Null where too little has been seen to say: the grey of unmeasured.
 Color? trafficColour(double? ratio) {
-  if (ratio == null) return null;
+  if (ratio == null) return const Color(0xff64748b);
   var (was, colour) = trafficRamp.first;
   if (ratio <= was) return colour;
   for (final (upto, next) in trafficRamp.skip(1)) {
@@ -142,7 +142,7 @@ List<_Band> _bandsOf(List<List<Offset>> lines, Traffic now) {
     if (used[_bands])
       (
         path: paths[_bands],
-        colour: const Color(0xff64748b).withValues(alpha: 0.35),
+        colour: trafficColour(null)!.withValues(alpha: 0.35),
       ),
     for (var band = 0; band < _bands; band++)
       if (used[band])

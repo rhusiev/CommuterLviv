@@ -87,6 +87,7 @@ def write(search, note, user, folder=DIR):
                                     "answer")},
             "avoid": sorted(search.get("avoid", ())),
             "close": search.get("close", False),
+            "timetable": search.get("timetable", True),
             "from": _sent(search["from"])}
     stamp = datetime.datetime.now(localtime.TZ).strftime("%Y%m%d-%H%M%S")
     path = folder / f"{stamp}-{uuid.uuid4().hex[:6]}.npz"

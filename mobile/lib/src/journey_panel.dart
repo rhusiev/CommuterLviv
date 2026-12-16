@@ -100,6 +100,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
   List<Journey>? _options;
   Journey? _shown;
   bool _busy = false;
+  int _searchVersion = 0;
   String? _failed;
 
   /// The id to report the options shown by, and what came of reporting them
@@ -241,8 +242,9 @@ class _JourneyPanelState extends State<JourneyPanel> {
 
   void _toggleTimetable(bool on) {
     setState(() => _timetable = on);
-    // Shown options may rest on what is now left out: ask again
-    if (_options != null) unawaited(_search());
+    // Shown options may rest on what is now left out: ask again, and
+    // supersede a search still in flight that was asked with it on
+    if (_options != null || _busy) unawaited(_search());
   }
 
   void _toggleMode(String mode) {
@@ -259,6 +261,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
     final aboard = widget.aboard;
     final to = widget.to;
     if ((from == null && aboard == null) || to == null) return;
+    final mine = ++_searchVersion;
     setState(() {
       _busy = true;
       _failed = null;
@@ -275,7 +278,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
         close: widget.api.closeOptions,
         timetable: _timetable,
       );
-      if (!mounted) return;
+      if (!mounted || mine != _searchVersion) return;
       setState(() {
         _options = got.options;
         _report = got.report;
@@ -286,16 +289,20 @@ class _JourneyPanelState extends State<JourneyPanel> {
       });
       _show(null);
     } catch (e) {
+      if (!mounted || mine != _searchVersion) return;
       final preparing = e is ApiError && e.preparing;
-      if (mounted) {
-        setState(
-          () => _failed = preparing
-              ? txt.plannerPreparing
-              : widget.api.failure(e),
-        );
-      }
+      // Options the failed search was to replace must not stay selectable
+      // under the settings the failed search ran with
+      setState(() {
+        _failed = preparing ? txt.plannerPreparing : widget.api.failure(e);
+        _options = null;
+        _answer = null;
+        _built = {};
+        _from = {};
+      });
+      _show(null);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && mine == _searchVersion) setState(() => _busy = false);
     }
   }
 

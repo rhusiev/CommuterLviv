@@ -29,9 +29,9 @@ order, and are small.
 
 A piece of street nothing has crossed lately has no number of its own: the model
 backs off to the corridor and then to the city, which is a reasonable ETA and a
-meaningless traffic reading. Those segments are sent as null and drawn as
-nothing, which is why a street with no transit on it stays grey instead of being
-invented.
+meaningless traffic reading. Those segments are sent as null; the clients
+draw them faint grey, so a street with transit on it but no reading lately
+stays on the map as unmeasured instead of being invented or broken off.
 
 The ends of a shape are left out altogether. A vehicle at a terminus crawls in,
 parks, and crawls out again, and the crawling is rolling time on a cell whose
@@ -67,7 +67,7 @@ TRAM, ROAD = 0, 1
 
 
 def segments(net, model):
-    """One line per cell of street per direction, with the units it reads."""
+    """One line per stretch of street per direction, with the units it reads."""
     kinds = _kinds(net)
     drop = _termini(net, model)
     runs = {}
