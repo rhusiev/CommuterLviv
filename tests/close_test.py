@@ -1,5 +1,6 @@
 """Close options: a way another beats only narrowly, offered when asked for,
 and a report that keeps whether it was."""
+import dataclasses
 from types import SimpleNamespace
 
 from commuterlviv import plan
@@ -19,7 +20,7 @@ def _one_ride(walk_s, boards, arr, veh, rides=1):
     legs = [plan.Leg("walk", NOW, NOW + walk_s, -1, 0)]
     for k in range(rides):
         legs.append(plan.Leg("ride", NOW + boards + k, NOW + arr - 60, k, k + 1,
-                             "r", veh + k))
+                             "r", veh + k, False, "schedule"))
     legs.append(plan.Leg("walk", NOW + arr - 60, NOW + arr, rides, -1))
     return plan.Journey(tuple(legs), tuple(() for _ in legs))
 
@@ -63,3 +64,43 @@ def test_a_report_keeps_what_its_search_left_out_and_whether_it_was_close(tmp_pa
     got = reports.read(tmp_path / reports.write(search, "", "u", tmp_path))
 
     assert (got["avoid"], got["close"]) == (["tram"], True)
+
+
+def _tracked(journey, veh=99):
+    """The same journey ridden on a tracked vehicle."""
+    legs = tuple(
+        dataclasses.replace(leg, veh=veh, live=True, confidence="live")
+        if leg.kind == "ride" else leg
+        for leg in journey.legs)
+    return dataclasses.replace(journey, legs=legs)
+
+
+def test_a_timetable_way_does_not_beat_a_tracked_one_out_of_the_list():
+    tracked = _tracked(_one_ride(306.0, 360.0, 1680.0, veh=2))
+
+    # BEST is sooner at the door with less walking, on every score but the one
+    # that matters: it rests on the timetable alone
+    assert _rank([BEST, tracked], KEEP) == [BEST, tracked]
+
+
+def test_the_best_tracked_way_is_offered_when_timetable_ways_fill_the_list():
+    ways = [_one_ride(walk, 240.0 + 60.0 * i, 1620.0 + 80.0 * i, veh=i + 1)
+            for i, walk in enumerate((300.0, 200.0, 100.0))]
+    tracked = _tracked(_one_ride(400.0, 600.0, 1900.0, veh=9))
+
+    picked = _rank([*ways, tracked], 2)
+
+    assert picked[-1] is tracked
+
+
+def test_without_the_timetable_no_ride_rests_on_it(planner):
+    arrivals = city.arrivals(planner.cat, NOW, city.SEARCH_VEH, 1, NOW + 300)
+    end = city._point(city.LENGTH)
+
+    found, _ = planner.search(DOOR, end, arrivals, NOW, timetable=False)
+
+    assert found["options"]
+    for option in found["options"]:
+        for leg in option["legs"]:
+            if leg["kind"] == "ride":
+                assert leg["confidence"] in ("live", "terminus")

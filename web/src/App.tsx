@@ -37,6 +37,7 @@ import { betterPlan, liveRows, samePlan, underWay } from "./lib/legs";
 import { heldRefresh, REFRESH_EVERY_S } from "./lib/refresh";
 import { replacing as replacingJourney, sameStage } from "./lib/follow";
 import { heldHurry, heldSpeed } from "./lib/walking";
+import { heldTimetable } from "./lib/prefer";
 import type { Catalog, Journey, Me, Place } from "./lib/types";
 import { t } from "./lib/i18n";
 
@@ -352,6 +353,9 @@ export function App() {
         null,
         heldSpeed(),
         heldHurry(),
+        [],
+        false,
+        heldTimetable(),
       );
       if (latest.current.followed !== followed) return;
       const nowProgress = latest.current.progress;
@@ -420,6 +424,9 @@ export function App() {
         null,
         heldSpeed(),
         heldHurry(),
+        [],
+        false,
+        heldTimetable(),
       );
       const next = replacingJourney(followed.journey, stage.kind === "walk" ? stage.leg : 0, got.options);
       if (next) follow({ journey: next, to: followed.to, tag: followed.tag });

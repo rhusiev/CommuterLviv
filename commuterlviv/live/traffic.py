@@ -11,9 +11,12 @@ other. They are pooled instead, by where they actually lie: shapes are laid down
 most-run first, and a cell of a later shape that runs on top of an
 already drawn piece - within `MATCH` metres and heading the same way along most
 of its length - adds its unit to that piece rather than drawing its own. One
-line comes out per cell of street per direction of travel, coloured by the
+line comes out per stretch of street per direction of travel, coloured by the
 weighted mean of every unit on it, and drawn along its shape's own vertices so
-it follows the street through a bend rather than cutting across it.
+it follows the street through a bend rather than cutting across it. Consecutive
+cells of one shape, laid in a run, are drawn as one line: cut and simplified
+cell by cell, the shared endpoints drift apart and the street reads as broken
+pieces.
 
 The one split kept is tram against road. A tram on its own track is not in the
 traffic the cars and buses are in, so trams are pooled apart; a trolleybus is on
@@ -34,8 +37,11 @@ The ends of a shape are left out altogether. A vehicle at a terminus crawls in,
 parks, and crawls out again, and the crawling is rolling time on a cell whose
 timetabled pace is short, so the ratio there is high on every route in the city.
 That is a layover, not traffic, so `TERMINUS` metres at either end of every
-shape are not drawn rather than drawn red. Only that shape's own units go: a
-route running past another's terminus still pools its own view of the street.
+shape are not drawn rather than drawn red, and the tails are not even laid:
+drawn, they lead off the street into a yard or round a turning loop and stop
+in mid-air, as the screenshots of 2026-12-16 show. Only that shape's own units
+go: a route running past another's terminus still pools its own view of the
+street.
 """
 import json
 
@@ -75,6 +81,16 @@ def segments(net, model):
         base = model.shape_base[sid]
         here = drawn[kinds.get(sid, ROAD)]
         step = shape.length / shape.cells
+        # consecutive cells this shape lays, drawn as one line when the run
+        # ends: pieces are joined at their shared point, which is dropped
+        # from each piece after the first, so one simplify sees the whole run
+        run, run_units = [], set()
+
+        def flush():
+            if run:
+                lines.append(np.concatenate(run))
+                units.append(run_units)
+
         for c, unit in enumerate(model.unit[base:base + shape.cells].tolist()):
             lo = c * step
             s = lo + (np.arange(SAMPLES) + 0.5) * step / SAMPLES
@@ -84,12 +100,25 @@ def segments(net, model):
             way /= np.maximum(np.hypot(way[:, 0], way[:, 1]), 1e-9)[:, None]
             on = here.under(pts, way)
             if 2 * len(on) > SAMPLES:
+                flush()
+                run.clear()
+                run_units = set()
                 if unit not in drop:
                     units[max(set(on), key=on.count)].add(unit)
                 continue
+            if unit in drop:
+                # a terminus tail of this shape: not laid, so it cannot lead
+                # off the street; the run it would have broken is over either way
+                flush()
+                run.clear()
+                run_units = set()
+                continue
+            cut = _cut(shape, lo, lo + step)
+            run.append(cut[1:] if run else cut)
+            run_units.add(unit)
+            # the line this run will be, at the index the flush gives it
             here.lay(pts, way, len(lines))
-            lines.append(_cut(shape, lo, lo + step))
-            units.append(set() if unit in drop else {unit})
+        flush()
     kept = [i for i, u in enumerate(units) if u]
     return {"lines": [geometry.points(geometry.simplify(lines[i], SIMPLIFY))
                       for i in kept],

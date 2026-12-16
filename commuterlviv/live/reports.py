@@ -125,6 +125,7 @@ def main(argv):
         return
     r = read(argv[0])
     # reports from before these were kept hold none
+    timetable = r.get("timetable", True)
     avoid, close = frozenset(r.get("avoid", ())), r.get("close", False) or \
         argv[1:] == ["--close"]
     net = network.load()
@@ -132,21 +133,21 @@ def main(argv):
     planner = journeys.Planner(tt, walk, transfers, r["cat"])
     print(f"reported {_stamp(r['reported'])} by user {r['user']} on "
           f"v{r['version']}, here v{__version__}")
-    _asked(r, avoid, close)
+    _asked(r, avoid, close, timetable)
     if r["note"]:
         print(f"note: {r['note']}")
     if r["catalog"] != Catalog(net).tag:
         print("the feed has changed since: stops and trips may differ")
     found = planner.journeys(r["from"], r["to"], r["arrivals"], r["t"],
                              r["speed"], r["t"] <= r["asked"] + replay.HORIZON,
-                             r.get("hurry"), avoid, close)
+                             r.get("hurry"), avoid, close, timetable)
     for title, options in (("served", r["answer"]["options"]),
                            ("here", [planner.wire(j) for j in found])):
         print(f"\n== {title}: {len(options)} options")
         _show(options, r["cat"], net)
 
 
-def _asked(r, avoid, close):
+def _asked(r, avoid, close, timetable=True):
     """The search's ends and how it was asked for, on one line."""
     # reports from before hurrying was asked about hold no `hurry`
     hurry = r.get("hurry")
@@ -154,7 +155,8 @@ def _asked(r, avoid, close):
           f"walking {r['speed'] or 'at the usual'} km/h"
           + (f", hurrying {hurry} km/h" if hurry else "")
           + (f", leaving out {', '.join(sorted(avoid))}" if avoid else "")
-          + (", with close options" if close else ""))
+          + (", with close options" if close else "")
+          + (", without the timetable" if not timetable else ""))
 
 
 def _show(options, cat, net):

@@ -76,7 +76,8 @@ bool close(PJourney o, PJourney j) =>
     j.arr <= o.arr + closeS && j.rides <= o.rides;
 
 /// Soonest first, keeping every journey no other one beats outright, except
-/// as a near tie of it ([near]) or, with [closeWays], narrowly ([close]).
+/// as a near tie of it ([near]) or, with [closeWays], narrowly ([close]). A
+/// timetable journey never beats a tracked one out of the list.
 ///
 /// Beaten means another is at least as good on arrival, on changes, on
 /// seconds spent walking and on backups. Anything not faster than walking
@@ -109,9 +110,10 @@ List<PJourney> rank(
     var beaten = false;
     for (final o in out) {
       if (_dominates(score(o), score(j)) &&
-          !(j.rides > 0 &&
-              o.rides > 0 &&
-              (near(o, j.boards!, j.arr) || (closeWays && close(o, j))))) {
+          !((o.timetable && !j.timetable) ||
+              (j.rides > 0 &&
+                  o.rides > 0 &&
+                  (near(o, j.boards!, j.arr) || (closeWays && close(o, j)))))) {
         beaten = true;
         break;
       }
@@ -122,5 +124,14 @@ List<PJourney> rank(
     for (final j in out)
       if (j.confidence != 'quiet') j,
   ];
-  return (solid.any((j) => j.rides > 0) ? solid : out).take(keep).toList();
+  final picked = solid.any((j) => j.rides > 0) ? solid : out;
+  if (keep > 0 && picked.length > keep) {
+    // the best way on tracked vehicles is offered even when timetable ways
+    // ahead of it fill the kept places
+    final free = picked.where((j) => j.rides > 0 && !j.timetable).firstOrNull;
+    if (free != null && picked.indexOf(free) >= keep) {
+      return [...picked.take(keep - 1), free];
+    }
+  }
+  return picked.take(keep).toList();
 }

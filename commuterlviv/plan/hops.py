@@ -46,19 +46,21 @@ def _corridor(hops, transfers, egress, cap, starts, hi):
     return [[col[c] for c in keep] for col in hops]
 
 
-def _connections(tt, live, trust, now, midnight, hi, quiet, avoid=frozenset()):
+def _connections(tt, live, trust, now, midnight, hi, quiet, avoid=frozenset(),
+                 live_only=False):
     """Every hop between consecutive stops leaving at `now` or later and
     arriving by `hi`, latest first, as lists of (from, to, departure, arrival,
     trip), with each trip's (route, vehicle, `LiveTrip.turns`) - the
     timetable's have no vehicle.
     Routes nothing has been seen on only with `quiet`, and none of a vehicle
-    type in `avoid`. Ties keep a trip's later hop first, which a hop of no
-    running time needs."""
+    type in `avoid`. With `live_only` no timetable trip is ridden at all:
+    only trips of vehicles being tracked. Ties keep a trip's later hop first,
+    which a hop of no running time needs."""
     def avoided(route):
         return tt.net.routes.get(route, {}).get("type") in avoid
 
     parts, trips = [], []
-    for pat in tt.patterns:
+    for pat in (() if live_only else tt.patterns):
         if not quiet and trust.get(pat.route) == "quiet" or avoided(pat.route):
             continue
         times = pat.times + midnight

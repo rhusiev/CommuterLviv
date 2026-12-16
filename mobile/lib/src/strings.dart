@@ -169,6 +169,9 @@ class Strings {
     required this.walkSpeedHint,
     required this.hurrySpeed,
     required this.hurrySpeedHint,
+    required this.useTimetable,
+    required this.useTimetableHint,
+    required this.off,
     required this.closeOptions,
     required this.closeOptionsHint,
     required this.hurry,
@@ -456,6 +459,9 @@ class Strings {
   final String walkSpeedHint;
   final String hurrySpeed;
   final String hurrySpeedHint;
+  final String useTimetable;
+  final String useTimetableHint;
+  final String off;
   final String closeOptions;
   final String closeOptionsHint;
   final String hurry;
@@ -751,6 +757,9 @@ const _en = Strings(
   walkSpeedHint: 'On flat ground - hills are taken into account',
   hurrySpeed: 'Hurrying speed',
   hurrySpeedHint: 'How fast you would walk to catch a bus. Off, only a bus you would miss by seconds is offered as one to hurry for',
+  useTimetable: 'Use the timetable',
+  useTimetableHint: 'Off: only rides on vehicles tracked now are offered. The walk stands alone, and a followed way is searched again without the timetable',
+  off: 'off',
   closeOptions: 'Show close options',
   closeOptionsHint: 'Also offer a way another beats only narrowly - a few minutes later at the door, from another stop or on another route',
   hurry: 'Hurry',
@@ -1080,6 +1089,9 @@ const _uk = Strings(
   walkSpeedHint: 'По рівному - схили враховано',
   hurrySpeed: 'Швидкість, коли поспішаєте',
   hurrySpeedHint: 'Як швидко ви йшли б, щоб встигнути на автобус. Вимкнено - пропонуємо поспішити лише на той, що ви пропустили б на секунди',
+  useTimetable: 'Використовувати розклад',
+  useTimetableHint: 'Вимкнено: пропонуються лише поїздки транспорту, який зараз відстежується. Залишається сама прогулянка, а супроведуваний маршрут шукається знову без розкладу',
+  off: 'вимкнено',
   closeOptions: 'Показувати близькі варіанти',
   closeOptionsHint: 'Пропонувати також шлях, який лише трохи гірший за інший - на кілька хвилин пізніше, з іншої зупинки чи іншим маршрутом',
   hurry: 'Поспішіть',

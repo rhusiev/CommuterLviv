@@ -75,7 +75,7 @@ class Planner:
         return cls(tt, walk, transfers, cat)
 
     def search(self, origin, dest, arrivals, now=None, speed=None,
-               hurry=None, avoid=frozenset(), close=False):
+               hurry=None, avoid=frozenset(), close=False, timetable=True):
         """Ranked journeys, on the wire, and as `plan` found them. Call it
         from a worker thread: a city-wide search is half a second of Python.
         `speed` is how fast the traveller walks on the level, in km/h,
@@ -93,7 +93,7 @@ class Planner:
         now = time.time() if now is None else now
         found = self.journeys(origin, dest, arrivals, now, speed,
                               now <= time.time() + replay.HORIZON, hurry, avoid,
-                              close)
+                              close, timetable)
         path, between = self._drawing(origin, dest, arrivals, speed, hurry)
         options = [self.wire(j, path, between) for j in found]
         return {"t": now, "options": options}, found
@@ -254,14 +254,14 @@ class Planner:
         return path, between
 
     def journeys(self, origin, dest, arrivals, now, speed, assess, hurry=None,
-                 avoid=frozenset(), close=False):
+                 avoid=frozenset(), close=False, timetable=True):
         """`plan.journeys` for somebody walking at `speed`, and at `hurry` to
-        catch a bus."""
+        catch a bus. With `timetable` off, only tracked vehicles are ridden."""
         walk, transfers = self._paced(speed)
         return plan.journeys(self.tt, walk, transfers, origin, dest, now,
                              arrivals=arrivals, catalog=self.cat, assess=assess,
                              hurry=_hurry(speed, hurry), avoid=avoid,
-                             close=close)
+                             close=close, timetable=timetable)
 
     def _paced(self, speed):
         if speed is None:

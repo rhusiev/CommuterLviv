@@ -15,6 +15,7 @@ export interface Planner {
     hurry: number | null,
     avoid?: readonly string[],
     close?: boolean,
+    timetable?: boolean,
   ): Promise<Plan>;
 
   /** The search `held` with option `option` taking the `n`-th backup of its
@@ -24,8 +25,8 @@ export interface Planner {
 
 /** The server planner, as the page has always asked it. */
 export const serverPlanner: Planner = {
-  plan: (from, to, at, speed, hurry, avoid = [], close = false) =>
-    api.plan(from, to, at, speed, hurry, avoid, close),
+  plan: (from, to, at, speed, hurry, avoid = [], close = false, timetable = true) =>
+    api.plan(from, to, at, speed, hurry, avoid, close, timetable),
   backup: (held, option, leg, n) => {
     if (!held.report) throw new Error(t.searchAgain);
     return api.backup(held.report, option, leg, n);

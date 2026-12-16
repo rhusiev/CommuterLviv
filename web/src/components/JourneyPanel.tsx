@@ -8,6 +8,7 @@ import { samePlace } from "../lib/places";
 import {
   heldAvoid,
   heldClose,
+  heldTimetable,
   heldPrefer,
   holdAvoid,
   holdPrefer,
@@ -130,6 +131,8 @@ export function JourneyPanel({
   /** Unix seconds, or null for now - which is what the service assumes */
   const [at, setAt] = useState<number | null>(null);
   const [prefer, setPrefer] = useState<Prefer>(heldPrefer);
+  /** Whether this search may rest rides on the timetable alone */
+  const [timetable, setTimetable] = useState(heldTimetable);
   const [avoid, setAvoid] = useState<Mode[]>(heldAvoid);
   /** km/h, starting at the one kept as the default */
   const [speed, setSpeed] = useState(heldSpeed);
@@ -144,7 +147,7 @@ export function JourneyPanel({
   const start = from && !("veh" in from) ? from : null;
 
   /** `leaving` out these types, the ones held unless just changed */
-  const search = async (leaving: Mode[] = avoid) => {
+  const search = async (leaving: Mode[] = avoid, useTimetable: boolean = timetable) => {
     if (!from || !to) return;
     setSearched({ from, to });
     setBusy(true);
@@ -162,6 +165,7 @@ export function JourneyPanel({
         heldHurry(),
         leaving,
         heldClose(),
+        useTimetable,
       );
       setFound(got.options);
       setReportable(got.report ?? null);
@@ -354,6 +358,12 @@ export function JourneyPanel({
             holdPrefer(p);
           }}
           avoid={avoid}
+          timetable={timetable}
+          onTimetable={(next) => {
+            setTimetable(next);
+            // Shown options may rest on what is now left out: ask again
+            if (found !== null) void search(avoid, next);
+          }}
           onAvoid={(next) => {
             setAvoid(next);
             holdAvoid(next);
@@ -435,11 +445,15 @@ function Order({
   onPrefer,
   avoid,
   onAvoid,
+  timetable,
+  onTimetable,
 }: {
   prefer: Prefer;
   onPrefer: (p: Prefer) => void;
   avoid: Mode[];
   onAvoid: (avoid: Mode[]) => void;
+  timetable: boolean;
+  onTimetable: (on: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const toggle = (m: Mode) =>
@@ -448,11 +462,13 @@ function Order({
     <div className="relative">
       <button
         onClick={() => setOpen(!open)}
-        title={`${t.preferBy}: ${t.prefer[prefer]}${avoid.length ? `. ${t.leftOut(avoid.map((m) => t.kinds[m]!).join(", "))}` : ""}`}
+        title={`${t.preferBy}: ${t.prefer[prefer]}${avoid.length ? `. ${t.leftOut(avoid.map((m) => t.kinds[m]!).join(", "))}` : ""}${timetable ? "" : `. ${t.useTimetable}: ${t.off}`}`}
         className={`btn-quiet relative h-full px-2 ${open ? "text-accent" : ""}`}
       >
         <Icon name="sort" />
-        {avoid.length > 0 && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-400" />}
+        {(avoid.length > 0 || !timetable) && (
+          <span className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-400" />
+        )}
       </button>
       {open && (
         <div className="panel absolute right-0 top-full z-30 mt-1 w-48 p-1 text-sm">
@@ -469,6 +485,18 @@ function Order({
             </button>
           ))}
           <div className="my-1 border-t border-hair" />
+          <button
+            role="menuitemcheckbox"
+            aria-checked={timetable}
+            onClick={() => {
+              onTimetable(!timetable);
+              setOpen(false);
+            }}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-raised"
+          >
+            <span className="w-4">{timetable && <Icon name="check" className="size-4" />}</span>
+            {t.schedulePart}
+          </button>
           {MODES.map((m) => {
             const riding = !avoid.includes(m);
             // The last type left cannot go: there would be nothing to ride

@@ -882,6 +882,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         followed.to,
         speed: widget.api.walkSpeed,
         hurry: widget.api.hurrySpeed,
+        timetable: widget.api.useTimetable,
       );
     } on Object {
       return;
@@ -953,6 +954,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             : Aboard(veh, followed.journey.legs[stage.leg].route),
         speed: widget.api.walkSpeed,
         hurry: widget.api.hurrySpeed,
+        timetable: widget.api.useTimetable,
       );
     } on Object {
       return;

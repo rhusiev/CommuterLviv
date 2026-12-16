@@ -63,6 +63,16 @@ void main() {
     expect(api.routeRefresh, isFalse);
   });
 
+  test('the timetable is on until turned off, and is kept', () async {
+    expect(api.useTimetable, isTrue);
+
+    await api.setUseTimetable(false);
+
+    expect(api.useTimetable, isFalse);
+    final reopened = await Api.open();
+    expect(reopened.useTimetable, isFalse);
+  });
+
   test('GPS-only is off online and on in private mode, until chosen', () async {
     expect(api.gpsOnly, isFalse);
 

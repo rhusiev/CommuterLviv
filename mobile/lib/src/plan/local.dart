@@ -123,6 +123,7 @@ class LocalPlanner implements Planner {
     double? hurry,
     Set<String> avoid = const {},
     bool close = false,
+    bool timetable = true,
   }) async {
     if (aboard != null || from == null) {
       throw StateError(
@@ -146,6 +147,7 @@ class LocalPlanner implements Planner {
       hurry: hurry == null ? 1.0 : (speed / hurry).clamp(0.0, 1.0),
       avoid: avoid,
       closeWays: close,
+      timetable: timetable,
     );
     final options = [
       for (final j in found) Journey.fromJson(wireJourney(j, ctx)),

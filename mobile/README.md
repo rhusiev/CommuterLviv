@@ -460,7 +460,7 @@ there - never `/api/sets`, `/api/pins` or `/api/places`.
 
 `Traffic` in the same menu puts `GET /api/traffic/streets` on the map as a
 `PolylineLayer` coloured by `GET /api/traffic`: actual over timetabled travel
-time on each stretch, green at 0.85 through red at 1.6, and nothing at all where
+time on each stretch, green at 0.85 through red at 1.6, and faint grey where
 the ratio is null because too little has been seen there. The stretches never
 change, so they are fetched once and kept for the run; the numbers are asked for
 again every 60 seconds, and only while the view is open.

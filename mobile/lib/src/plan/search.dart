@@ -60,8 +60,11 @@ List<PJourney> planJourneys({
   double hurry = 1.0,
   Set<String> avoid = const {},
   bool closeWays = false,
+  bool timetable = true,
 }) {
   final (walked, seen, here) = _walkThrough(walk, origin, dest);
+  // Scheduled only: with the timetable off nothing can be ridden here
+  if (!timetable) return _onlyWalking(walked, now);
   final limit = walked ?? transferCap * walk.pace;
   final access = _atStops(seen, stands, limit, here);
   final there = walk.attach(dest.latitude, dest.longitude);

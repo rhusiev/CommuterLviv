@@ -28,6 +28,7 @@ class _Planner implements Planner {
     double? hurry,
     Set<String> avoid = const {},
     bool close = false,
+    bool timetable = true,
   }) async {
     searches++;
     return PlanAnswer(options, null);

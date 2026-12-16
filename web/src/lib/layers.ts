@@ -89,9 +89,10 @@ function pace(now: Pace | null): FeatureCollection<LineString> {
   const features: Feature<LineString>[] = [];
   now.ratio.forEach((r, i) => {
     const geometry = shapes[i];
-    // Too little seen on this stretch to say anything, so it is not drawn
-    if (r === null || r === undefined || !geometry || geometry.coordinates.length < 2) return;
-    features.push({ type: "Feature", properties: { r }, geometry });
+    if (!geometry || geometry.coordinates.length < 2) return;
+    // Too little seen on this stretch to say anything: drawn grey, so the
+    // street reads as unmeasured rather than broken off
+    features.push({ type: "Feature", properties: { r: r ?? -1 }, geometry });
   });
   const out: FeatureCollection<LineString> = { type: "FeatureCollection", features };
   last = { ratio: now.ratio, out };
@@ -138,8 +139,13 @@ export function sync(map: MapLibre, state: State) {
         // Each direction is pushed to the right of its own travel, so a street
         // busy one way only does not hide under the way that is clear
         "line-offset": ["interpolate", ["linear"], ["zoom"], 11, 1.5, 16, 4],
-        "line-opacity": 0.85,
-        "line-color": ["interpolate", ["linear"], ["get", "r"], ...RAMP.flat()],
+        "line-opacity": ["case", ["<", ["get", "r"], 0], 0.35, 0.85],
+        "line-color": [
+          "case",
+          ["<", ["get", "r"], 0],
+          "#64748b",
+          ["interpolate", ["linear"], ["get", "r"], ...RAMP.flat()],
+        ],
       },
     });
   }

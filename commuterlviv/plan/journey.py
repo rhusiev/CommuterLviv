@@ -120,3 +120,11 @@ class Journey:
         """The weakest ground any ride in it stands on."""
         return min((leg.confidence for leg in self.legs if leg.kind == "ride"),
                    key=CONFIDENCE.index, default="live")
+
+    @property
+    def timetable(self):
+        """Whether any ride rests on the timetable alone, with no vehicle
+        tracked for it. A `terminus` ride has a vehicle seen, so it does not
+        count here."""
+        return any(leg.confidence in ("schedule", "quiet")
+                   for leg in self.legs if leg.kind == "ride")

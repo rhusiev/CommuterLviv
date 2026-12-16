@@ -233,6 +233,10 @@ const en = {
   hurrySpeed: "Hurrying speed",
   hurrySpeedHint:
     "How fast you would walk to catch a bus. Off, only a bus you would miss by seconds is offered as one to hurry for",
+  useTimetable: "Use the timetable",
+  off: "off",
+  useTimetableHint:
+    "Off: only rides on vehicles tracked now are offered. The walk stands alone, and a followed way is searched again without the timetable",
   closeOptions: "Show close options",
   closeOptionsHint:
     "Also offer a way another beats only narrowly - a few minutes later at the door, from another stop or on another route",
@@ -524,6 +528,10 @@ const uk: Strings = {
   hurrySpeed: "Швидкість, коли поспішаєте",
   hurrySpeedHint:
     "Як швидко ви йшли б, щоб встигнути на автобус. Вимкнено - пропонуємо поспішити лише на той, що ви пропустили б на секунди",
+  useTimetable: "Використовувати розклад",
+  off: "вимкнено",
+  useTimetableHint:
+    "Вимкнено: пропонуються лише поїздки транспорту, який зараз відстежується. Залишається сама прогулянка, а супроведуваний маршрут шукається знову без розкладу",
   closeOptions: "Показувати близькі варіанти",
   closeOptionsHint:
     "Пропонувати також шлях, який лише трохи гірший за інший - на кілька хвилин пізніше, з іншої зупинки чи іншим маршрутом",

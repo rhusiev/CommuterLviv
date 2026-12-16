@@ -124,6 +124,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
 
   late Prefer _prefer = widget.api.prefer;
   late Set<String> _avoid = widget.api.avoid;
+  late bool _timetable = widget.api.useTimetable;
 
   /// km/h on the level, starting from the one kept as the usual.
   late double _speed = widget.api.walkSpeed;
@@ -238,6 +239,12 @@ class _JourneyPanelState extends State<JourneyPanel> {
     widget.api.setPrefer(p);
   }
 
+  void _toggleTimetable(bool on) {
+    setState(() => _timetable = on);
+    // Shown options may rest on what is now left out: ask again
+    if (_options != null) unawaited(_search());
+  }
+
   void _toggleMode(String mode) {
     final next = {..._avoid};
     if (!next.remove(mode)) next.add(mode);
@@ -266,6 +273,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
         hurry: widget.api.hurrySpeed,
         avoid: _avoid,
         close: widget.api.closeOptions,
+        timetable: _timetable,
       );
       if (!mounted) return;
       setState(() {
@@ -489,7 +497,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
       // with a dot on the button while one is
       PopupMenuButton<Object>(
         icon: Badge(
-          isLabelVisible: _avoid.isNotEmpty,
+          isLabelVisible: _avoid.isNotEmpty || !_timetable,
           smallSize: 6,
           backgroundColor: Colors.amber,
           child: const Icon(Icons.sort),
@@ -498,10 +506,12 @@ class _JourneyPanelState extends State<JourneyPanel> {
           '${txt.preferBy}: ${txt.prefer(_prefer)}',
           if (_avoid.isNotEmpty)
             txt.leftOut([for (final m in _avoid) txt.kinds[m] ?? m].join(', ')),
+          if (!_timetable) '${txt.useTimetable}: ${txt.off}',
         ].join('. '),
         initialValue: _prefer,
         onSelected: (picked) => switch (picked) {
           final Prefer p => _orderBy(p),
+          final bool on => _toggleTimetable(on),
           final String mode => _toggleMode(mode),
           _ => null,
         },
@@ -509,6 +519,18 @@ class _JourneyPanelState extends State<JourneyPanel> {
           for (final p in Prefer.values)
             PopupMenuItem(value: p, child: Text(txt.prefer(p))),
           const PopupMenuDivider(),
+          PopupMenuItem<Object>(
+            value: !_timetable,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 24,
+                  child: _timetable ? const Icon(Icons.check, size: 18) : null,
+                ),
+                Text(txt.schedulePart),
+              ],
+            ),
+          ),
           for (final m in modes)
             CheckedPopupMenuItem(
               value: m,
