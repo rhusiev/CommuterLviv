@@ -69,6 +69,7 @@ class _WalkSpeedSheetState extends State<WalkSpeedSheet> {
   late double _kmh = widget.api.walkSpeed;
   late double? _hurry = widget.api.hurrySpeed;
   late bool _close = widget.api.closeOptions;
+  late bool _timetable = widget.api.useTimetable;
 
   void _keepHurry(double? kmh) {
     setState(() => _hurry = kmh);
@@ -120,6 +121,19 @@ class _WalkSpeedSheetState extends State<WalkSpeedSheet> {
           ),
           Text(
             txt.closeOptionsHint,
+            textAlign: TextAlign.center,
+            style: material.Theme.of(context).textTheme.bodySmall,
+          ),
+          SwitchListTile(
+            title: Text(txt.useTimetable),
+            value: _timetable,
+            onChanged: (on) {
+              setState(() => _timetable = on);
+              unawaited(widget.api.setUseTimetable(on));
+            },
+          ),
+          Text(
+            txt.useTimetableHint,
             textAlign: TextAlign.center,
             style: material.Theme.of(context).textTheme.bodySmall,
           ),

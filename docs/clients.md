@@ -261,7 +261,13 @@ the language, the walking speeds, the server, the password, signing out - with
 signing out below a rule so it is never the tap next to anything else. Under the
 speeds, "Show close options", off until turned on and kept on the device, asks
 every search for ways another beats only narrowly as well (`&close=1`,
-docs/service.md); they are listed among the others, by arrival. "Keep the route
+docs/service.md); they are listed among the others, by arrival. Beside it,
+"Use the timetable", on unless turned off and kept on the device too, may be
+left out for one search in the order menu (`&timetable=0`): off, no ride rests
+on the timetable alone, only on vehicles being tracked. A ride on timetable
+times is said in amber ("Timetable", "Next trip"), a line nothing has been
+seen on in red ("Line unseen"), and a way on tracked vehicles is always
+listed beside a faster timetable one. "Keep the route
 updated", off until turned on and kept on the device too, searches a followed
 journey again every 30 s (the follow card above). In the
 app that is a sheet; on the web it takes the lists' place until it is pressed

@@ -145,6 +145,7 @@ export class LocalPlanner implements Planner {
     hurry: number | null,
     avoid: readonly string[] = [],
     close = false,
+    timetable = true,
   ): Promise<Plan> {
     if (!Array.isArray(from)) throw new Error("planning from on board stays on the server in this release");
     const now = at ?? this.clock();
@@ -163,7 +164,7 @@ export class LocalPlanner implements Planner {
       to,
       now,
       (route) => this.routeType.get(route),
-      { hurry: hurryShare(speed, hurry), avoid: new Set(avoid), close },
+      { hurry: hurryShare(speed, hurry), avoid: new Set(avoid), close, timetable },
     );
     const options = found.map((j) => wireJourney(j, ctx));
     const plan: Plan = { t: now, options };

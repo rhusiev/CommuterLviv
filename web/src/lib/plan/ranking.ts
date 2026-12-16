@@ -62,8 +62,20 @@ function isClose(o: Journey, j: Journey): boolean {
   return journeyArr(j) <= journeyArr(o) + CLOSE_S && journeyRides(j) <= journeyRides(o);
 }
 
+/** Whether any ride rests on the timetable alone. `terminus` rides have a
+ * vehicle seen, so they do not count here */
+export function isTimetable(j: Journey): boolean {
+  return j.legs.some(
+    (l) =>
+      l.kind === "ride" &&
+      (l.confidence ?? (l.live ? "live" : "schedule")) !== "live" &&
+      (l.confidence ?? (l.live ? "live" : "schedule")) !== "terminus",
+  );
+}
+
 /** Soonest first, keeping every journey no other one beats outright, except
- * as a near tie of it (`isNear`) or, with `close`, narrowly (`isClose`). */
+ * as a near tie of it (`isNear`) or, with `close`, narrowly (`isClose`). A
+ * timetable journey never beats a tracked one out of the list */
 export function rank(found: Journey[], keep: number, walked: number | null, close: boolean): Journey[] {
   const ceiling = walked ?? Infinity;
   const scores = new Map<Journey, number[]>(found.map((j) => [j, scoreJourney(j)]));
@@ -78,9 +90,10 @@ export function rank(found: Journey[], keep: number, walked: number | null, clos
       if (
         so.every((x, i) => x <= sj[i]!) &&
         !(
-          journeyRides(j) > 0 &&
-          journeyRides(o) > 0 &&
-          (isNear(o, journeyBoards(j), journeyArr(j)) || (close && isClose(o, j)))
+          (isTimetable(o) && !isTimetable(j)) ||
+          (journeyRides(j) > 0 &&
+            journeyRides(o) > 0 &&
+            (isNear(o, journeyBoards(j), journeyArr(j)) || (close && isClose(o, j))))
         )
       ) {
         beaten = true;
@@ -88,6 +101,12 @@ export function rank(found: Journey[], keep: number, walked: number | null, clos
       }
     }
     if (!beaten) out.push(j);
+  }
+  if (keep > 0 && out.length > keep) {
+    // the best way on tracked vehicles is offered even when timetable ways
+    // ahead of it fill the kept places
+    const free = out.find((j) => journeyRides(j) > 0 && !isTimetable(j));
+    if (free && out.indexOf(free) >= keep) return [...out.slice(0, keep - 1), free];
   }
   return out.slice(0, keep);
 }

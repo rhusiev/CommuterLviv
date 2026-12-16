@@ -158,5 +158,5 @@ export type Streets = { lines: [number, number][][] };
 
 /** Parallel to `Streets.lines`: actual over timetabled travel time on that
  * stretch, above 1 being slower than scheduled. Null is too little seen there
- * to say anything, and is drawn as nothing. */
+ * to say anything, and is drawn faint grey. */
 export type Traffic = { t: number; ratio: (number | null)[] };

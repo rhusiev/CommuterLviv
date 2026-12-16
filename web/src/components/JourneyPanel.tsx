@@ -8,6 +8,7 @@ import { samePlace } from "../lib/places";
 import {
   heldAvoid,
   heldClose,
+  heldTimetable,
   heldPrefer,
   holdAvoid,
   holdPrefer,
@@ -127,9 +128,14 @@ export function JourneyPanel({
   const reportSaid = current ? reported : null;
   const [askingNote, setAskingNote] = useState(false);
   const held = useRef(fresh(null));
+  /** Newest search asked for: an older answer landing later is dropped, so
+   * turning the timetable off mid-search cannot be overwritten by it */
+  const askSeq = useRef(0);
   /** Unix seconds, or null for now - which is what the service assumes */
   const [at, setAt] = useState<number | null>(null);
   const [prefer, setPrefer] = useState<Prefer>(heldPrefer);
+  /** Whether this search may rest rides on the timetable alone */
+  const [timetable, setTimetable] = useState(heldTimetable);
   const [avoid, setAvoid] = useState<Mode[]>(heldAvoid);
   /** km/h, starting at the one kept as the default */
   const [speed, setSpeed] = useState(heldSpeed);
@@ -137,6 +143,12 @@ export function JourneyPanel({
   const [names, setNames] = useState(() => new Map<string, string>());
   // Options found for other ends are not these ends' options
   useEffect(() => {
+    // An answer for the old ends is dropped, and with it any search still
+    // running for them: nothing may stay "searching" for a search that can
+    // no longer land
+    askSeq.current++;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setBusy(false);
     held.current = fresh(null);
     onShow(null);
   }, [from, to, onShow]);
@@ -144,8 +156,9 @@ export function JourneyPanel({
   const start = from && !("veh" in from) ? from : null;
 
   /** `leaving` out these types, the ones held unless just changed */
-  const search = async (leaving: Mode[] = avoid) => {
+  const search = async (leaving: Mode[] = avoid, useTimetable: boolean = timetable) => {
     if (!from || !to) return;
+    const mine = ++askSeq.current;
     setSearched({ from, to });
     setBusy(true);
     setFailure(null);
@@ -162,11 +175,14 @@ export function JourneyPanel({
         heldHurry(),
         leaving,
         heldClose(),
+        useTimetable,
       );
+      if (mine !== askSeq.current) return;
       setFound(got.options);
       setReportable(got.report ?? null);
       held.current = fresh(got);
     } catch (err) {
+      if (mine !== askSeq.current) return;
       setFailure(
         err instanceof PrivateRequest
           ? t.offlineCity
@@ -178,7 +194,7 @@ export function JourneyPanel({
       );
       setFound(null);
     } finally {
-      setBusy(false);
+      if (mine === askSeq.current) setBusy(false);
     }
   };
 
@@ -354,6 +370,13 @@ export function JourneyPanel({
             holdPrefer(p);
           }}
           avoid={avoid}
+          timetable={timetable}
+          onTimetable={(next) => {
+            setTimetable(next);
+            // Shown options may rest on what is now left out: ask again, and
+            // supersede a search still in flight that was asked with it on
+            if (found !== null || busy) void search(avoid, next);
+          }}
           onAvoid={(next) => {
             setAvoid(next);
             holdAvoid(next);
@@ -435,11 +458,15 @@ function Order({
   onPrefer,
   avoid,
   onAvoid,
+  timetable,
+  onTimetable,
 }: {
   prefer: Prefer;
   onPrefer: (p: Prefer) => void;
   avoid: Mode[];
   onAvoid: (avoid: Mode[]) => void;
+  timetable: boolean;
+  onTimetable: (on: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const toggle = (m: Mode) =>
@@ -448,11 +475,13 @@ function Order({
     <div className="relative">
       <button
         onClick={() => setOpen(!open)}
-        title={`${t.preferBy}: ${t.prefer[prefer]}${avoid.length ? `. ${t.leftOut(avoid.map((m) => t.kinds[m]!).join(", "))}` : ""}`}
+        title={`${t.preferBy}: ${t.prefer[prefer]}${avoid.length ? `. ${t.leftOut(avoid.map((m) => t.kinds[m]!).join(", "))}` : ""}${timetable ? "" : `. ${t.useTimetable}: ${t.off}`}`}
         className={`btn-quiet relative h-full px-2 ${open ? "text-accent" : ""}`}
       >
         <Icon name="sort" />
-        {avoid.length > 0 && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-400" />}
+        {(avoid.length > 0 || !timetable) && (
+          <span className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-400" />
+        )}
       </button>
       {open && (
         <div className="panel absolute right-0 top-full z-30 mt-1 w-48 p-1 text-sm">
@@ -469,6 +498,18 @@ function Order({
             </button>
           ))}
           <div className="my-1 border-t border-hair" />
+          <button
+            role="menuitemcheckbox"
+            aria-checked={timetable}
+            onClick={() => {
+              onTimetable(!timetable);
+              setOpen(false);
+            }}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-raised"
+          >
+            <span className="w-4">{timetable && <Icon name="check" className="size-4" />}</span>
+            {t.schedulePart}
+          </button>
           {MODES.map((m) => {
             const riding = !avoid.includes(m);
             // The last type left cannot go: there would be nothing to ride

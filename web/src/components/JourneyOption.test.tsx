@@ -90,6 +90,21 @@ describe("JourneyOption", () => {
     expect(html).not.toContain("Work stop");
   });
 
+  test("a quiet ride is said in red and a timetable ride in amber", () => {
+    const quiet = card(false);
+    const scheduled = {
+      ...JOURNEY,
+      confidence: "schedule" as const,
+      legs: JOURNEY.legs.map((l) => (l.kind === "ride" ? { ...l, confidence: "schedule" as const } : l)),
+    };
+    const amber = card(false, scheduled);
+
+    expect(quiet).toContain("text-red-400");
+    expect(quiet).toContain(t.quietPart);
+    expect(amber).toContain("text-amber-400");
+    expect(amber).toContain(t.schedulePart);
+  });
+
   test("once picked, says its hint and notes in place, with no info chip", () => {
     const html = card(true);
 

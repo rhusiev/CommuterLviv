@@ -35,7 +35,7 @@ FIRST_WALK = 300.0
 
 def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
              catalog=None, rounds=ROUNDS, keep=KEEP, assess=True, hurry=1.0,
-             avoid=frozenset(), close=False):
+             avoid=frozenset(), close=False, timetable=True):
     """Ranked journeys from `origin` to `dest` (both (lat, lon)) leaving at
     `now`, which may be in the future: the vehicles being tracked are still
     used, for as far ahead as their predictions reach.
@@ -60,6 +60,10 @@ def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
 
     With `close`, a way beaten only narrowly is offered too (`ranking._close`),
     from any stop the origin walks to (`_Profile.close`).
+
+    With `timetable` off, no ride rests on the timetable alone: only trips of
+    vehicles being tracked are ridden (`terminus` rides among them, their
+    vehicle being seen). What is left may be the walk alone.
     """
     sod, midnight = _seconds_since_midnight(now)
     tt = tt.on(midnight)
@@ -98,7 +102,7 @@ def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
     soonest = access if trip else _quickest(access, hurry)
     for quiet in (False, True):
         hops, trips = _connections(tt, live, trust, now, midnight, hi, quiet,
-                                   avoid)
+                                   avoid, live_only=not timetable)
         hops = _corridor(hops, transfers, egress, caps[0],
                          [(u, start + t) for u, t in soonest.items()], hi)
         scan = _Profile(hops, trips, trust, transfers, egress, caps, rounds,
@@ -120,7 +124,7 @@ def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
             found = _on(tt, trip, found + _off_first(trip, egress), now)
         # a ride slower than walking is still worth it when already on it
         found = _rank(found, keep, walked if trip is None else None, close)
-        if quiet or any(j.rides for j in found) or \
+        if not timetable or quiet or any(j.rides for j in found) or \
                 "quiet" not in trust.values():
             return _listed(found)
 

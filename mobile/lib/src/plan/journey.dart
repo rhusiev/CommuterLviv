@@ -150,6 +150,15 @@ class PJourney {
   double get walking =>
       legs.fold(0.0, (s, l) => s + (l.kind == 'walk' ? l.arr - l.dep : 0.0));
 
+  /// Whether any ride rests on the timetable alone, with no vehicle
+  /// tracked for it. A `terminus` ride has a vehicle seen, so it does not
+  /// count here.
+  bool get timetable => legs.any(
+    (l) =>
+        l.kind == 'ride' &&
+        (l.confidence == 'schedule' || l.confidence == 'quiet'),
+  );
+
   /// The weakest ground any ride in it stands on.
   String get confidence {
     var weakest = 'live';

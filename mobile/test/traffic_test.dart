@@ -15,8 +15,8 @@ const _f32ToleratedPx = 0.01;
 double _asF32(double v) => (Float32List(1)..[0] = v)[0];
 
 void main() {
-  test('a stretch with too little seen on it is drawn as nothing', () {
-    expect(trafficColour(null), isNull);
+  test('a stretch with too little seen on it is grey, not a ramp colour', () {
+    expect(trafficColour(null), const Color(0xff64748b));
   });
 
   test('the ramp runs from free-flowing to a crawl', () {

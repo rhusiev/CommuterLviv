@@ -100,6 +100,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
   List<Journey>? _options;
   Journey? _shown;
   bool _busy = false;
+  int _searchVersion = 0;
   String? _failed;
 
   /// The id to report the options shown by, and what came of reporting them
@@ -124,6 +125,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
 
   late Prefer _prefer = widget.api.prefer;
   late Set<String> _avoid = widget.api.avoid;
+  late bool _timetable = widget.api.useTimetable;
 
   /// km/h on the level, starting from the one kept as the usual.
   late double _speed = widget.api.walkSpeed;
@@ -165,6 +167,10 @@ class _JourneyPanelState extends State<JourneyPanel> {
   }
 
   void _forget() {
+    // An answer for the old ends is dropped, and with it any search still
+    // running for them: nothing may stay busy for a search that cannot land
+    _searchVersion++;
+    _busy = false;
     _options = null;
     _failed = null;
     _report = _reportSaid = null;
@@ -238,6 +244,13 @@ class _JourneyPanelState extends State<JourneyPanel> {
     widget.api.setPrefer(p);
   }
 
+  void _toggleTimetable(bool on) {
+    setState(() => _timetable = on);
+    // Shown options may rest on what is now left out: ask again, and
+    // supersede a search still in flight that was asked with it on
+    if (_options != null || _busy) unawaited(_search());
+  }
+
   void _toggleMode(String mode) {
     final next = {..._avoid};
     if (!next.remove(mode)) next.add(mode);
@@ -252,6 +265,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
     final aboard = widget.aboard;
     final to = widget.to;
     if ((from == null && aboard == null) || to == null) return;
+    final mine = ++_searchVersion;
     setState(() {
       _busy = true;
       _failed = null;
@@ -266,8 +280,9 @@ class _JourneyPanelState extends State<JourneyPanel> {
         hurry: widget.api.hurrySpeed,
         avoid: _avoid,
         close: widget.api.closeOptions,
+        timetable: _timetable,
       );
-      if (!mounted) return;
+      if (!mounted || mine != _searchVersion) return;
       setState(() {
         _options = got.options;
         _report = got.report;
@@ -278,16 +293,20 @@ class _JourneyPanelState extends State<JourneyPanel> {
       });
       _show(null);
     } catch (e) {
+      if (!mounted || mine != _searchVersion) return;
       final preparing = e is ApiError && e.preparing;
-      if (mounted) {
-        setState(
-          () => _failed = preparing
-              ? txt.plannerPreparing
-              : widget.api.failure(e),
-        );
-      }
+      // Options the failed search was to replace must not stay selectable
+      // under the settings the failed search ran with
+      setState(() {
+        _failed = preparing ? txt.plannerPreparing : widget.api.failure(e);
+        _options = null;
+        _answer = null;
+        _built = {};
+        _from = {};
+      });
+      _show(null);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && mine == _searchVersion) setState(() => _busy = false);
     }
   }
 
@@ -489,7 +508,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
       // with a dot on the button while one is
       PopupMenuButton<Object>(
         icon: Badge(
-          isLabelVisible: _avoid.isNotEmpty,
+          isLabelVisible: _avoid.isNotEmpty || !_timetable,
           smallSize: 6,
           backgroundColor: Colors.amber,
           child: const Icon(Icons.sort),
@@ -498,10 +517,12 @@ class _JourneyPanelState extends State<JourneyPanel> {
           '${txt.preferBy}: ${txt.prefer(_prefer)}',
           if (_avoid.isNotEmpty)
             txt.leftOut([for (final m in _avoid) txt.kinds[m] ?? m].join(', ')),
+          if (!_timetable) '${txt.useTimetable}: ${txt.off}',
         ].join('. '),
         initialValue: _prefer,
         onSelected: (picked) => switch (picked) {
           final Prefer p => _orderBy(p),
+          final bool on => _toggleTimetable(on),
           final String mode => _toggleMode(mode),
           _ => null,
         },
@@ -509,6 +530,18 @@ class _JourneyPanelState extends State<JourneyPanel> {
           for (final p in Prefer.values)
             PopupMenuItem(value: p, child: Text(txt.prefer(p))),
           const PopupMenuDivider(),
+          PopupMenuItem<Object>(
+            value: !_timetable,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 24,
+                  child: _timetable ? const Icon(Icons.check, size: 18) : null,
+                ),
+                Text(txt.schedulePart),
+              ],
+            ),
+          ),
           for (final m in modes)
             CheckedPopupMenuItem(
               value: m,

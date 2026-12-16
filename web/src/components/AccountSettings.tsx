@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { lang, setLang, t } from "../lib/i18n";
 import { loadPack } from "../lib/mapPack";
 import { searchMode, setSearchMode } from "../lib/mode";
-import { heldClose, holdClose } from "../lib/prefer";
+import { heldClose, heldTimetable, holdClose, holdTimetable } from "../lib/prefer";
 import { heldRefresh, holdRefresh } from "../lib/refresh";
 import { HURRY_KMH, heldHurry, heldSpeed, holdHurry, holdSpeed } from "../lib/walking";
 import { PasswordForm } from "./PasswordForm";
@@ -68,6 +68,7 @@ export function AccountSettings(p: Props) {
   const [speed, setSpeed] = useState(heldSpeed);
   const [hurry, setHurry] = useState(heldHurry);
   const [close, setClose] = useState(heldClose);
+  const [timetable, setTimetable] = useState(heldTimetable);
   const [refresh, setRefresh] = useState(heldRefresh);
   const keepHurry = (v: number | null) => {
     setHurry(v);
@@ -147,6 +148,15 @@ export function AccountSettings(p: Props) {
         }}
       />
       <p className="px-2 text-xs text-slate-500">{t.closeOptionsHint}</p>
+      <Toggle
+        label={t.useTimetable}
+        on={timetable}
+        onChange={(on) => {
+          setTimetable(on);
+          holdTimetable(on);
+        }}
+      />
+      <p className="px-2 text-xs text-slate-500">{t.useTimetableHint}</p>
       <Toggle
         label={t.routeRefresh}
         on={refresh}

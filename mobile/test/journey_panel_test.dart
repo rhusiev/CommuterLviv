@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -154,11 +155,23 @@ Future<HttpServer> _serve(
   int route = 0,
   String confidence = 'live',
   int wait = 0,
+  bool failLater = false,
+  Future<void> Function()? holdFirst,
 }) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final later = _ride(1, 900);
-  server.listen((req) {
+  server.listen((req) async {
     asked.add(req.uri);
+    if (failLater && asked.length > 1) {
+      req.response
+        ..persistentConnection = false
+        ..statusCode = 500
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode({'error': 'no plan'}))
+        ..close();
+      return;
+    }
+    if (holdFirst != null && asked.length == 1) await holdFirst();
     final body = switch (req.uri.path) {
       '/api/plan' => {
         't': 0,
@@ -345,6 +358,133 @@ void main() {
     await pumpUntil(tester, () => asked.length == 2);
 
     expect(asked.last.queryParameters['avoid'], 'tram');
+  });
+
+  testWidgets('turning the timetable off in the order menu searches again '
+      'without it', (tester) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final server = (await tester.runAsync(() => _serve(asked)))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findRoute));
+    await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
+    expect(asked.single.queryParameters['timetable'], isNull);
+
+    await tester.tap(find.byIcon(Icons.sort));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(txt.schedulePart));
+    await pumpUntil(tester, () => asked.length == 2);
+
+    expect(asked.last.queryParameters['timetable'], '0');
+  });
+
+  testWidgets('a failed re-search after turning the timetable off clears '
+      'the shown options', (tester) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final server = (await tester.runAsync(
+      () => _serve(asked, failLater: true),
+    ))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findRoute));
+    await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
+
+    await tester.tap(find.byIcon(Icons.sort));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(txt.schedulePart));
+    await pumpUntil(tester, () => asked.length == 2);
+    await pumpUntil(tester, () => _length.evaluate().isEmpty);
+
+    expect(find.text('no plan'), findsOneWidget);
+  });
+
+  testWidgets('a timetable answer landing after the toggle is dropped', (
+    tester,
+  ) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final gate = Completer<void>();
+    final server = (await tester.runAsync(
+      () => _serve(asked, holdFirst: () => gate.future),
+    ))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findRoute));
+    await pumpUntil(tester, () => asked.isNotEmpty);
+
+    // Turn the timetable off while the first search is still in flight: it
+    // asks again at once, and the first answer must not overwrite the second
+    await tester.tap(find.byIcon(Icons.sort));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(txt.schedulePart));
+    await pumpUntil(tester, () => asked.length == 2);
+    expect(asked.last.queryParameters['timetable'], '0');
+
+    await tester.runAsync(() async => gate.complete());
+    await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+
+    expect(asked.length, 2);
+    expect(_length, findsOneWidget);
+  });
+
+  testWidgets('changing an end mid-search drops the answer and ends the '
+      'busy state', (tester) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final gate = Completer<void>();
+    final server = (await tester.runAsync(
+      () => _serve(asked, holdFirst: () => gate.future),
+    ))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findRoute));
+    await pumpUntil(tester, () => asked.isNotEmpty);
+    expect(find.text(txt.searching), findsOneWidget);
+
+    // A new destination: the held answer is for the old ends, and no new
+    // search is asked for, so busy must end with the invalidation
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.82, 24.06),
+    );
+    expect(find.text(txt.searching), findsNothing);
+    expect(find.text(txt.findRoute), findsOneWidget);
+
+    await tester.runAsync(() async => gate.complete());
+    await tester.pumpAndSettle();
+
+    expect(_length, findsNothing);
+    expect(asked.length, 1);
   });
 
   testWidgets('close options are asked for only once turned on', (
@@ -796,11 +936,7 @@ void main() {
     await pumpUntil(tester, () => asked.isNotEmpty);
 
     expect(asked.single.path, '/api/plan');
-    expect(asked.single.queryParameters.keys.toSet(), {
-      'veh',
-      'to',
-      'speed',
-    });
+    expect(asked.single.queryParameters.keys.toSet(), {'veh', 'to', 'speed'});
     expect(asked.single.queryParameters['veh'], '12');
   });
 

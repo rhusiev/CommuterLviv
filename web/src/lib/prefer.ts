@@ -17,6 +17,25 @@ export function holdPrefer(p: Prefer) {
 
 const closeKey = "commuterlviv.close";
 
+const timetableKey = "commuterlviv.timetable";
+
+/** Whether rides may rest on the timetable alone. On unless turned off */
+export function heldTimetable(): boolean {
+  try {
+    return localStorage.getItem(timetableKey) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export function holdTimetable(on: boolean) {
+  try {
+    localStorage.setItem(timetableKey, on ? "1" : "0");
+  } catch {
+    // the choice simply will not survive a reload
+  }
+}
+
 /** Whether a search also offers ways another beats only narrowly */
 export const heldClose = () => loadFlag(closeKey);
 export const holdClose = (on: boolean) => saveFlag(closeKey, on);

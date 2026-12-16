@@ -493,6 +493,15 @@ each riding no vehicle a way found or kept before it rides. On the report of
 from a 377 m one at 18:01, which beats it on every count; the search took 250 ms
 against 237 (median of 5, on the dev server).
 
+A journey resting on the timetable alone never beats one on tracked vehicles
+out of the list, however much sooner it arrives, and the best way on tracked
+vehicles is always among the options kept: the timetable is the least trusted
+ground a ride can stand on, so a slower way that rides vehicles being watched
+is offered beside the faster timetable one. With `&timetable=0` no ride rests
+on the timetable at all - only trips of vehicles being tracked are ridden
+(`terminus` rides among them, their vehicle being seen) - which may leave the
+walk alone. Clients keep that choice as a device setting and per search.
+
 A ride leg lists the departure ridden, not the ones after it. Later
 departures are computed on the client from the offline bundle, so the server
 never sends a fallback pack (`&pack=1` was removed in #63).
@@ -552,8 +561,8 @@ taps "Something looks wrong? Report it" under the options, which sends
 characters. That writes one compressed file to `data/reports/`: the request,
 those arrivals, the catalog's stop and route ids they are indexed by, the answer
 as sent, the version, the account's id and the note. The request holds the
-vehicle types left out and whether close options were asked for since
-2026-11-02. An id is good for one
+vehicle types left out, whether close options were asked for since
+2026-11-02, and whether the timetable was left out. An id is good for one
 report, and only the account that searched can use it, for the report and for
 `/api/backup`; one that has expired is a 404. Past 200 files (`reports.FILES`)
 new reports are a 507 until some are read and deleted.
@@ -569,9 +578,10 @@ changed since, it says so: stop and trip numbering may then no longer match.
 `GET /api/traffic/streets` and `GET /api/traffic` are the same numbers the
 model uses for its ETAs, drawn as a map: per 50 m cell of track, the ratio of how
 long vehicles are actually taking to how long the timetable expects. A stretch
-too little has crossed lately comes back as `null` and is not drawn - the model
-would happily hand back the corridor's number there, which is a fair ETA and a
-meaningless traffic reading.
+too little has crossed lately comes back as `null` and is drawn faint grey -
+the model would happily hand back the corridor's number there, which is a fair
+ETA and a meaningless traffic reading, so grey says unmeasured where a gap
+would read as a street with nothing on it.
 
 The numbers are pooled before they are drawn. A unit belongs to one route's
 shape, so a street ten routes run down carries ten units, each with its own
@@ -581,7 +591,10 @@ shapes are laid down most-run first, and a cell of a later shape that runs
 on top of an already drawn piece, within `MATCH` metres and heading the same
 way, adds its unit to that piece instead of drawing its own. Each piece is drawn
 along its shape's own vertices, so it follows the street through a bend rather
-than cutting a chord across it. An earlier version pooled on `Shape.corridor`,
+than cutting a chord across it. Consecutive cells one shape lays in a run are
+one drawn line, simplified whole: cut and simplified cell by cell, the shared
+endpoints drift apart and the street reads as broken pieces that stop mid-air
+at junctions. An earlier version pooled on `Shape.corridor`,
 a 120 m box crossed on one of eight headings, and drew each box as one straight
 line - which is what cut the corners on Зелена and stacked lines along Княгині
 Ольги. The one split kept is tram against road: a tram on its own track is not
@@ -594,8 +607,10 @@ Two hundred metres at either end of every shape are left out entirely. A vehicle
 at a terminus crawls in, parks, and crawls out, and the crawling is rolling time
 over cells whose timetabled pace is short, so the ratio there is high on every
 route in the city - which is a layover and not traffic. That drops 1087 of the
-26,712 units the model learns. Only that shape's own units go: a route running
-past another's terminus still pools its own view of the street.
+26,712 units the model learns, and the tails are not laid at all: drawn, they
+lead off the street into a yard or round a turning loop and stop in mid-air.
+Only that shape's own units go: a route running past another's terminus still
+pools and draws its own view of the street.
 
 Neither client draws the stretches one at a time. The phone projects them once,
 at zoom 18, and gathers them into one path per colour, so a frame is a couple of

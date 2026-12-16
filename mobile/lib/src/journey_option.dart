@@ -50,11 +50,14 @@ const _backupColour = Colors.greenAccent;
       : (txt.hurryAt(txt.kmh(kmh)), '${txt.hurryHint}. ${txt.paceHint}');
 }
 
-/// How loudly a note is said: a line unseen in the error colour, the rest quiet
+/// How loudly a note is said: a line unseen in the error colour, a ride on
+/// timetable times in amber, a tracked ride quiet
 Color? _noteColour(ThemeData theme, Confidence confidence) =>
     confidence == Confidence.quiet
     ? theme.colorScheme.error
-    : theme.textTheme.bodySmall?.color;
+    : confidence == Confidence.live
+    ? theme.textTheme.bodySmall?.color
+    : Colors.amber.shade300;
 
 class JourneyOption extends StatelessWidget {
   const JourneyOption({

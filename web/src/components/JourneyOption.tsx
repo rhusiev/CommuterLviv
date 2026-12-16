@@ -17,9 +17,9 @@ const RESTS: Record<
   Exclude<Confidence, "live">,
   { word: string; tone: string; dot: string; why: string }
 > = {
-  schedule: { word: t.schedulePart, tone: "text-slate-500", dot: "bg-slate-500", why: t.scheduleWhy },
-  terminus: { word: t.terminusPart, tone: "text-slate-500", dot: "bg-slate-500", why: t.terminusWhy },
-  quiet: { word: t.quietPart, tone: "text-amber-400", dot: "bg-amber-400", why: t.quietWhy },
+  schedule: { word: t.schedulePart, tone: "text-amber-400", dot: "bg-amber-400", why: t.scheduleWhy },
+  terminus: { word: t.terminusPart, tone: "text-amber-400", dot: "bg-amber-400", why: t.terminusWhy },
+  quiet: { word: t.quietPart, tone: "text-red-400", dot: "bg-red-400", why: t.quietWhy },
 };
 
 /** What a ride rests on, or null for a walk or a ride on a tracked vehicle */

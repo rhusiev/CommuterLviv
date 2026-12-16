@@ -40,6 +40,9 @@ export interface SearchOpts {
   hurry: number;
   avoid?: ReadonlySet<string>;
   close?: boolean;
+  /** Scheduled planner: with this off nothing is ridden, so the walk alone
+   * stands. Kept for the seam's sake; live rides stay on the server */
+  timetable?: boolean;
 }
 
 /** Ranked scheduled journeys from `origin` to `dest` (both lat/lon) leaving
@@ -58,8 +61,9 @@ export function journeys(
   routeType: (route: string) => string | undefined,
   opts: SearchOpts,
 ): Journey[] {
-  const { hurry, avoid = new Set(), close = false } = opts;
+  const { hurry, avoid = new Set(), close = false, timetable = true } = opts;
   const { walked, seen, here } = walkThrough(walk, origin, dest);
+  if (!timetable) return onlyWalking(walked, now);
   const limit = walked ?? TRANSFER_CAP * walk.pace;
   const access = atStops(seen, transfers.stands, limit, here);
   const there = walk.attach(dest[0], dest[1]);

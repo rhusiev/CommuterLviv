@@ -376,7 +376,8 @@ class Api {
   /// Door to door, ranked by arrival. Half a second on the server, so ask once
   /// per search. [at] is unix seconds, up to 30 days ahead; null is now.
   /// [speed] is how fast you walk on the level, in km/h, and [hurry] how fast
-  /// you would to catch a bus, null for not at all. [close] also offers ways
+  /// you would to catch a bus, null for not at all. With [timetable] off, no
+  /// ride rests on the timetable alone. [close] also offers ways
   /// another beats only narrowly. [report] is the id to [reportPlan] this
   /// search by, while the server still holds it.
   Future<({List<Journey> options, String? report})> plan(
@@ -388,6 +389,7 @@ class Api {
     double? hurry,
     Set<String> avoid = const {},
     bool close = false,
+    bool timetable = true,
   }) async {
     // On board, only the vehicle's id leaves the device
     final origin = aboard != null
@@ -400,7 +402,8 @@ class Api {
           '${hurry == null ? '' : '&hurry=$hurry'}'
           '${at == null ? '' : '&at=$at'}'
           '${avoid.isEmpty ? '' : '&avoid=${avoid.join(',')}'}'
-          '${close ? '&close=1' : ''}',
+          '${close ? '&close=1' : ''}'
+          '${timetable ? '' : '&timetable=0'}',
     ) as Map<String, dynamic>;
     return (
       options: [
@@ -611,6 +614,12 @@ class Api {
 
   /// Off unless asked for: marks the vehicles the feed calls low floor
   bool get lowFloor => _setting('lowFloor', false);
+
+  /// Whether rides may rest on the timetable alone. On unless turned off:
+  /// offered rides then rest only on vehicles being tracked.
+  bool get useTimetable => _setting('timetable', true);
+
+  Future<void> setUseTimetable(bool on) => _keep('timetable', on);
 
   /// Whether a search also offers ways another beats only narrowly.
   bool get closeOptions => _setting('close', false);
