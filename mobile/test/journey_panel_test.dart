@@ -448,6 +448,45 @@ void main() {
     expect(_length, findsOneWidget);
   });
 
+  testWidgets('changing an end mid-search drops the answer and ends the '
+      'busy state', (tester) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final gate = Completer<void>();
+    final server = (await tester.runAsync(
+      () => _serve(asked, holdFirst: () => gate.future),
+    ))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findRoute));
+    await pumpUntil(tester, () => asked.isNotEmpty);
+    expect(find.text(txt.searching), findsOneWidget);
+
+    // A new destination: the held answer is for the old ends, and no new
+    // search is asked for, so busy must end with the invalidation
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.82, 24.06),
+    );
+    expect(find.text(txt.searching), findsNothing);
+    expect(find.text(txt.findRoute), findsOneWidget);
+
+    await tester.runAsync(() async => gate.complete());
+    await tester.pumpAndSettle();
+
+    expect(_length, findsNothing);
+    expect(asked.length, 1);
+  });
+
   testWidgets('close options are asked for only once turned on', (
     tester,
   ) async {

@@ -143,7 +143,12 @@ export function JourneyPanel({
   const [names, setNames] = useState(() => new Map<string, string>());
   // Options found for other ends are not these ends' options
   useEffect(() => {
+    // An answer for the old ends is dropped, and with it any search still
+    // running for them: nothing may stay "searching" for a search that can
+    // no longer land
     askSeq.current++;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setBusy(false);
     held.current = fresh(null);
     onShow(null);
   }, [from, to, onShow]);

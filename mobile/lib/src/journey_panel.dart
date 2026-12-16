@@ -167,6 +167,10 @@ class _JourneyPanelState extends State<JourneyPanel> {
   }
 
   void _forget() {
+    // An answer for the old ends is dropped, and with it any search still
+    // running for them: nothing may stay busy for a search that cannot land
+    _searchVersion++;
+    _busy = false;
     _options = null;
     _failed = null;
     _report = _reportSaid = null;
