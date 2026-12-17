@@ -1,6 +1,6 @@
 """Traffic streets: consecutive cells of a shape drawn as one line, pooled
 across shapes that run down the same street, with the ends of each shape --
-its layover tails -- left undrawn."""
+its layover tails -- laid but contributing no units of their own."""
 import numpy as np
 
 from commuterlviv import network
@@ -50,17 +50,18 @@ def _xy(line):
     return network.to_xy(*np.array(line).T)
 
 
-def test_consecutive_cells_are_one_line_and_the_ends_are_not_drawn():
+def test_consecutive_cells_are_one_line_and_the_tails_are_laid():
     net = _Net({"a": _Shape()})
     out = traffic.segments(net, _Model(net.shapes))
 
+    # one simplified line the whole shape long, tails included: the line
+    # does not stop 200 m short at either end
     assert len(out["lines"]) == 1
     pts = _xy(out["lines"][0])
-    # one simplified line from the first kept cell to the last, not a piece
-    # per cell: its ends are 400 m apart, straight
     assert len(pts) == 2
-    assert abs(pts[0][0] - EDGE * STEP) < 1.0
-    assert abs(pts[-1][0] - (LENGTH - EDGE * STEP)) < 1.0
+    assert abs(pts[0][0]) < 1.0
+    assert abs(pts[-1][0] - LENGTH) < 1.0
+    # but the tails contribute no units: only the middle cells stand behind it
     assert out["unit"] == [list(range(EDGE, CELLS - EDGE))]
 
 
@@ -72,3 +73,15 @@ def test_two_shapes_down_one_street_pool_into_one_line():
     assert len(out["lines"]) == 1
     assert out["unit"] == [[*range(EDGE, CELLS - EDGE),
                             *range(CELLS + EDGE, 2 * CELLS - EDGE)]]
+
+
+def test_a_shape_of_nothing_but_tails_is_drawn_with_no_units():
+    net = _Net({"a": _Shape(300.0, 3)})
+    out = traffic.segments(net, _Model(net.shapes))
+
+    # every cell is within TERMINUS of an end, so nothing stands behind the
+    # line: it is still drawn, grey, at both ends
+    assert len(out["lines"]) == 1
+    assert out["unit"] == [[]]
+    pts = _xy(out["lines"][0])
+    assert abs(pts[-1][0] - 300.0) < 1.0

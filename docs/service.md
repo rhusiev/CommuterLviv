@@ -607,10 +607,11 @@ Two hundred metres at either end of every shape are left out entirely. A vehicle
 at a terminus crawls in, parks, and crawls out, and the crawling is rolling time
 over cells whose timetabled pace is short, so the ratio there is high on every
 route in the city - which is a layover and not traffic. That drops 1087 of the
-26,712 units the model learns, and the tails are not laid at all: drawn, they
-lead off the street into a yard or round a turning loop and stop in mid-air.
-Only that shape's own units go: a route running past another's terminus still
-pools and draws its own view of the street.
+26,712 units the model learns. The tails are still laid and drawn - a loop
+round a terminus is a street like any other, and a line stopping 200 m short
+of it reads as broken where crawl-and-park is the normal motion - but with no
+units of their own behind them, so they read grey unless a through route
+pools its own units onto them and colours them.
 
 Neither client draws the stretches one at a time. The phone projects them once,
 at zoom 18, and gathers them into one path per colour, so a frame is a couple of
