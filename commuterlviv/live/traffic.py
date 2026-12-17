@@ -33,15 +33,16 @@ meaningless traffic reading. Those segments are sent as null; the clients
 draw them faint grey, so a street with transit on it but no reading lately
 stays on the map as unmeasured instead of being invented or broken off.
 
-The ends of a shape are left out altogether. A vehicle at a terminus crawls in,
+The ends of a shape contribute no units of their own. A vehicle at a terminus crawls in,
 parks, and crawls out again, and the crawling is rolling time on a cell whose
 timetabled pace is short, so the ratio there is high on every route in the city.
 That is a layover, not traffic, so `TERMINUS` metres at either end of every
-shape are not drawn rather than drawn red, and the tails are not even laid:
-drawn, they lead off the street into a yard or round a turning loop and stop
-in mid-air, as the screenshots of 2026-12-16 show. Only that shape's own units
-go: a route running past another's terminus still pools its own view of the
-street.
+shape contribute no units of their own - but the tails are laid all the same:
+a line that stops 200 m short of a terminus reads as broken on a street
+vehicles run normally, and the loop round a terminus is a street like any
+other. Drawn with no units of their own, the tails read grey, and a route
+running past another's terminus still pools its own units onto them and
+colours them.
 """
 import json
 
@@ -50,8 +51,10 @@ import numpy as np
 from . import geometry
 
 # effective observations behind a line before it is worth drawing; one vehicle
-# crossing contributes about one, decaying with the model's fast half-life
-CONFIDENCE = 3.0
+# crossing contributes about one, decaying with the model's slow half-life
+# (90 min). At 2.0 an hourly route stays coloured through most of its hour;
+# at 3.0 it never reaches the floor at all
+CONFIDENCE = 2.0
 
 SIMPLIFY = 2.0      # m a drawn segment may stray from its shape
 
@@ -85,6 +88,7 @@ def segments(net, model):
         # ends: pieces are joined at their shared point, which is dropped
         # from each piece after the first, so one simplify sees the whole run
         run, run_units = [], set()
+        run_dropped = None
 
         def flush():
             if run:
@@ -103,26 +107,32 @@ def segments(net, model):
                 flush()
                 run.clear()
                 run_units = set()
+                run_dropped = None
                 if unit not in drop:
                     units[max(set(on), key=on.count)].add(unit)
                 continue
-            if unit in drop:
-                # a terminus tail of this shape: not laid, so it cannot lead
-                # off the street; the run it would have broken is over either way
+            # a terminus tail is its own run: one ratio colours a whole line,
+            # so tails laid into the middle run would take its colour. Split
+            # at the transition and the tail reads grey until a through route
+            # pools its own units onto it
+            dropped = unit in drop
+            if run and dropped != run_dropped:
                 flush()
                 run.clear()
                 run_units = set()
-                continue
+            run_dropped = dropped
             cut = _cut(shape, lo, lo + step)
             run.append(cut[1:] if run else cut)
-            run_units.add(unit)
+            if not dropped:
+                run_units.add(unit)
             # the line this run will be, at the index the flush gives it
             here.lay(pts, way, len(lines))
         flush()
-    kept = [i for i, u in enumerate(units) if u]
-    return {"lines": [geometry.points(geometry.simplify(lines[i], SIMPLIFY))
-                      for i in kept],
-            "unit": [sorted(units[i]) for i in kept]}
+    # every laid line is drawn, even with no units behind it: it reads grey
+    # instead of leaving the street broken where coverage ends
+    return {"lines": [geometry.points(geometry.simplify(line, SIMPLIFY))
+                      for line in lines],
+            "unit": [sorted(u) for u in units]}
 
 
 class _Drawn:
