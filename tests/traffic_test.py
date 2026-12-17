@@ -54,25 +54,26 @@ def test_consecutive_cells_are_one_line_and_the_tails_are_laid():
     net = _Net({"a": _Shape()})
     out = traffic.segments(net, _Model(net.shapes))
 
-    # one simplified line the whole shape long, tails included: the line
-    # does not stop 200 m short at either end
-    assert len(out["lines"]) == 1
-    pts = _xy(out["lines"][0])
-    assert len(pts) == 2
-    assert abs(pts[0][0]) < 1.0
-    assert abs(pts[-1][0] - LENGTH) < 1.0
-    # but the tails contribute no units: only the middle cells stand behind it
-    assert out["unit"] == [list(range(EDGE, CELLS - EDGE))]
+    # three simplified lines the whole shape long: tail, middle, tail. The
+    # line does not stop 200 m short at either end, and each tail is its own
+    # line so the middle's colour cannot paint it
+    assert len(out["lines"]) == 3
+    spans = [(_xy(line)[0][0], _xy(line)[-1][0]) for line in out["lines"]]
+    for (lo, hi), want in zip(spans, [(0.0, 300.0), (300.0, 700.0), (700.0, 1000.0)]):
+        assert abs(lo - want[0]) < 1.0 and abs(hi - want[1]) < 1.0
+    # the tails contribute no units: only the middle cells stand behind it
+    assert out["unit"] == [[], list(range(EDGE, CELLS - EDGE)), []]
 
 
 def test_two_shapes_down_one_street_pool_into_one_line():
     net = _Net({"a": _Shape(), "b": _Shape()})
     out = traffic.segments(net, _Model(net.shapes))
 
-    # the second shape's kept cells pool onto the first shape's line
-    assert len(out["lines"]) == 1
-    assert out["unit"] == [[*range(EDGE, CELLS - EDGE),
-                            *range(CELLS + EDGE, 2 * CELLS - EDGE)]]
+    # the second shape's kept cells pool onto the first shape's middle line;
+    # its tail cells add nothing, so both tails stay unitless
+    assert len(out["lines"]) == 3
+    assert out["unit"] == [[], [*range(EDGE, CELLS - EDGE),
+                               *range(CELLS + EDGE, 2 * CELLS - EDGE)], []]
 
 
 def test_a_shape_of_nothing_but_tails_is_drawn_with_no_units():
@@ -85,3 +86,44 @@ def test_a_shape_of_nothing_but_tails_is_drawn_with_no_units():
     assert out["unit"] == [[]]
     pts = _xy(out["lines"][0])
     assert abs(pts[-1][0] - 300.0) < 1.0
+
+
+class _SlowLayer:
+    def __init__(self, mean, weights):
+        self._mean = np.array(mean, dtype=float)
+        self._w = np.array(weights, dtype=float)
+
+    def read(self, now):
+        return self._mean, self._w
+
+
+class _PaceLayer:
+    """Pace as `reading` reads it: the layer itself answers the blended
+    means, its `cs` the slow (mean, weights) pair."""
+
+    def __init__(self, pace, weights):
+        self._mean = np.array(pace, dtype=float)
+        self.cs = _SlowLayer(pace, weights)
+
+    def read(self, now, slot=0):
+        return self._mean
+
+
+class _StubModel:
+    def __init__(self, pace, weights):
+        self.pace = _PaceLayer(pace, weights)
+
+    def slot(self, now):
+        return 0
+
+
+def test_a_line_with_no_units_reads_null_and_the_floor_is_the_default():
+    pool = traffic.Pool([[], [0, 1]])
+    # empty group stays aligned and null; the other's weight is exactly the
+    # floor (2.0), so it colours under the default CONFIDENCE
+    got = traffic.reading(_StubModel([2.0, 2.0], [1.9, 0.1]), pool, 0)
+    assert got["ratio"] == [None, 2.0]
+
+    # just under the floor: null again, no explicit floor passed
+    got = traffic.reading(_StubModel([2.0, 2.0], [1.0, 0.9]), pool, 0)
+    assert got["ratio"] == [None, None]

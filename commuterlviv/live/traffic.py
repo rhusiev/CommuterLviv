@@ -33,7 +33,7 @@ meaningless traffic reading. Those segments are sent as null; the clients
 draw them faint grey, so a street with transit on it but no reading lately
 stays on the map as unmeasured instead of being invented or broken off.
 
-The ends of a shape are left out altogether. A vehicle at a terminus crawls in,
+The ends of a shape contribute no units of their own. A vehicle at a terminus crawls in,
 parks, and crawls out again, and the crawling is rolling time on a cell whose
 timetabled pace is short, so the ratio there is high on every route in the city.
 That is a layover, not traffic, so `TERMINUS` metres at either end of every
@@ -88,6 +88,7 @@ def segments(net, model):
         # ends: pieces are joined at their shared point, which is dropped
         # from each piece after the first, so one simplify sees the whole run
         run, run_units = [], set()
+        run_dropped = None
 
         def flush():
             if run:
@@ -106,14 +107,23 @@ def segments(net, model):
                 flush()
                 run.clear()
                 run_units = set()
+                run_dropped = None
                 if unit not in drop:
                     units[max(set(on), key=on.count)].add(unit)
                 continue
+            # a terminus tail is its own run: one ratio colours a whole line,
+            # so tails laid into the middle run would take its colour. Split
+            # at the transition and the tail reads grey until a through route
+            # pools its own units onto it
+            dropped = unit in drop
+            if run and dropped != run_dropped:
+                flush()
+                run.clear()
+                run_units = set()
+            run_dropped = dropped
             cut = _cut(shape, lo, lo + step)
             run.append(cut[1:] if run else cut)
-            # a terminus tail lays its geometry but adds no unit of its own:
-            # the line runs on, grey, until a through route pools onto it
-            if unit not in drop:
+            if not dropped:
                 run_units.add(unit)
             # the line this run will be, at the index the flush gives it
             here.lay(pts, way, len(lines))

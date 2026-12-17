@@ -603,7 +603,8 @@ is pooled with them. The geometry is fixed until the feed changes and
 cached by ETag; the ratios come separately, in the same order, and are built and
 serialised once every 30 s rather than per request.
 
-Two hundred metres at either end of every shape are left out entirely. A vehicle
+Two hundred metres at either end of every shape contribute no units of their
+own. A vehicle
 at a terminus crawls in, parks, and crawls out, and the crawling is rolling time
 over cells whose timetabled pace is short, so the ratio there is high on every
 route in the city - which is a layover and not traffic. That drops 1087 of the
