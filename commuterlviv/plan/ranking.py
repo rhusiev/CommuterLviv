@@ -59,6 +59,11 @@ def _rank(found, keep, walked=None, close=False):
     the only way of riding at all: better to be told to walk than to be sent to
     wait for a bus the city is not running. `journeys` searches those routes
     only when nothing else rides.
+
+    A journey resting on the timetable alone never beats one on tracked
+    vehicles out of the list, however much sooner it arrives: the timetable is
+    the least trusted ground there is, so the best way on tracked vehicles is
+    offered within `keep` even when timetable ways fill the list ahead of it.
     """
     ceiling = math.inf if walked is None else walked
     found.sort(key=_score)
@@ -67,10 +72,18 @@ def _rank(found, keep, walked=None, close=False):
         if j.rides and j.arr - j.dep >= ceiling:
             continue
         if any(all(a <= b for a, b in zip(_score(o), _score(j))) and
-               not (j.rides and o.rides and (_near(o, j.boards, j.arr) or
-                                             close and _close(o, j)))
+               not ((o.timetable and not j.timetable) or
+                    (j.rides and o.rides and (_near(o, j.boards, j.arr) or
+                                             close and _close(o, j))))
                for o in out):
             continue
         out.append(j)
     solid = [j for j in out if j.confidence != "quiet"]
-    return (solid if any(j.rides for j in solid) else out)[:keep]
+    picked = solid if any(j.rides for j in solid) else out
+    if 0 < keep < len(picked):
+        # the best way on tracked vehicles is offered even when timetable
+        # ways ahead of it fill the kept places
+        free = next((j for j in picked if j.rides and not j.timetable), None)
+        if free is not None and picked.index(free) >= keep:
+            return [*picked[:keep - 1], free]
+    return picked[:keep]

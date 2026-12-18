@@ -21,15 +21,24 @@ export function SignIn({
   const [signingUp, setSigningUp] = useState(false);
   // Until the server answers, offer the way in that every deployment accepts
   const [mode, setMode] = useState("code");
+  // Whether a guest may go on without signing in, from the same answer
+  const [needAccount, setNeedAccount] = useState(true);
 
   useEffect(() => {
-    api.health().then((h) => setMode(h.registration ?? "code"), () => {});
+    api.health().then((h) => {
+      setMode(h.registration ?? "code");
+      setNeedAccount(h.accounts ?? true);
+    }, () => {});
   }, []);
 
   const joining = code !== null || signingUp;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!username.trim() || !password) {
+      setError(t.fillBoth);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -45,11 +54,17 @@ export function SignIn({
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-plate p-6">
-      <form onSubmit={submit} className="panel w-full max-w-sm space-y-4 p-6">
+      <form onSubmit={submit} noValidate className="panel w-full max-w-sm space-y-4 p-6">
         <div>
           <h1 className="text-xl font-semibold text-slate-100">{t.appName}</h1>
           <p className="mt-1 text-sm text-slate-400">
-            {!joining ? t.signInHint : code !== null ? t.inviteHint : t.registerHint}
+            {!joining
+              ? needAccount
+                ? t.signInHint
+                : t.signInHintGuest
+              : code !== null
+                ? t.inviteHint
+                : t.registerHint}
           </p>
         </div>
 

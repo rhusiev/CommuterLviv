@@ -136,6 +136,7 @@ class StopSearch extends SearchDelegate<Hit?> {
         catalog: catalog,
         onPick: pick,
         onSave: onSave,
+        places: places,
       );
     }
     final below = switch ((idle, here)) {
@@ -172,7 +173,7 @@ class StopSearch extends SearchDelegate<Hit?> {
         )
       // A stop a renewed catalog lacks is left out
       else if (catalog.stopIndex[s.stop] case final i?)
-        _stop(context, catalog, i, '', pick, onSave),
+        _stop(context, catalog, i, '', pick, onSave, places: places),
   ];
 
   /// A stop or a place found by name is kept to offer again; a saved place
@@ -265,12 +266,14 @@ class _Around extends StatelessWidget {
     required this.catalog,
     required this.onPick,
     required this.onSave,
+    required this.places,
   });
 
   final List<(int, double)> near;
   final Catalog catalog;
   final void Function(Hit hit) onPick;
   final void Function(String name, LatLng at) onSave;
+  final List<Place> places;
 
   @override
   Widget build(BuildContext context) => near.isEmpty
@@ -279,7 +282,15 @@ class _Around extends StatelessWidget {
           children: [
             _Heading(txt.nearHere),
             for (final (i, m) in near)
-              _stop(context, catalog, i, txt.metres(m.round()), onPick, onSave),
+              _stop(
+                context,
+                catalog,
+                i,
+                txt.metres(m.round()),
+                onPick,
+                onSave,
+                places: places,
+              ),
           ],
         );
 }
@@ -296,15 +307,18 @@ Widget _stop(
   void Function(Hit hit) onPick,
   void Function(String name, LatLng at) onSave, {
   List<TransitRoute> routes = const [],
+  List<Place> places = const [],
 }) {
   final s = catalog.stops[i];
+  final at = LatLng(s.lat, s.lon);
   return _Row(
     icon: Icons.directions_bus_outlined,
     title: s.name,
     under: under,
     routes: routes,
+    saved: places.any((p) => p.isAt(at)),
     onTap: () => onPick(StopHit(i)),
-    onSave: () => _saveAs(context, onSave, s.name, LatLng(s.lat, s.lon)),
+    onSave: () => _saveAs(context, onSave, s.name, at),
   );
 }
 
@@ -417,10 +431,13 @@ class _ResultsState extends State<_Results> {
     return Column(
       children: [
         if (_busy) const LinearProgressIndicator(minHeight: 2),
+        // No stop matched is said first, with a failed place search under
+        // it: the failure alone would read as "no such stop" when it is only
+        // the places service that is down. Only once the place search has
+        // answered or failed, as places may yet come
+        if (_asked && !_busy && rows.isEmpty) _Said(txt.nothingFound),
+        if (!_asked && !_busy && rows.isEmpty) _Said(txt.searchHint),
         if (_failed) _Said(txt.noSearch),
-        // Only once the place search has answered, as places may yet come
-        if (_asked && !_busy && !_failed && rows.isEmpty)
-          _Said(txt.nothingFound),
         Expanded(
           child: ListView.builder(
             itemCount: rows.length,
@@ -435,6 +452,7 @@ class _ResultsState extends State<_Results> {
                   '',
                   widget.onPick,
                   widget.onSave,
+                  places: widget.places,
                   routes: [
                     for (final r in catalog.stops[row].routes.take(
                       _shownRoutes,
@@ -503,6 +521,7 @@ class _Row extends StatelessWidget {
     required this.under,
     required this.onTap,
     this.onSave,
+    this.saved = false,
     this.routes = const [],
   });
 
@@ -516,6 +535,9 @@ class _Row extends StatelessWidget {
 
   /// Null for a place already saved
   final VoidCallback? onSave;
+
+  /// Already saved as a place: the star stands filled, not as a button
+  final bool saved;
 
   @override
   Widget build(BuildContext context) => ListTile(
@@ -538,6 +560,11 @@ class _Row extends StatelessWidget {
     onTap: onTap,
     trailing: onSave == null
         ? null
+        : saved
+        ? Icon(
+            Icons.star,
+            color: Theme.of(context).colorScheme.primary,
+          )
         : IconButton(
             icon: const Icon(Icons.star_outline),
             tooltip: txt.savePlace,

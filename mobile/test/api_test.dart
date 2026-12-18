@@ -63,6 +63,16 @@ void main() {
     expect(api.routeRefresh, isFalse);
   });
 
+  test('the timetable is on until turned off, and is kept', () async {
+    expect(api.useTimetable, isTrue);
+
+    await api.setUseTimetable(false);
+
+    expect(api.useTimetable, isFalse);
+    final reopened = await Api.open();
+    expect(reopened.useTimetable, isFalse);
+  });
+
   test('GPS-only is off online and on in private mode, until chosen', () async {
     expect(api.gpsOnly, isFalse);
 
@@ -214,6 +224,91 @@ void main() {
     expect(api.localSets(user: 'olena').pins, isEmpty);
     expect(api.localSets().pins, ['g']);
     expect(api.localSets(user: 'олена').pins, ['u']);
+  });
+
+  test('signing in adopts what the guest lists hold that the account lacks', () {
+    final server = Sets(
+      sets: [RouteSet(id: 's1', name: 'Work', routes: ['r1'], ord: 0)],
+      active: 's1',
+      pins: ['p1'],
+      places: [Place(name: 'Home', at: LatLng(49.8, 24.0))],
+    );
+    final guest = Sets(
+      sets: [
+        RouteSet(id: 'local-1', name: 'Work', routes: ['r1'], ord: 0),
+        RouteSet(id: 'local-2', name: 'Trips', routes: ['r2', 'r3'], ord: 1),
+        RouteSet(id: 'local-3', name: 'Work', routes: ['r9'], ord: 2),
+      ],
+      active: 'local-2',
+      pins: ['p1', 'p2'],
+      places: [
+        Place(name: 'Home', at: LatLng(49.9, 24.1)),
+        Place(name: 'Cabin', at: LatLng(49.7, 23.9)),
+      ],
+    );
+
+    final adopt = guestAdoption(server, guest);
+
+    expect(adopt?.pins, ['p1', 'p2']);
+    // The account's own "Home" wins over the guest copy of the name
+    expect(adopt?.places.map((p) => p.name), ['Home', 'Cabin']);
+    expect(adopt?.places.first.at, server.places.first.at);
+    // "Work" with the same routes is already the account's; "Trips" is new,
+    // and the other "Work" (different routes) is renamed, since the server
+    // rejects duplicate names outright
+    expect(adopt?.create.map((s) => s.name), ['Trips', 'Work (2)']);
+    expect(adopt?.create.last.routes, ['r9']);
+
+    // A retry after "Work (2)" landed recognizes it instead of minting "(3)"
+    final retried = guestAdoption(
+      Sets(
+        sets: [...server.sets, RouteSet(id: 's9', name: 'Work (2)', routes: ['r9'], ord: 1)],
+        active: server.active,
+        pins: server.pins,
+        places: server.places,
+      ),
+      guest,
+    );
+    expect(retried?.create.map((s) => s.name), ['Trips']);
+
+    // A name past the server's 40-character limit is fitted to it
+    final longAdopt = guestAdoption(
+      server,
+      Sets(
+        sets: [RouteSet(id: 'l1', name: 'x' * 45, routes: ['r1'], ord: 0)],
+        active: null,
+        pins: const [],
+        places: const [],
+      ),
+    );
+    expect(longAdopt?.create.single.name, 'x' * 40);
+
+    // A fit landing on a space is trimmed as the server trims, so a retry
+    // recognizes the stored 39-character name instead of resubmitting it
+    final spaced = Sets(
+      sets: [RouteSet(id: 'l2', name: '${'x' * 39} zz', routes: ['r1'], ord: 0)],
+      active: null,
+      pins: const [],
+      places: const [],
+    );
+    expect(guestAdoption(server, spaced)?.create.single.name, 'x' * 39);
+    final landed = guestAdoption(
+      Sets(
+        sets: [
+          ...server.sets,
+          RouteSet(id: 's8', name: 'x' * 39, routes: ['r1'], ord: 1),
+        ],
+        active: server.active,
+        pins: server.pins,
+        places: server.places,
+      ),
+      spaced,
+    );
+    expect(landed?.create, isEmpty);
+    expect(
+      guestAdoption(server, const Sets(sets: [], active: null, pins: [], places: [])),
+      isNull,
+    );
   });
 
   test('liveSnapshot reads the epoch body, and null on a 304', () async {

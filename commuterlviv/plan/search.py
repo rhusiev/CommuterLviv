@@ -35,7 +35,7 @@ FIRST_WALK = 300.0
 
 def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
              catalog=None, rounds=ROUNDS, keep=KEEP, assess=True, hurry=1.0,
-             avoid=frozenset(), close=False):
+             avoid=frozenset(), close=False, timetable=True):
     """Ranked journeys from `origin` to `dest` (both (lat, lon)) leaving at
     `now`, which may be in the future: the vehicles being tracked are still
     used, for as far ahead as their predictions reach.
@@ -60,6 +60,10 @@ def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
 
     With `close`, a way beaten only narrowly is offered too (`ranking._close`),
     from any stop the origin walks to (`_Profile.close`).
+
+    With `timetable` off, no ride rests on the timetable alone: only trips of
+    vehicles being tracked are ridden (`terminus` rides among them, their
+    vehicle being seen). What is left may be the walk alone.
     """
     sod, midnight = _seconds_since_midnight(now)
     tt = tt.on(midnight)
@@ -70,8 +74,9 @@ def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
         if trip is None:
             return []
         u, start = int(trip.stops[0]), float(trip.times[0])
-        walked, *_ = _walk_through(walk, (float(tt.lat[u]), float(tt.lon[u])),
+        raw_walked, *_ = _walk_through(walk, (float(tt.lat[u]), float(tt.lon[u])),
                                   dest)
+        walked = raw_walked
     else:
         trip, start = None, now
         walked, seen, here = _walk_through(walk, origin, dest)
@@ -84,6 +89,10 @@ def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
         walked = None if walked is None else walked + start - now
     there = walk.attach(*dest)
     egress = _at_stops(_reach(walk, there, limit), transfers.stands, limit, there)
+    if trip is not None and there is None and raw_walked is not None:
+        # The destination is off the footpaths: ride to the next stop and
+        # walk there straight, as `_off_first` egresses to any other stop
+        egress = {u: raw_walked}
     if not access or not egress:
         return [] if trip else _only_walking(walked, now)
 
@@ -98,7 +107,7 @@ def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
     soonest = access if trip else _quickest(access, hurry)
     for quiet in (False, True):
         hops, trips = _connections(tt, live, trust, now, midnight, hi, quiet,
-                                   avoid)
+                                   avoid, live_only=not timetable)
         hops = _corridor(hops, transfers, egress, caps[0],
                          [(u, start + t) for u, t in soonest.items()], hi)
         scan = _Profile(hops, trips, trust, transfers, egress, caps, rounds,
@@ -120,7 +129,7 @@ def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
             found = _on(tt, trip, found + _off_first(trip, egress), now)
         # a ride slower than walking is still worth it when already on it
         found = _rank(found, keep, walked if trip is None else None, close)
-        if quiet or any(j.rides for j in found) or \
+        if not timetable or quiet or any(j.rides for j in found) or \
                 "quiet" not in trust.values():
             return _listed(found)
 
@@ -136,6 +145,14 @@ def _walk_through(walk, origin, dest, ceiling=LONGEST_WALK):
     walk the whole city.
     """
     start, goal = walk.attach(*origin), walk.attach(*dest)
+    if start is None or goal is None:
+        # An end off the footpath graph (nothing within attach reach - a
+        # GPS fix past the last mapped path, say): the only way on foot is
+        # the straight line there, which `path` already draws when no graph
+        # joins the ends. Offer just that, bounded as a walk through is,
+        # rather than no journey at all for a point a road's width away.
+        straight = walk.flat(footpaths.metres(*origin, *dest))
+        return (straight if straight <= ceiling else None), _reach(walk, None, 0), start
     ends = goal.ends() if goal else []
     direct = start.along(goal) if start and goal else math.inf
     limit = max(walk.flat(footpaths.metres(*origin, *dest)) * DETOUR, FIRST_WALK)

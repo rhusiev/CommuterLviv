@@ -452,4 +452,64 @@ void main() {
     expect(samePlan(journey(0, 0), journey(0, 0)), isTrue);
     expect(samePlan(journey(0, 0), journey(1, 0)), isFalse);
   });
+
+  group('partMinutes', () {
+    test('the parts sum to the headline, each rounded on its own past it', () {
+      final j = Journey(
+        dep: t0,
+        arr: t0 + 36 + 816 + 396 + 36,
+        rides: 1,
+        live: true,
+        confidence: Confidence.live,
+        legs: [
+          walk(t0, t0 + 36, -1, 1),
+          ride(t0 + 36 + 816, t0 + 36 + 816 + 396, 1, 2),
+          walk(t0 + 36 + 816 + 396, t0 + 36 + 816 + 396 + 36, 2, -1),
+        ],
+      );
+
+      final parts = partMinutes(j);
+
+      expect(
+        [for (final p in parts) (p.kind, p.minutes)],
+        [
+          (PlanRowKind.walk, 1),
+          (PlanRowKind.wait, 13),
+          (PlanRowKind.ride, 6),
+          (PlanRowKind.walk, 1),
+        ],
+      );
+      expect(parts.fold<int>(0, (a, p) => a + p.minutes), 21);
+    });
+
+    test('a wait too short to list rides on its ride\'s minutes', () {
+      final j = Journey(
+        dep: t0,
+        arr: t0 + 5 * minS + 30 + 10 * minS + 5 * minS,
+        rides: 1,
+        live: true,
+        confidence: Confidence.live,
+        legs: [
+          walk(t0, t0 + 5 * minS, -1, 1),
+          ride(t0 + 5 * minS + 30, t0 + 5 * minS + 30 + 10 * minS, 1, 2),
+          walk(
+            t0 + 5 * minS + 30 + 10 * minS,
+            t0 + 5 * minS + 30 + 15 * minS,
+            2,
+            -1,
+          ),
+        ],
+      );
+
+      final parts = partMinutes(j);
+
+      expect(
+        [for (final p in parts) p.kind],
+        [PlanRowKind.walk, PlanRowKind.ride, PlanRowKind.walk],
+      );
+      expect(parts.fold<int>(0, (a, p) => a + p.minutes), 21);
+      // The hidden 30 s wait is in the ride's minutes: 10.5 min takes the spare
+      expect(parts[1].minutes, 11);
+    });
+  });
 }

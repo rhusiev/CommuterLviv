@@ -2,7 +2,7 @@ import { Fragment, useState, type ReactNode } from "react";
 import { stopName } from "../lib/catalog";
 import { clock, mins } from "../lib/eta";
 import { followable, plannedKmh } from "../lib/follow";
-import { WAIT_MIN_S, waitBefore } from "../lib/legs";
+import { partMinutes, WAIT_MIN_S, waitBefore, type Part } from "../lib/legs";
 import { t } from "../lib/i18n";
 import type { Prefer } from "../lib/prefer";
 import type { Catalog, Confidence, Journey, Leg } from "../lib/types";
@@ -17,9 +17,9 @@ const RESTS: Record<
   Exclude<Confidence, "live">,
   { word: string; tone: string; dot: string; why: string }
 > = {
-  schedule: { word: t.schedulePart, tone: "text-slate-500", dot: "bg-slate-500", why: t.scheduleWhy },
-  terminus: { word: t.terminusPart, tone: "text-slate-500", dot: "bg-slate-500", why: t.terminusWhy },
-  quiet: { word: t.quietPart, tone: "text-amber-400", dot: "bg-amber-400", why: t.quietWhy },
+  schedule: { word: t.schedulePart, tone: "text-amber-400", dot: "bg-amber-400", why: t.scheduleWhy },
+  terminus: { word: t.terminusPart, tone: "text-amber-400", dot: "bg-amber-400", why: t.terminusWhy },
+  quiet: { word: t.quietPart, tone: "text-red-400", dot: "bg-red-400", why: t.quietWhy },
 };
 
 /** What a ride rests on, or null for a walk or a ride on a tracked vehicle */
@@ -28,6 +28,12 @@ function rests(leg: Leg) {
   // An older service says only whether a vehicle was seen
   const confidence = leg.confidence ?? (leg.live ? "live" : "schedule");
   return confidence === "live" ? null : RESTS[confidence];
+}
+
+/** The apportioned minutes of one part of `leg`, falling back to its own
+ *  rounding when the part is not listed (a wait too short to show) */
+function partAt(parts: Part[], leg: number, kind: Part["kind"]): number | undefined {
+  return parts.find((p) => p.leg === leg && p.kind === kind)?.minutes;
 }
 
 /** A button's focus ring, the same on every target of the card */
@@ -121,22 +127,30 @@ function Summary({ journey, catalog, shown }: { journey: Journey; catalog: Catal
  *  it, its line's badge and the minutes ridden, with a dot where a ride rests
  *  on more than a tracked vehicle */
 function Strip({ journey, catalog }: { journey: Journey; catalog: Catalog }) {
+  const parts = partMinutes(journey);
   return (
     <span className="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-slate-400">
       {journey.legs.map((leg, i) => {
         const note = rests(leg);
+        const walk = partAt(parts, i, "walk") ?? mins(leg.arr - leg.dep);
         return (
           <span key={i} className="flex items-center gap-1">
             {i > 0 && <Icon name="right" className="size-3 text-slate-600" />}
             {leg.kind === "walk" ? (
-              <span title={t.walkLeg(mins(leg.arr - leg.dep))} className="flex items-center">
+              <span title={t.walkLeg(walk)} aria-label={t.walkLeg(walk)} className="flex items-center">
                 <Icon name="walk" className="size-3.5" />
-                {mins(leg.arr - leg.dep)}
+                {walk}
               </span>
             ) : (
-              <StripRide leg={leg} wait={waitBefore(journey, i)} catalog={catalog} />
+              <StripRide
+                leg={leg}
+                wait={waitBefore(journey, i)}
+                waitMinutes={partAt(parts, i, "wait")}
+                rideMinutes={partAt(parts, i, "ride") ?? mins(leg.arr - leg.dep)}
+                catalog={catalog}
+              />
             )}
-            {note && <span className={`size-1.5 rounded-full ${note.dot}`} />}
+            {note && <span title={note.why} className={`size-1.5 rounded-full ${note.dot}`} />}
           </span>
         );
       })}
@@ -146,19 +160,30 @@ function Strip({ journey, catalog }: { journey: Journey; catalog: Catalog }) {
 
 /** A ride in the strip: the minutes waited for it, by a clock, then its
  *  line's badge and the minutes ridden */
-function StripRide({ leg, wait, catalog }: { leg: Leg; wait: number; catalog: Catalog }) {
+function StripRide({
+  leg,
+  wait,
+  waitMinutes,
+  rideMinutes,
+  catalog,
+}: {
+  leg: Leg;
+  wait: number;
+  waitMinutes: number | undefined;
+  rideMinutes: number;
+  catalog: Catalog;
+}) {
   const route = leg.route === undefined ? undefined : catalog.routes[leg.route];
-  const ride = mins(leg.arr - leg.dep);
   return (
     <>
-      {wait >= WAIT_MIN_S && (
-        <span title={t.waitLeg(mins(wait))} className="flex items-center">
+      {wait >= WAIT_MIN_S && waitMinutes !== undefined && (
+        <span title={t.waitLeg(waitMinutes)} aria-label={t.waitLeg(waitMinutes)} className="flex items-center">
           <Icon name="clock" className="size-3.5" />
-          {mins(wait)}
+          {waitMinutes}
         </span>
       )}
       {route && <RouteBadge route={route} className="px-1.5 text-xs" />}
-      <span title={t.rideLeg(ride)}>{ride}</span>
+      <span title={t.rideLeg(rideMinutes)} aria-label={t.rideLeg(rideMinutes)}>{rideMinutes}</span>
     </>
   );
 }
@@ -206,6 +231,7 @@ function Opened({
   onFollow: () => void;
 }) {
   const hurry = journey.hurry ? hurried(journey) : null;
+  const parts = partMinutes(journey);
   return (
     <div className="space-y-0.5 border-t border-hair px-1 pt-1 pb-1">
       {hurry && (
@@ -216,11 +242,24 @@ function Opened({
       )}
       {journey.legs.map((leg, i) =>
         leg.kind === "walk" ? (
-          <Walk key={i} journey={journey} i={i} catalog={catalog} onStop={onStop} />
+          <Walk
+            key={i}
+            journey={journey}
+            i={i}
+            minutes={partAt(parts, i, "walk") ?? mins(leg.arr - leg.dep)}
+            catalog={catalog}
+            onStop={onStop}
+          />
         ) : (
           <Fragment key={i}>
-            <Wait seconds={waitBefore(journey, i)} />
-            <Ride leg={leg} catalog={catalog} onStop={onStop} onLine={onLine} />
+            <Wait minutes={partAt(parts, i, "wait")} />
+            <Ride
+              leg={leg}
+              minutes={partAt(parts, i, "ride") ?? mins(leg.arr - leg.dep)}
+              catalog={catalog}
+              onStop={onStop}
+              onLine={onLine}
+            />
           </Fragment>
         ),
       )}
@@ -241,6 +280,11 @@ function Opened({
           </button>
         )}
       </div>
+      {followable(journey) && (
+        <div className="px-1 pt-1">
+          <Said>{t.followHint}</Said>
+        </div>
+      )}
     </div>
   );
 }
@@ -248,16 +292,18 @@ function Opened({
 function Walk({
   journey,
   i,
+  minutes: walkMinutes,
   catalog,
   onStop,
 }: {
   journey: Journey;
   i: number;
+  minutes: number;
   catalog: Catalog;
   onStop: (i: number) => void;
 }) {
   const leg = journey.legs[i]!;
-  const minutes = <MinutesLead icon="walk" minutes={mins(leg.arr - leg.dep)} said={t.walkLeg} />;
+  const minutes = <MinutesLead icon="walk" minutes={walkMinutes} said={t.walkLeg} />;
   if (leg.b < 0)
     return (
       <div className="flex min-h-8 items-center gap-2 px-2 text-sm text-slate-400">
@@ -277,11 +323,11 @@ function Walk({
 }
 
 /** The minutes stood at the stop before a ride, once there are any */
-function Wait({ seconds }: { seconds: number }) {
-  if (seconds < WAIT_MIN_S) return null;
+function Wait({ minutes }: { minutes: number | undefined }) {
+  if (minutes === undefined) return null;
   return (
     <div className="flex min-h-8 items-center gap-2 px-2 text-sm text-slate-400">
-      <MinutesLead icon="clock" minutes={mins(seconds)} said={t.waitLeg} />
+      <MinutesLead icon="clock" minutes={minutes} said={t.waitLeg} />
       {t.wait}
     </div>
   );
@@ -299,11 +345,13 @@ function MinutesLead({ icon, minutes, said }: { icon: IconName; minutes: number;
 
 function Ride({
   leg,
+  minutes,
   catalog,
   onStop,
   onLine,
 }: {
   leg: Leg;
+  minutes: number;
   catalog: Catalog;
   onStop: (i: number) => void;
   onLine: (i: number) => void;
@@ -326,7 +374,7 @@ function Ride({
             </span>
           </button>
         )}
-        <span className="text-xs text-slate-400">{t.rideLeg(mins(leg.arr - leg.dep))}</span>
+        <span className="text-xs text-slate-400">{t.rideLeg(minutes)}</span>
         {note && <span className={`ml-auto text-xs ${note.tone}`}>{note.word}</span>}
       </div>
       {note && <div className="px-2 pb-1 pl-16"><Said>{note.why}</Said></div>}

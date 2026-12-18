@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -154,11 +155,23 @@ Future<HttpServer> _serve(
   int route = 0,
   String confidence = 'live',
   int wait = 0,
+  bool failLater = false,
+  Future<void> Function()? holdFirst,
 }) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final later = _ride(1, 900);
-  server.listen((req) {
+  server.listen((req) async {
     asked.add(req.uri);
+    if (failLater && asked.length > 1) {
+      req.response
+        ..persistentConnection = false
+        ..statusCode = 500
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode({'error': 'no plan'}))
+        ..close();
+      return;
+    }
+    if (holdFirst != null && asked.length == 1) await holdFirst();
     final body = switch (req.uri.path) {
       '/api/plan' => {
         't': 0,
@@ -237,7 +250,7 @@ void main() {
   ) async {
     await pump(tester);
 
-    expect(find.byTooltip(txt.departAt), findsOneWidget);
+    expect(find.text(txt.departAt), findsOneWidget);
     expect(find.text(txt.now), findsOneWidget);
 
     await tester.tap(find.text(txt.now));
@@ -270,7 +283,7 @@ void main() {
     expect(drawn(find.byType(InputChip)), isA<StadiumBorder>());
   });
 
-  testWidgets('a search walks at the usual speed, stepped for it alone', (
+  testWidgets('a search walks at the usual speed, stepped and kept', (
     tester,
   ) async {
     await pump(tester, prefs: {'commuterlviv.walk': 7.5});
@@ -283,8 +296,9 @@ void main() {
       find.widgetWithIcon(IconButton, Icons.add),
     );
     expect(faster.onPressed, isNull);
+    // The planner's pace is the setting's pace: stepped once, kept
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getDouble('commuterlviv.walk'), 7.5);
+    expect(prefs.getDouble('commuterlviv.walk'), 8);
   });
 
   testWidgets('a usual speed out of range is the service\'s own', (
@@ -310,7 +324,7 @@ void main() {
       to: const LatLng(49.81, 24.05),
     );
 
-    await tester.tap(find.text(txt.findRoute));
+    await tester.tap(find.text(txt.findJourney));
     final pill = find.widgetWithText(HurryPill, txt.hurryAt(txt.kmh(5.5)));
     await pumpUntil(tester, () => tester.any(pill));
 
@@ -332,7 +346,7 @@ void main() {
       from: const LatLng(49.84, 24.03),
       to: const LatLng(49.81, 24.05),
     );
-    await tester.tap(find.text(txt.findRoute));
+    await tester.tap(find.text(txt.findJourney));
     await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
     expect(asked.single.queryParameters['avoid'], isNull);
 
@@ -345,6 +359,133 @@ void main() {
     await pumpUntil(tester, () => asked.length == 2);
 
     expect(asked.last.queryParameters['avoid'], 'tram');
+  });
+
+  testWidgets('turning the timetable off in the order menu searches again '
+      'without it', (tester) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final server = (await tester.runAsync(() => _serve(asked)))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
+    expect(asked.single.queryParameters['timetable'], isNull);
+
+    await tester.tap(find.byIcon(Icons.sort));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(txt.useTimetable));
+    await pumpUntil(tester, () => asked.length == 2);
+
+    expect(asked.last.queryParameters['timetable'], '0');
+  });
+
+  testWidgets('a failed re-search after turning the timetable off clears '
+      'the shown options', (tester) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final server = (await tester.runAsync(
+      () => _serve(asked, failLater: true),
+    ))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
+
+    await tester.tap(find.byIcon(Icons.sort));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(txt.useTimetable));
+    await pumpUntil(tester, () => asked.length == 2);
+    await pumpUntil(tester, () => _length.evaluate().isEmpty);
+
+    expect(find.text('no plan'), findsOneWidget);
+  });
+
+  testWidgets('a timetable answer landing after the toggle is dropped', (
+    tester,
+  ) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final gate = Completer<void>();
+    final server = (await tester.runAsync(
+      () => _serve(asked, holdFirst: () => gate.future),
+    ))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => asked.isNotEmpty);
+
+    // Turn the timetable off while the first search is still in flight: it
+    // asks again at once, and the first answer must not overwrite the second
+    await tester.tap(find.byIcon(Icons.sort));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(txt.useTimetable));
+    await pumpUntil(tester, () => asked.length == 2);
+    expect(asked.last.queryParameters['timetable'], '0');
+
+    await tester.runAsync(() async => gate.complete());
+    await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+
+    expect(asked.length, 2);
+    expect(_length, findsOneWidget);
+  });
+
+  testWidgets('changing an end mid-search drops the answer and ends the '
+      'busy state', (tester) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final gate = Completer<void>();
+    final server = (await tester.runAsync(
+      () => _serve(asked, holdFirst: () => gate.future),
+    ))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => asked.isNotEmpty);
+    expect(find.text(txt.searching), findsOneWidget);
+
+    // A new destination: the held answer is for the old ends, and no new
+    // search is asked for, so busy must end with the invalidation
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.82, 24.06),
+    );
+    expect(find.text(txt.searching), findsNothing);
+    expect(find.text(txt.findJourney), findsOneWidget);
+
+    await tester.runAsync(() async => gate.complete());
+    await tester.pumpAndSettle();
+
+    expect(_length, findsNothing);
+    expect(asked.length, 1);
   });
 
   testWidgets('close options are asked for only once turned on', (
@@ -363,7 +504,7 @@ void main() {
         from: const LatLng(49.84, 24.03),
         to: const LatLng(49.81, 24.05),
       );
-      await tester.tap(find.text(txt.findRoute));
+      await tester.tap(find.text(txt.findJourney));
       await pumpUntil(tester, () => asked.isNotEmpty);
       return asked.single;
     }
@@ -411,7 +552,7 @@ void main() {
     End? picked;
     await pump(tester, onPick: (end) => picked = end);
 
-    await tester.tap(find.text(txt.to));
+    await tester.tap(find.widgetWithText(OutlinedButton, txt.to));
     await tester.pumpAndSettle();
     expect(find.text(txt.useHere), findsOneWidget);
     expect(find.text(txt.noPlaces), findsOneWidget);
@@ -428,18 +569,18 @@ void main() {
 
     await tester.tap(find.byTooltip(txt.hidePanel));
     await tester.pump();
-    expect(find.text(txt.findRoute), findsNothing);
+    expect(find.text(txt.findJourney), findsNothing);
 
     await tester.tap(find.byTooltip(txt.showPanel));
     await tester.pump();
-    expect(find.text(txt.findRoute), findsOneWidget);
+    expect(find.text(txt.findJourney), findsOneWidget);
   });
 
   testWidgets('picking an end on the map folds the panel out of the way', (
     tester,
   ) async {
     await pump(tester, picking: End.from);
-    expect(find.text(txt.findRoute), findsNothing);
+    expect(find.text(txt.findJourney), findsNothing);
     expect(find.text('${txt.from}: ${txt.tapMap}'), findsOneWidget);
   });
 
@@ -574,7 +715,7 @@ void main() {
       onStop: onStop,
       onLine: onLine,
     );
-    await tester.tap(find.text(txt.findRoute));
+    await tester.tap(find.text(txt.findJourney));
     await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
     expect(shown.whereType<Journey>(), isEmpty);
     return shown;
@@ -726,12 +867,12 @@ void main() {
       onShow: shown.add,
     );
 
-    await tester.tap(find.text(txt.findRoute));
+    await tester.tap(find.text(txt.findJourney));
     await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
     await _tapOn(tester, _length);
     expect(find.byType(AlertDialog), findsNothing);
     await _tapOn(tester, find.widgetWithText(TextButton, txt.backupCount(1)));
-    await tester.tap(find.byTooltip(txt.showWay).last);
+    await tester.tap(find.byTooltip(txt.showJourney).last);
     await pumpUntil(tester, () => find.byType(AlertDialog).evaluate().isEmpty);
 
     expect(asked.last.path, '/api/backup');
@@ -743,7 +884,7 @@ void main() {
     });
     expect(shown.last?.legs[1].route, 1);
     expect(shown.last?.legs[1].dep, 900);
-    expect(find.text(txt.findRoute), findsNothing);
+    expect(find.text(txt.findJourney), findsNothing);
   });
 
   testWidgets('a ride on a line the catalog lacks is shown without its badge', (
@@ -760,7 +901,7 @@ void main() {
       to: const LatLng(49.81, 24.05),
     );
 
-    await tester.tap(find.text(txt.findRoute));
+    await tester.tap(find.text(txt.findJourney));
     await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
     await _tapOn(tester, _length);
     await _tapOn(tester, find.widgetWithText(TextButton, txt.backupCount(1)));
@@ -792,15 +933,11 @@ void main() {
     );
     expect(swap.onPressed, isNull);
 
-    await tester.tap(find.text(txt.findRoute));
+    await tester.tap(find.text(txt.findJourney));
     await pumpUntil(tester, () => asked.isNotEmpty);
 
     expect(asked.single.path, '/api/plan');
-    expect(asked.single.queryParameters.keys.toSet(), {
-      'veh',
-      'to',
-      'speed',
-    });
+    expect(asked.single.queryParameters.keys.toSet(), {'veh', 'to', 'speed'});
     expect(asked.single.queryParameters['veh'], '12');
   });
 

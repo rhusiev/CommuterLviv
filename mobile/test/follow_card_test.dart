@@ -247,19 +247,23 @@ void main() {
     expect(searched.single.kind, StageKind.walk);
   });
 
-  testWidgets('off the walked line, the way to it can be rebuilt', (
+  testWidgets('off the walked line, other journeys can be shown', (
     tester,
   ) async {
     final rebuilt = <Stage>[];
     final here = await pump(tester, away: false, onRebuild: rebuilt.add);
     here.move(0, 40);
     await tester.pump();
-    // 150 m off the line, past the 100 m a fix's error explains
+    // Walked off to 150 m from the line, past the 100 m a fix's error explains
+    here.move(60, 40);
+    await tester.pump();
+    here.move(120, 40);
+    await tester.pump();
     here.move(150, 40);
     await tester.pump();
 
     expect(find.text(txt.offTheWay), findsOneWidget);
-    await tester.tap(find.text(txt.rebuildWay));
+    await tester.tap(find.text(txt.showJourneys));
     expect(rebuilt.single.kind, StageKind.walk);
   });
 

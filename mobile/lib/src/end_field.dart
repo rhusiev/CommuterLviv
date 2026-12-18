@@ -20,7 +20,8 @@ String endLabel(End end) => end == End.from ? txt.from : txt.to;
 IconData endIcon(End end) =>
     end == End.from ? Icons.trip_origin : Icons.place_outlined;
 
-/// An icon standing for a row's name, which it keeps as a tooltip.
+/// A row's name beside its icon, said in words: an icon alone leaves the
+/// rider guessing which end is the start, or that the stepper is walking pace.
 class RowLabel extends StatelessWidget {
   const RowLabel({super.key, required this.text, required this.icon});
 
@@ -28,9 +29,13 @@ class RowLabel extends StatelessWidget {
   final IconData icon;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 40,
-    child: Tooltip(message: text, child: Icon(icon, size: 20)),
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(icon, size: 20),
+      const SizedBox(width: 6),
+      Text(text),
+    ],
   );
 }
 

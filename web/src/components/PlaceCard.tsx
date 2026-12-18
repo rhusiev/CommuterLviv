@@ -11,12 +11,18 @@ export function PlaceCard({
   onSave,
   onGo,
   onClose,
+  stop,
+  onStop,
 }: {
   place: Shown;
   isSaved: boolean;
   onSave: () => void;
   onGo: () => void;
   onClose: () => void;
+  /** The stop this place stands at, when it is one: a starred stop is still
+   *  a stop, with departures a plain place does not have */
+  stop?: number;
+  onStop?: (i: number) => void;
 }) {
   const under = isSaved ? t.saved : place.where;
   return (
@@ -47,6 +53,15 @@ export function PlaceCard({
         <Icon name="destination" className="size-4" />
         {t.getHere}
       </button>
+      {stop !== undefined && stop >= 0 && onStop && (
+        <button
+          onClick={() => onStop(stop)}
+          className="btn-quiet mt-1 flex items-center gap-1.5 px-2.5 py-1.5 text-sm"
+        >
+          <Icon name="clock" className="size-4" />
+          {t.showDepartures}
+        </button>
+      )}
     </div>
   );
 }

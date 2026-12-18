@@ -298,6 +298,115 @@ void main() {
     expect(p.stage.kind, StageKind.wait);
   });
 
+  test('one jump off the line is not off the way', () {
+    final trip = Trip(fromRide(journey(), aboard: true));
+    trip.east(0, 8, 10, seen: (x) => [vehicle(planned, x)]);
+    final jumped = trip.fix(at(144, 500));
+    expect(jumped.stage.kind, StageKind.ride);
+    expect(jumped.astray, isFalse);
+    final back = trip.east(160, 8, 3, seen: (x) => [vehicle(planned, x)]);
+    expect(back.stage.kind, StageKind.ride);
+    expect(back.astray, isFalse);
+  });
+
+  test('fixes wandering off the line while the vehicle keeps pace are not astray', () {
+    final trip = Trip(fromRide(journey(), aboard: true));
+    trip.east(0, 8, 10, seen: (x) => [vehicle(planned, x)]);
+    // Drift north 30 m a fix while the vehicle carries on east beneath
+    var p = trip.follower.progress;
+    for (var k = 1; k <= 6; k++) {
+      p = trip.fix(at(144 + 16.0 * k, 200 + 30.0 * k), [
+        vehicle(planned, 144 + 16.0 * k),
+      ]);
+    }
+    expect(p.astray, isFalse);
+    // Without the vehicle beside the fixes, the same drift is off the way
+    for (var k = 7; k <= 9; k++) {
+      p = trip.fix(at(144 + 16.0 * k, 200 + 30.0 * k));
+    }
+    expect(p.astray, isTrue);
+  });
+
+  test('a turned-away fix does not move the last kept fix time', () {
+    final trip = Trip(fromRide(journey(), aboard: true));
+    trip.east(0, 8, 3, seen: (x) => [vehicle(planned, x)]);
+    final kept = trip.follower.lastT;
+    trip.fix(at(1000, 600));
+    expect(trip.follower.lastT, kept);
+    trip.fix(at(48, 200), [vehicle(planned, 48)]);
+    expect(trip.follower.lastT, greaterThan(kept));
+  });
+
+  test('a walk of no length from the boarding stop is not strayed from', () {
+    final j = Journey(
+      dep: 0,
+      arr: 0,
+      rides: 1,
+      live: true,
+      confidence: Confidence.live,
+      legs: [
+        Leg(kind: 'walk', dep: 0, arr: 0, a: -1, b: 1, pts: [at(0, 200), at(0, 200)]),
+        Leg(
+          kind: 'ride',
+          dep: 0,
+          arr: 0,
+          a: 1,
+          b: 2,
+          route: route,
+          veh: planned,
+          pts: [at(0, 200), at(2000, 200)],
+        ),
+      ],
+    );
+    final trip = Trip(j);
+    var p = trip.fix(at(150, 200));
+    expect(p.stage.kind, StageKind.walk);
+    expect(p.astray, isFalse);
+    expect(p.left, greaterThan(100));
+    p = trip.fix(at(120, 200));
+    expect(p.astray, isFalse);
+    trip.fix(at(60, 200));
+    p = trip.fix(at(30, 200));
+    expect(p.stage.kind, StageKind.wait);
+  });
+
+  test('leaving the waiting stop is off the way', () {
+    final trip = atStop(journey());
+    var p = trip.follower.progress;
+    for (var n = 225.0; n <= 400; n += 25) {
+      p = trip.fix(at(0, n));
+    }
+    expect(p.stage.kind, StageKind.wait);
+    expect(p.astray, isTrue);
+  });
+
+  test('off the walked line, metres left is to the stop from here', () {
+    final trip = Trip(journey());
+    trip.fix(at(0, 0));
+    var p = trip.follower.progress;
+    for (var e = 25.0; e <= 150; e += 25) {
+      p = trip.fix(at(e, 40));
+    }
+    expect(p.astray, isTrue);
+    // From (150, 40) to the walk's end (0, 200) is about 219 m, not the
+    // 160 m the planned line has left from the projection
+    expect(p.left, greaterThan(200));
+  });
+
+  test('one fix past the stop is not past it', () {
+    final trip = Trip(fromRide(journey(), aboard: true));
+    trip.east(0, 8, 126, seen: (x) => [vehicle(planned, math.min(x, 2000))]);
+    var p = trip.follower.progress;
+    for (var k = 1; k <= 10; k++) {
+      p = trip.fix(at(2000 + 16.0 * k, 200), [vehicle(planned, 2000)]);
+    }
+    expect(p.passed, isFalse);
+    p = trip.fix(at(2176, 200), [vehicle(planned, 2000)]);
+    expect(p.passed, isFalse);
+    p = trip.fix(at(2192, 200), [vehicle(planned, 2000)]);
+    expect(p.passed, isTrue);
+  });
+
   test('a vague fix changes nothing', () {
     final trip = atStop(journey());
     trip.east(0, 0, 3);
@@ -374,7 +483,7 @@ void main() {
       var p = trip.east(0, 8, 70, seen: (x) => [vehicle(planned, x)]);
       expect(p.stage.kind, StageKind.ride);
       expect(p.soon, isFalse);
-      p = trip.east(1120, 8, 4, seen: (x) => [vehicle(planned, x)]);
+      p = trip.east(1120, 8, 5, seen: (x) => [vehicle(planned, x)]);
       expect(p.soon, isTrue);
     },
   );
@@ -397,7 +506,7 @@ void main() {
 
   test('getting off at the stop walks the rest, then arrives', () {
     final trip = atStop(journey());
-    trip.east(0, 8, 250, seen: (x) => [vehicle(planned, math.min(x, 2000))]);
+    trip.east(0, 8, 126, seen: (x) => [vehicle(planned, math.min(x, 2000))]);
     var p = trip.east(2000, 0, 10);
     expect(p.stage.kind, StageKind.walk);
     expect(p.stage.leg, 2);
@@ -410,15 +519,14 @@ void main() {
 
   test('staying on past the stop says so', () {
     final trip = atStop(journey());
-    trip.east(0, 8, 245, seen: (x) => [vehicle(planned, x)]);
-    final p = trip.east(1960, 8, 30);
+    final p = trip.east(0, 8, 250, seen: (x) => [vehicle(planned, x)]);
     expect(p.stage.kind, StageKind.ride);
     expect(p.passed, isTrue);
   });
 
   test('a stop dwelt at and then left on the vehicle says so on the walk', () {
     final trip = atStop(journey());
-    trip.east(0, 8, 250);
+    trip.east(0, 8, 126);
     trip.east(2000, 0, 10);
     final p = trip.east(2000, 8, 25);
     expect(p.stage.kind, StageKind.walk);
@@ -434,7 +542,7 @@ void main() {
         (p.stage.kind, p.stage.leg, p.stage.veh),
         (StageKind.ride, 0, planned),
       );
-      trip.east(0, 8, 250, seen: (x) => [vehicle(planned, math.min(x, 2000))]);
+      trip.east(0, 8, 126, seen: (x) => [vehicle(planned, math.min(x, 2000))]);
       p = trip.east(2000, 0, 10);
       expect((p.stage.kind, p.stage.leg), (StageKind.walk, 1));
     },
@@ -534,7 +642,7 @@ void main() {
       },
     );
 
-    test('a worse word waits until it has held, a better one does not', () {
+    test('a worse word waits until it has held, and a missed one clears the same way', () {
       final watch = Watch();
       // Far enough ahead for its prediction to still be jumpy
       const now = nextDep - 600.0;
@@ -546,7 +654,10 @@ void main() {
         (said.kind, said.leg, said.dep, said.riding, said.kmh),
         (CatchKind.missed, 3, nextDep, true, null),
       );
-      expect(watch.update(reach(0), riding, now + 11).kind, CatchKind.ok);
+      // The better word must hold too before the missed one clears, or a
+      // jumpy prediction flickers it in and out
+      expect(watch.update(reach(0), riding, now + 11).kind, CatchKind.missed);
+      expect(watch.update(reach(0), riding, now + 21).kind, CatchKind.ok);
     });
 
     test('one jumpy prediction is not news', () {
@@ -564,6 +675,17 @@ void main() {
         Watch().update(reach(30), riding, nextDep - 60.0).kind,
         CatchKind.missed,
       );
+    });
+
+    test('a missed word clears only once the better one has held', () {
+      final watch = Watch();
+      final at = nextDep - 60.0;
+      expect(watch.update(reach(30), riding, at).kind, CatchKind.missed);
+      // The prediction jumps back to caught: one jump is not the all-clear
+      expect(watch.update(reach(0), riding, at + 5).kind, CatchKind.missed);
+      expect(watch.update(reach(30), riding, at + 8).kind, CatchKind.missed);
+      expect(watch.update(reach(0), riding, at + 12).kind, CatchKind.missed);
+      expect(watch.update(reach(0), riding, at + 23).kind, CatchKind.ok);
     });
 
     test('hurrying is urged on foot, and only warned of on a ride', () {
@@ -681,72 +803,6 @@ void main() {
     });
   });
 
-  group('off the walked line, the way to the bus is rebuilt', () {
-    Journey riding(int of) => Journey(
-      dep: 0,
-      arr: 0,
-      rides: 1,
-      live: true,
-      confidence: Confidence.live,
-      legs: [
-        Leg(
-          kind: 'walk',
-          dep: 0,
-          arr: 0,
-          a: -1,
-          b: 1,
-          pts: [at(0, 0), at(0, 200)],
-        ),
-        Leg(
-          kind: 'ride',
-          dep: 0,
-          arr: 0,
-          a: 1,
-          b: 2,
-          route: of,
-          veh: planned,
-          pts: [at(0, 200), at(2000, 200)],
-        ),
-      ],
-    );
-
-    Journey walking() => Journey(
-      dep: 0,
-      arr: 0,
-      rides: 0,
-      live: false,
-      confidence: Confidence.schedule,
-      legs: [
-        Leg(
-          kind: 'walk',
-          dep: 0,
-          arr: 0,
-          a: -1,
-          b: -1,
-          pts: [at(0, 0), at(500, 0)],
-        ),
-      ],
-    );
-
-    test('a search still catching the same route rebuilds the walk to it', () {
-      final other = riding(9);
-      final same = riding(route);
-
-      expect(replacing(journey(), 0, [other, same]), same);
-    });
-
-    test('one catching only another route changes nothing', () {
-      expect(replacing(journey(), 0, [riding(9)]), isNull);
-    });
-
-    test('walking all the way is replaced by a walk, not by a bus', () {
-      final walk = walking();
-      final alsoWalk = walking();
-
-      expect(replacing(walk, 0, [riding(route)]), isNull);
-      expect(replacing(walk, 0, [riding(route), alsoWalk]), alsoWalk);
-    });
-  });
 
   test('two ride stages differ when the vehicle does', () {
     expect(

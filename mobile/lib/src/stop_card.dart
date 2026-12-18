@@ -75,22 +75,25 @@ class _StopCardState extends State<StopCard> {
               children: [
                 Expanded(
                   // The code in brackets, as every other place names the stop
-                  child: Text.rich(
-                    TextSpan(
-                      text: title.name,
-                      children: [
-                        if (title.code.isNotEmpty)
-                          TextSpan(
-                            text: ' (${title.code})',
-                            style: TextStyle(
-                              color: material.Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
+                  child: Tooltip(
+                    message: title.code.isEmpty ? '' : txt.stopCode,
+                    child: Text.rich(
+                      TextSpan(
+                        text: title.name,
+                        children: [
+                          if (title.code.isNotEmpty)
+                            TextSpan(
+                              text: ' (${title.code})',
+                              style: TextStyle(
+                                color: material.Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
+                      style: material.Theme.of(context).textTheme.titleLarge,
                     ),
-                    style: material.Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
                 IconButton(
@@ -117,6 +120,11 @@ class _StopCardState extends State<StopCard> {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Text(
+                      txt.dueNext,
+                      style: material.Theme.of(context).textTheme.labelLarge,
+                    ),
+                    const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
                       runSpacing: 4,

@@ -57,9 +57,9 @@ const trafficRamp = <(double, Color)>[
   (1.6, Color(0xffef4444)),
 ];
 
-/// Null where too little has been seen to say, which is drawn as nothing.
+/// Null where too little has been seen to say: the grey of unmeasured.
 Color? trafficColour(double? ratio) {
-  if (ratio == null) return null;
+  if (ratio == null) return const Color(0xff64748b);
   var (was, colour) = trafficRamp.first;
   if (ratio <= was) return colour;
   for (final (upto, next) in trafficRamp.skip(1)) {
@@ -119,14 +119,18 @@ List<Offset> _right(List<Offset> pts) {
 typedef _Band = ({Path path, Color colour});
 
 List<_Band> _bandsOf(List<List<Offset>> lines, Traffic now) {
-  final paths = List.generate(_bands, (_) => Path(), growable: false);
-  final used = List.filled(_bands, false);
+  // the last path is for stretches too little seen to say: drawn grey, so a
+  // street reads as unmeasured rather than broken off
+  final paths = List.generate(_bands + 1, (_) => Path(), growable: false);
+  final used = List.filled(_bands + 1, false);
   final step = (_high - _low) / (_bands - 1);
   for (var i = 0; i < lines.length && i < now.ratio.length; i++) {
     final r = now.ratio[i];
     final pts = lines[i];
-    if (r == null || pts.length < 2) continue;
-    final band = ((r - _low) / step).round().clamp(0, _bands - 1);
+    if (pts.length < 2) continue;
+    final band = r == null
+        ? _bands
+        : ((r - _low) / step).round().clamp(0, _bands - 1);
     used[band] = true;
     final path = paths[band];
     path.moveTo(pts.first.dx, pts.first.dy);
@@ -135,6 +139,11 @@ List<_Band> _bandsOf(List<List<Offset>> lines, Traffic now) {
     }
   }
   return [
+    if (used[_bands])
+      (
+        path: paths[_bands],
+        colour: trafficColour(null)!.withValues(alpha: 0.35),
+      ),
     for (var band = 0; band < _bands; band++)
       if (used[band])
         (

@@ -1,6 +1,6 @@
 import { metres } from "./geo";
 import { readJson, writeJson } from "./storage";
-import type { Arrival, Catalog, RouteShape } from "./types";
+import type { Arrival, Catalog, Route, RouteShape } from "./types";
 
 /** One way a line runs, by the stops it calls at in order */
 export type Direction = { dir: number; stops: number[] };
@@ -61,6 +61,41 @@ const RECENT_KEY = "commuterlviv.recentLines";
 /** `id` first, then the rest as they were, `RECENT_LINES` at most */
 export function opened(recent: string[], id: string): string[] {
   return [id, ...recent.filter((r) => r !== id)].slice(0, RECENT_LINES);
+}
+
+/** Whether the Lines filters keep route `i`: watched-only, near, and the
+ * typed filter on its number or name. The grid and the lines opened lately
+ * are narrowed by this alike, so a recent line the filters leave out is
+ * not offered either. */
+export function routeKept(
+  r: Route,
+  i: number,
+  picked: Set<string>,
+  onlyWatched: boolean,
+  near: Set<number> | null,
+  query: string,
+): boolean {
+  const q = query.trim().toLowerCase();
+  return (
+    (!onlyWatched || picked.has(r.id)) &&
+    (!near || near.has(i)) &&
+    (!q || r.short.toLowerCase().includes(q) || r.long.toLowerCase().includes(q))
+  );
+}
+
+/** The routes of `recent` (ids, latest first) the filters keep, as indexes */
+export function recentRoutes(
+  cat: Catalog,
+  recent: string[],
+  picked: Set<string>,
+  onlyWatched: boolean,
+  near: Set<number> | null,
+  query: string,
+): number[] {
+  return recent.flatMap((id) => {
+    const i = cat.routes.findIndex((r) => r.id === id);
+    return i >= 0 && routeKept(cat.routes[i]!, i, picked, onlyWatched, near, query) ? [i] : [];
+  });
 }
 
 /** Route ids, latest first; on this device only */

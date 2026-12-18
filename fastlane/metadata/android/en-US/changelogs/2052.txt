@@ -1,0 +1,6 @@
+- Following keeps working through GPS jumps after you lock the phone; a stray fix no longer moves you to another vehicle
+- Off the planned way, "Show other journeys" lists the options to pick from instead of switching you silently
+- Timetable rides are marked amber/red and can be turned off; tracked alternatives stay listed
+- Traffic lines are joined up and coloured more often
+- Planning from a point off the mapped paths now offers the straight walk there
+- Pins, places and sets saved as a guest are kept when you sign in

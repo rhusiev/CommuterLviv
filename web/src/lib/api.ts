@@ -140,7 +140,8 @@ export const api = {
    * how fast you walk on the level, in km/h, and `hurry` how fast you would
    * to catch a bus, null for not at all. From `{ veh }` the journey
    * starts on board that vehicle, and only its id leaves the device. `close`
-   * also offers ways another beats only narrowly */
+   * also offers ways another beats only narrowly. With `timetable` off, no
+   * ride rests on the timetable alone: only tracked vehicles are ridden */
   plan: (
     from: [number, number] | { veh: number },
     to: [number, number],
@@ -149,6 +150,7 @@ export const api = {
     hurry: number | null,
     avoid: readonly string[] = [],
     close = false,
+    timetable = true,
   ): Promise<Plan> =>
     call(
       `/api/plan?${"veh" in from ? `veh=${from.veh}` : `from=${from[0]},${from[1]}`}` +
@@ -156,7 +158,8 @@ export const api = {
         (hurry ? `&hurry=${hurry}` : "") +
         (at ? `&at=${Math.round(at)}` : "") +
         (avoid.length ? `&avoid=${avoid.join(",")}` : "") +
-        (close ? "&close=1" : ""),
+        (close ? "&close=1" : "") +
+        (timetable ? "" : "&timetable=0"),
     ),
   /** Keeps the search `id` names, with what it ran on, for a look at why it
    * answered as it did */

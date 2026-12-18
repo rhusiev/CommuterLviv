@@ -1,4 +1,4 @@
-/// How fast you walk: a step at a time, per search and as the usual.
+/// How fast you walk: a step at a time, kept as the one usual pace.
 library;
 
 import 'dart:async' show unawaited;
@@ -69,6 +69,7 @@ class _WalkSpeedSheetState extends State<WalkSpeedSheet> {
   late double _kmh = widget.api.walkSpeed;
   late double? _hurry = widget.api.hurrySpeed;
   late bool _close = widget.api.closeOptions;
+  late bool _timetable = widget.api.useTimetable;
 
   void _keepHurry(double? kmh) {
     setState(() => _hurry = kmh);
@@ -101,7 +102,10 @@ class _WalkSpeedSheetState extends State<WalkSpeedSheet> {
           SwitchListTile(
             title: Text(txt.hurrySpeed),
             value: _hurry != null,
-            onChanged: (on) => _keepHurry(on ? _kmh : null),
+            // Hurrying starts a step above walking, or turning it on would
+            // change nothing until it is raised by hand
+            onChanged: (on) =>
+                _keepHurry(on ? (_kmh + 1 > hurryKmh.max ? hurryKmh.max : _kmh + 1) : null),
           ),
           if (_hurry case final hurry?)
             SpeedStepper(kmh: hurry, max: hurryKmh.max, onChanged: _keepHurry),
@@ -120,6 +124,19 @@ class _WalkSpeedSheetState extends State<WalkSpeedSheet> {
           ),
           Text(
             txt.closeOptionsHint,
+            textAlign: TextAlign.center,
+            style: material.Theme.of(context).textTheme.bodySmall,
+          ),
+          SwitchListTile(
+            title: Text(txt.useTimetable),
+            value: _timetable,
+            onChanged: (on) {
+              setState(() => _timetable = on);
+              unawaited(widget.api.setUseTimetable(on));
+            },
+          ),
+          Text(
+            txt.useTimetableHint,
             textAlign: TextAlign.center,
             style: material.Theme.of(context).textTheme.bodySmall,
           ),

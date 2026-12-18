@@ -231,11 +231,11 @@ def test_a_route_that_calls_at_a_stop_is_watched_from_its_card(page):
     expect(page.get_by_text("0 vehicles")).to_be_visible()
     page.get_by_placeholder("Find a stop or a place").fill("Stop 4")
     page.get_by_role("button", name="Stop 4").first.click()
-    expect(page.get_by_text("Calls here")).to_be_visible()
+    expect(page.get_by_text("Every line here")).to_be_visible()
     chip = page.get_by_role("button", name="1", exact=True)
 
     chip.click()
-    expect(page.get_by_text("1 vehicles")).to_be_visible(timeout=SEE_MS)
+    expect(page.get_by_text("1 vehicle")).to_be_visible(timeout=SEE_MS)
     chip.click()
     expect(page.get_by_text("0 vehicles")).to_be_visible()
 
@@ -257,7 +257,7 @@ def test_a_route_due_at_a_stop_is_watched_from_its_countdown(page):
     due = page.get_by_role("button", name=re.compile(r"^1 \d+ min$"))
 
     due.click(timeout=SEE_MS)
-    expect(page.get_by_text("1 vehicles")).to_be_visible(timeout=SEE_MS)
+    expect(page.get_by_text("1 vehicle")).to_be_visible(timeout=SEE_MS)
     expect(due).to_have_attribute("aria-pressed", "true")
 
 
@@ -290,7 +290,7 @@ def test_a_line_lists_its_stops_each_way_with_the_bus_coming(page):
     expect = playwright.expect
     page.get_by_role("button", name="Lines", exact=True).click()
     page.get_by_role("button", name="Line А1").click()
-    way = page.get_by_title("The other way")
+    way = page.get_by_title("The other direction")
     stops = page.get_by_role("listitem").filter(has_text=re.compile(r"^Stop \d"))
 
     expect(way).to_have_text(f"→ Stop {city.STOPS - 1}")
@@ -479,8 +479,10 @@ def test_saving_a_place_again_where_it_stands_is_not_asked(page):
     with _saving(page):
         _star_stop_4(page)
 
-    with _saving(page):
-        _star_stop_4(page)
+    # A stop already saved where it stands shows a filled star, not the
+    # save button again: nothing is left to ask about
+    page.get_by_placeholder("Find a stop or a place").fill("Stop 4")
+    playwright.expect(page.get_by_title("Save this place")).to_have_count(0)
     playwright.expect(page.get_by_role("alertdialog")).to_have_count(0)
     assert _places_kept(page) == {"Stop 4": pytest.approx(END, abs=1e-3)}
 
@@ -570,7 +572,7 @@ def test_a_place_found_by_name_is_shown_and_the_way_there_planned(page):
     expect(page.get_by_role("heading", name="Town hall")).to_be_visible()
     expect(page.get_by_text("Market square")).to_be_visible()
     with page.expect_request(lambda r: "/api/plan?from=" in r.url) as asked:
-        page.get_by_role("button", name="Get here").click()
+        page.get_by_role("button", name="Directions here").click()
 
     ends = dict(part.split("=") for part in asked.value.url.split("?")[1].split("&"))
     assert tuple(map(float, ends["from"].split(","))) == pytest.approx((city.LAT, city.LON))
@@ -585,7 +587,7 @@ def _plan_to_town_hall(page):
     page.route("**/api/search?**", lambda route: route.fulfill(json={"places": [found]}))
     page.get_by_placeholder("Find a stop or a place").fill("Town hall")
     page.get_by_role("button", name=re.compile(r"^Town hall")).click()
-    page.get_by_role("button", name="Get here").click()
+    page.get_by_role("button", name="Directions here").click()
 
 
 def test_a_start_where_i_am_says_when_it_was_taken_rather_than_its_coordinates(page):
@@ -810,7 +812,7 @@ def test_picking_the_route_puts_its_bus_on_the_map(page):
     _pick_route(page)
 
     expect(page.get_by_text("1 of 1 on the map")).to_be_visible()
-    expect(page.get_by_text("1 vehicles")).to_be_visible(timeout=SEE_MS)
+    expect(page.get_by_text("1 vehicle")).to_be_visible(timeout=SEE_MS)
 
 
 def test_a_route_picked_by_hand_is_still_watched_when_the_site_is_opened_again(page):
@@ -823,7 +825,7 @@ def test_a_route_picked_by_hand_is_still_watched_when_the_site_is_opened_again(p
     # opened afresh, not reloaded: a reload keeps the routes the address names
     page.goto("/")
 
-    expect(page.get_by_text("1 vehicles")).to_be_visible(timeout=SEE_MS)
+    expect(page.get_by_text("1 vehicle")).to_be_visible(timeout=SEE_MS)
     page.get_by_role("button", name="Lines", exact=True).click()
     expect(page.get_by_text("1 of 1 on the map")).to_be_visible()
 
@@ -861,16 +863,16 @@ def test_a_journey_planned_on_board_is_followed_from_the_ride(page):
     _register(page, "aboard")
     expect = playwright.expect
     _pick_route(page)
-    expect(page.get_by_text("1 vehicles")).to_be_visible(timeout=SEE_MS)
+    expect(page.get_by_text("1 vehicle")).to_be_visible(timeout=SEE_MS)
     page.get_by_role("button", name="Map", exact=True).click()
 
     _board_the_bus(page)
     panel = page.locator("aside")
     expect(panel.get_by_role("button", name=re.compile("On board"))).to_be_visible()
-    panel.get_by_role("button", name="Find a stop or a place").click()
+    panel.get_by_role("button", name="To", exact=True).click()
     panel.get_by_role("button", name="Choose on the map").click()
     page.mouse.click(*_on_page(*streets.DOOR))
-    panel.get_by_role("button", name="Find a way").click()
+    panel.get_by_role("button", name="Find a journey").click()
     panel.get_by_text(re.compile(r"^\d+ min$")).first.click()
     panel.get_by_role("button", name="Follow it").click()
     page.get_by_title("Show every step of the journey").click()
@@ -904,7 +906,7 @@ def test_a_missed_bus_is_searched_again_from_the_last_fix(page):
     _register(page, "late")
     expect = playwright.expect
     _pick_route(page)
-    expect(page.get_by_text("1 vehicles")).to_be_visible(timeout=SEE_MS)
+    expect(page.get_by_text("1 vehicle")).to_be_visible(timeout=SEE_MS)
     page.get_by_role("button", name="Map", exact=True).click()
     journey, tag = _a_ride_from_the_door(page)
     ride = next(leg for leg in journey["legs"] if leg["kind"] == "ride")
@@ -943,7 +945,7 @@ def test_a_missed_ride_is_searched_again_with_the_setting_on(page):
     _register(page, "renewed")
     expect = playwright.expect
     _pick_route(page)
-    expect(page.get_by_text("1 vehicles")).to_be_visible(timeout=SEE_MS)
+    expect(page.get_by_text("1 vehicle")).to_be_visible(timeout=SEE_MS)
     page.get_by_role("button", name="Map", exact=True).click()
     journey, tag = _a_ride_from_the_door(page)
     ride = next(leg for leg in journey["legs"] if leg["kind"] == "ride")
@@ -961,7 +963,7 @@ def test_a_missed_ride_is_searched_again_with_the_setting_on(page):
         page.reload()
     lat, lon = asked.value.url.split("from=")[1].split("&")[0].split(",")
     assert (float(lat), float(lon)) == pytest.approx(streets.DOOR)
-    expect(page.get_by_text("Route updated")).to_be_visible(timeout=SEE_MS)
+    expect(page.get_by_text("Journey updated")).to_be_visible(timeout=SEE_MS)
 
 
 def test_the_followed_way_is_searched_again_with_the_setting_on(page):
@@ -1009,7 +1011,7 @@ def test_the_step_followed_on_a_phone_is_not_cut_short_by_its_buttons(page):
     _register(page, "reader")
     expect = playwright.expect
     _pick_route(page)
-    expect(page.get_by_text("1 vehicles")).to_be_visible(timeout=SEE_MS)
+    expect(page.get_by_text("1 vehicle")).to_be_visible(timeout=SEE_MS)
     page.get_by_role("button", name="Map", exact=True).click()
     journey, tag = _a_ride_from_the_door(page)
     held = {"journey": journey, "to": {"lat": END[0], "lon": END[1]}, "tag": tag}
@@ -1205,8 +1207,8 @@ def test_an_old_line_link_opens_the_line_in_the_lines_tab(page):
     expect(page.get_by_text("0 vehicles")).to_be_visible()
 
     page.goto(f"/?route={city.ROUTE}&tab=route")
-    expect(page.get_by_title("The other way")).to_be_visible(timeout=SEE_MS)
+    expect(page.get_by_title("The other direction")).to_be_visible(timeout=SEE_MS)
 
     page.goto("/?tab=route")
-    box = page.get_by_role("checkbox", name=re.compile("^Watch (every route|none)$"))
+    box = page.get_by_role("checkbox", name=re.compile("^Watch (every line|none)$"))
     expect(box).to_be_visible(timeout=SEE_MS)

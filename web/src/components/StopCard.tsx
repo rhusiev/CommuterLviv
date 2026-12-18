@@ -48,7 +48,11 @@ export function StopCard({
           {/* The code in brackets, as every other place names the stop */}
           <div className="flex items-baseline gap-1.5">
             <h3 className="truncate font-medium text-slate-100">{name}</h3>
-            {code && <span className="shrink-0 text-sm text-slate-500">({code})</span>}
+            {code && (
+              <span title={t.stopCode} className="shrink-0 text-sm text-slate-500">
+                ({code})
+              </span>
+            )}
           </div>
           <p className="text-xs text-slate-500">{t.routeCount(s.routes.length)}</p>
         </div>
@@ -56,6 +60,8 @@ export function StopCard({
             shift the ✕ beside it */}
         <button
           onClick={onPin}
+          aria-pressed={pinned}
+          aria-label={pinned ? t.unpin : t.pin}
           title={pinned ? t.unpin : t.pin}
           className={`rounded-control p-1.5 transition-colors ${
             pinned
@@ -71,7 +77,9 @@ export function StopCard({
       {due.length === 0 ? (
         <p className="mt-2 text-xs text-slate-500">{t.nothingDue}</p>
       ) : (
-        <ul className="mt-2 flex flex-wrap gap-1">
+        <>
+          <h4 className="mt-3 text-xs uppercase tracking-wide text-slate-500">{t.dueNext}</h4>
+          <ul className="mt-1 flex flex-wrap gap-1">
           {due.map((a) => {
             const r = catalog.routes[a.route]!;
             return (
@@ -87,7 +95,8 @@ export function StopCard({
               </li>
             );
           })}
-        </ul>
+          </ul>
+        </>
       )}
       <Doubts catalog={catalog} due={due} />
 

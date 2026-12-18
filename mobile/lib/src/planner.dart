@@ -31,6 +31,7 @@ abstract interface class Planner {
     double? hurry,
     Set<String> avoid = const {},
     bool close = false,
+    bool timetable = true,
   });
 
   /// The answer [held] with option [option] taking the [n]-th backup of its
@@ -54,6 +55,7 @@ class ServerPlanner implements Planner {
     double? hurry,
     Set<String> avoid = const {},
     bool close = false,
+    bool timetable = true,
   }) async {
     final answer = await api.plan(
       from,
@@ -64,6 +66,7 @@ class ServerPlanner implements Planner {
       hurry: hurry,
       avoid: avoid,
       close: close,
+      timetable: timetable,
     );
     return PlanAnswer(answer.options, answer.report);
   }

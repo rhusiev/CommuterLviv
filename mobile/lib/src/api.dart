@@ -376,7 +376,8 @@ class Api {
   /// Door to door, ranked by arrival. Half a second on the server, so ask once
   /// per search. [at] is unix seconds, up to 30 days ahead; null is now.
   /// [speed] is how fast you walk on the level, in km/h, and [hurry] how fast
-  /// you would to catch a bus, null for not at all. [close] also offers ways
+  /// you would to catch a bus, null for not at all. With [timetable] off, no
+  /// ride rests on the timetable alone. [close] also offers ways
   /// another beats only narrowly. [report] is the id to [reportPlan] this
   /// search by, while the server still holds it.
   Future<({List<Journey> options, String? report})> plan(
@@ -388,6 +389,7 @@ class Api {
     double? hurry,
     Set<String> avoid = const {},
     bool close = false,
+    bool timetable = true,
   }) async {
     // On board, only the vehicle's id leaves the device
     final origin = aboard != null
@@ -400,7 +402,8 @@ class Api {
           '${hurry == null ? '' : '&hurry=$hurry'}'
           '${at == null ? '' : '&at=$at'}'
           '${avoid.isEmpty ? '' : '&avoid=${avoid.join(',')}'}'
-          '${close ? '&close=1' : ''}',
+          '${close ? '&close=1' : ''}'
+          '${timetable ? '' : '&timetable=0'}',
     ) as Map<String, dynamic>;
     return (
       options: [
@@ -611,6 +614,12 @@ class Api {
 
   /// Off unless asked for: marks the vehicles the feed calls low floor
   bool get lowFloor => _setting('lowFloor', false);
+
+  /// Whether rides may rest on the timetable alone. On unless turned off:
+  /// offered rides then rest only on vehicles being tracked.
+  bool get useTimetable => _setting('timetable', true);
+
+  Future<void> setUseTimetable(bool on) => _keep('timetable', on);
 
   /// Whether a search also offers ways another beats only narrowly.
   bool get closeOptions => _setting('close', false);
@@ -887,4 +896,77 @@ class Api {
 
   Future<void> forgetOldPins(String user) =>
       _prefs.remove('commuterlviv.pins.$user');
+}
+
+/// The same routes, in any order
+bool _sameRoutes(List<String> a, List<String> b) =>
+    a.length == b.length && a.every(b.contains);
+
+/// The server's set-name limit (`MAX_NAME` in live/prefs.py)
+const _maxSetName = 40;
+
+/// [name] fitted to the server's limit with [suffix] kept whole, trimmed as
+/// the server trims what it stores - a fit landing on a space would store
+/// one character shorter and never be recognized again on a retry
+String _fitSetName(String name, [String suffix = '']) {
+  final keep = _maxSetName - suffix.length;
+  return (name.substring(0, name.length < keep ? name.length : keep) + suffix).trim();
+}
+
+/// Whether [serverName] is [guestName] or a renamed copy of it the way
+/// [guestAdoption] uploads one: fitted to the limit, suffixed on a clash
+bool isSetVariant(String serverName, String guestName) {
+  for (var n = 1; n <= 99; n++) {
+    if (serverName == _fitSetName(guestName, n == 1 ? '' : ' ($n)')) return true;
+  }
+  return false;
+}
+
+/// What signing in adopts from the guest lists kept on this device: pins and
+/// places the account does not have (the account's own place of a name wins)
+/// and sets it does not already have under the same name and routes. A guest
+/// set whose name the account already uses for other routes is renamed
+/// ("Work (2)", then "(3)"...): the server rejects every duplicate name, so
+/// uploading it as-is would fail the whole adoption and retry forever. Null
+/// when the guest lists hold nothing, so nothing is sent and the guest copy
+/// is left alone. Adopted lists are uploaded by the caller and the guest
+/// copy then dropped, so signing in cannot make them vanish: until then the
+/// account's empty lists would stand where the guest's pins visibly were.
+({List<String> pins, List<Place> places, List<RouteSet> create})? guestAdoption(
+  Sets server,
+  Sets guest,
+) {
+  if (guest.pins.isEmpty && guest.places.isEmpty && guest.sets.isEmpty) {
+    return null;
+  }
+  final taken = {for (final s in server.sets) s.name};
+  final create = <RouteSet>[];
+  for (final g in guest.sets) {
+    // Walk the names this set could be uploaded under, in order: one the
+    // server already holds with these routes is this set, adopted on an
+    // earlier attempt (retries must not mint "Work (3)", "(4)"...); the
+    // first untaken one is its new name.
+    String? name;
+    for (var n = 1; n <= 99; n++) {
+      final cand = _fitSetName(g.name, n == 1 ? '' : ' ($n)');
+      final clash = server.sets.where((s) => s.name == cand).firstOrNull;
+      if (clash != null && _sameRoutes(clash.routes, g.routes)) break;
+      if (clash == null && !taken.contains(cand)) {
+        name = cand;
+        break;
+      }
+    }
+    if (name == null) continue;
+    taken.add(name);
+    create.add(RouteSet(id: g.id, name: name, routes: g.routes, ord: g.ord));
+  }
+  return (
+    pins: [...{...server.pins, ...guest.pins}],
+    places: [
+      ...server.places,
+      for (final g in guest.places)
+        if (!server.places.any((p) => p.name == g.name)) g,
+    ],
+    create: create,
+  );
 }

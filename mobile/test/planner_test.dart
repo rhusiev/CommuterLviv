@@ -28,6 +28,7 @@ class _Planner implements Planner {
     double? hurry,
     Set<String> avoid = const {},
     bool close = false,
+    bool timetable = true,
   }) async {
     searches++;
     return PlanAnswer(options, null);
@@ -97,7 +98,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text(txt.findRoute));
+    await tester.tap(find.text(txt.findJourney));
     await tester.pumpAndSettle();
 
     expect(planner.searches, 1);

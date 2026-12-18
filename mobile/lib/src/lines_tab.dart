@@ -352,9 +352,27 @@ class _LinesTabState extends State<LinesTab> {
     );
   }
 
-  /// The lines opened lately, as the chips the grid has.
+  /// Whether the filters keep route [i]: watched-only, near, and the typed
+  /// filter on its number or name. The grid and the lines opened lately
+  /// are narrowed by this alike.
+  bool _kept(int i) {
+    final r = widget.catalog.routes[i];
+    final needle = _query.trim().toLowerCase();
+    return (!_watchedOnly || widget.picked.contains(i)) &&
+        (!_nearOnly || (_near ?? const {}).contains(i)) &&
+        (needle.isEmpty ||
+            r.short.toLowerCase().contains(needle) ||
+            r.long.toLowerCase().contains(needle));
+  }
+
+  /// The lines opened lately, as the chips the grid has, narrowed by the
+  /// same filters as the grid: a recent line the filter leaves out is not
+  /// offered either.
   List<Widget> _recent(BuildContext context) {
-    final recent = widget.catalog.routesAt(widget.recent).toList();
+    final recent = [
+      for (final i in widget.catalog.routesAt(widget.recent))
+        if (_kept(i)) i,
+    ];
     if (recent.isEmpty) return const [];
     return [
       const SizedBox(height: 10),
@@ -383,18 +401,9 @@ class _LinesTabState extends State<LinesTab> {
   /// different lines that would otherwise sit in one undivided grid
   Map<String, List<int>> _groups() {
     final catalog = widget.catalog;
-    final needle = _query.toLowerCase();
-    final near = _nearOnly ? (_near ?? const {}) : null;
     final groups = <String, List<int>>{};
     for (var i = 0; i < catalog.routes.length; i++) {
-      final r = catalog.routes[i];
-      if (_watchedOnly && !widget.picked.contains(i)) continue;
-      if (near != null && !near.contains(i)) continue;
-      if (needle.isEmpty ||
-          r.short.toLowerCase().contains(needle) ||
-          r.long.toLowerCase().contains(needle)) {
-        groups.putIfAbsent(r.type, () => []).add(i);
-      }
+      if (_kept(i)) groups.putIfAbsent(catalog.routes[i].type, () => []).add(i);
     }
     return groups;
   }
@@ -601,18 +610,26 @@ class LinePanel extends StatelessWidget {
         Flexible(
           child: AnimatedBuilder(
             animation: live,
-            builder: (context, _) => _rows(shown.stops),
+            builder: (context, _) => _rows(context, shown.stops),
           ),
         ),
     ];
   }
 
-  Widget _rows(List<int> stops) {
+  Widget _rows(BuildContext context, List<int> stops) {
     final rows = lineRows(stops, live.arrivals, route);
     return ListView(
       shrinkWrap: true,
       padding: const EdgeInsets.only(bottom: 8),
       children: [
+        if (rows.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+            child: Text(
+              txt.nextAtStop,
+              style: material.Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
         for (final (:stop, :next, :vehs) in rows)
           ListTile(
             dense: true,

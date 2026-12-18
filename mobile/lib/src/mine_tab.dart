@@ -248,6 +248,9 @@ class _MineTabState extends State<MineTab> {
                 overflow: TextOverflow.ellipsis,
               ),
               selected: s.id == sets.active,
+              trailing: s.id == sets.active
+                  ? Text(txt.activeSet, style: TextStyle(color: accent))
+                  : null,
               onTap: () => widget.onActivate(s),
               onLongPress: () => manage(
                 context,

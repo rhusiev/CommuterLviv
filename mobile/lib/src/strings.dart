@@ -51,7 +51,7 @@ class Strings {
     required this.signOut,
     required this.routes,
     required this.kinds,
-    required this.everyRoute,
+    required this.everyLine,
     required this.layers,
     required this.attributions,
     required this.account,
@@ -91,10 +91,14 @@ class Strings {
     required this.nothingNear,
     required this.nothingFound,
     required this.traffic,
+    required this.trafficHint,
+    required this.everyLineHint,
     required this.hideStops,
     required this.showStops,
     required this.blur,
+    required this.blurHint,
     required this.lowFloorSetting,
+    required this.lowFloorHint,
     required this.lowFloor,
     required this.doubtStuck,
     required this.doubtSilent,
@@ -107,6 +111,7 @@ class Strings {
     required this.lastDeparture,
     required this.everyMinutes,
     required this.lineHoursHint,
+    required this.nextAtStop,
     required this.leftOut,
     required this.departAt,
     required this.preferBy,
@@ -116,14 +121,20 @@ class Strings {
     required this.save,
     required this.use,
     required this.sets,
+    required this.activeSet,
     required this.noSets,
     required this.pin,
     required this.unpin,
     required this.callsHere,
+    required this.dueNext,
+    required this.stopCode,
+    required this.modesHeading,
+    required this.showDepartures,
     required this.nothingDue,
-    required this.pickARoute,
+    required this.pickALine,
     required this.pinAStop,
     required this.language,
+    required this.settings,
     required this.noBasemap,
     required this.faceNorth,
     required this.zoomIn,
@@ -148,9 +159,11 @@ class Strings {
     required this.useHere,
     required this.hereAt,
     required this.swap,
-    required this.findRoute,
+    required this.findJourney,
     required this.searching,
     required this.noJourney,
+    required this.alreadyThere,
+    required this.searchHint,
     required this.report,
     required this.reportNote,
     required this.reported,
@@ -169,6 +182,9 @@ class Strings {
     required this.walkSpeedHint,
     required this.hurrySpeed,
     required this.hurrySpeedHint,
+    required this.useTimetable,
+    required this.useTimetableHint,
+    required this.off,
     required this.closeOptions,
     required this.closeOptionsHint,
     required this.hurry,
@@ -178,7 +194,7 @@ class Strings {
     required this.slower,
     required this.faster,
     required this.alsoOptionHint,
-    required this.showWay,
+    required this.showJourney,
     required this.showLine,
     required this.lineOf,
     required this.watchRoute,
@@ -198,6 +214,7 @@ class Strings {
     required this.follow,
     required this.followHint,
     required this.endFollow,
+    required this.endFollowing,
     required this.locating,
     required this.walkTo,
     required this.walkHome,
@@ -210,7 +227,7 @@ class Strings {
     required this.toGo,
     required this.passedStop,
     required this.offTheWay,
-    required this.rebuildWay,
+    required this.showJourneys,
     required this.hurryNow,
     required this.hurryAhead,
     required this.noLonger,
@@ -219,8 +236,8 @@ class Strings {
     required this.planAgain,
     required this.followAway,
     required this.followAwayHint,
-    required this.routeRefresh,
-    required this.routeRefreshHint,
+    required this.journeyRefresh,
+    required this.journeyRefreshHint,
     required this.privateMode,
     required this.privateModeHint,
     required this.privateChip,
@@ -238,7 +255,8 @@ class Strings {
     required this.mapDownloaded,
     required this.downloadingMap,
     required this.guest,
-    required this.routeUpdated,
+    required this.guestHint,
+    required this.journeyUpdated,
     required this.followChannel,
     required this.alertChannel,
     required this.arrived,
@@ -306,7 +324,7 @@ class Strings {
   /// Headings over the route chips, by `TransitRoute.type`
   final Map<String, String> kinds;
 
-  final String everyRoute;
+  final String everyLine;
   final String layers;
 
   /// The map's ⓘ, which opens the credits for its data and tiles
@@ -365,10 +383,14 @@ class Strings {
   final String nothingNear;
   final String nothingFound;
   final String traffic;
+  final String trafficHint;
+  final String everyLineHint;
   final String hideStops;
   final String showStops;
   final String blur;
+  final String blurHint;
   final String lowFloorSetting;
+  final String lowFloorHint;
   final String lowFloor;
   final String Function(String route) doubtStuck;
   final String Function(String route) doubtSilent;
@@ -381,6 +403,7 @@ class Strings {
   final String Function(String at) lastDeparture;
   final String Function(int n) everyMinutes;
   final String lineHoursHint;
+  final String nextAtStop;
   final String Function(String kinds) leftOut;
   final String departAt;
   final String preferBy;
@@ -392,16 +415,22 @@ class Strings {
   final String save;
   final String use;
   final String sets;
+  final String activeSet;
 
   /// Where sets are made, for an empty list of them
   final String noSets;
   final String pin;
   final String unpin;
   final String callsHere;
+  final String dueNext;
+  final String stopCode;
+  final String modesHeading;
+  final String showDepartures;
   final String nothingDue;
-  final String pickARoute;
+  final String pickALine;
   final String pinAStop;
   final String language;
+  final String settings;
   final String noBasemap;
   final String faceNorth;
   final String zoomIn;
@@ -433,9 +462,11 @@ class Strings {
   final String useHere;
   final String Function(String time) hereAt;
   final String swap;
-  final String findRoute;
+  final String findJourney;
   final String searching;
   final String noJourney;
+  final String alreadyThere;
+  final String searchHint;
   final String report;
   final String reportNote;
   final String reported;
@@ -456,6 +487,9 @@ class Strings {
   final String walkSpeedHint;
   final String hurrySpeed;
   final String hurrySpeedHint;
+  final String useTimetable;
+  final String useTimetableHint;
+  final String off;
   final String closeOptions;
   final String closeOptionsHint;
   final String hurry;
@@ -467,7 +501,7 @@ class Strings {
   final String slower;
   final String faster;
   final String alsoOptionHint;
-  final String showWay;
+  final String showJourney;
   final String showLine;
 
   /// What the `›` of a route chip is called for [route], read out by a screen reader.
@@ -489,6 +523,7 @@ class Strings {
   final String follow;
   final String followHint;
   final String endFollow;
+  final String endFollowing;
   final String locating;
   final String Function(String stop) walkTo;
   final String walkHome;
@@ -501,7 +536,7 @@ class Strings {
   final String Function(String distance) toGo;
   final String passedStop;
   final String offTheWay;
-  final String rebuildWay;
+  final String showJourneys;
 
   /// What the watch on the next connection says: hurry while walking to it,
   /// a change ahead that needs hurrying, or a ride that will be missed
@@ -517,11 +552,11 @@ class Strings {
   final String followAwayHint;
 
   /// The switch that searches a followed journey again as it goes
-  final String routeRefresh;
-  final String routeRefreshHint;
+  final String journeyRefresh;
+  final String journeyRefreshHint;
 
   /// Said on the card when that search changed the route
-  final String routeUpdated;
+  final String journeyUpdated;
 
   /// The switch that plans on the device from a downloaded city instead of
   /// asking the server, sending no location, destination or saved data.
@@ -566,6 +601,7 @@ class Strings {
 
   /// No account: everything stays on this device and nothing syncs.
   final String guest;
+  final String guestHint;
 
   /// Names of the notification channels, as the phone's settings list them
   final String followChannel;
@@ -599,7 +635,7 @@ const _en = Strings(
   currentPassword: 'Current password',
   newPassword: 'New password',
   passwordChanged: 'Password changed - every other device is signed out',
-  stayIn: 'Stay signed in',
+  stayIn: 'Stay signed in on this device',
   createAccount: 'Create the account',
   join: 'Join',
   haveAccount: 'I already have an account',
@@ -610,14 +646,14 @@ const _en = Strings(
   lines: 'Lines',
   onlyWatched: 'Watched only',
   onMapOf: _enOnMapOf,
-  watchAll: 'Watch every route',
+  watchAll: 'Watch every line',
   watchNone: 'Watch none',
   setsMenu: 'Sets',
   nearLines: 'Near me',
   nothingNearLines: _enNothingNearLines,
-  noneWatched: 'Nothing watched yet. Tap a route to watch it.',
+  noneWatched: 'Nothing watched yet. Tap a line to watch it.',
   recentLines: 'Opened lately',
-  otherWay: 'The other way',
+  otherWay: 'The other direction',
   noLineStops: 'The stops of this line are not known',
   vehicleHere: 'A vehicle heading here',
   mapStyle: 'Map style',
@@ -633,9 +669,9 @@ const _en = Strings(
   },
   server: 'Server',
   signOut: 'Sign out',
-  routes: 'Routes',
+  routes: 'Lines',
   kinds: {'bus': 'Buses', 'tram': 'Trams', 'trolleybus': 'Trolleybuses'},
-  everyRoute: 'Every route',
+  everyLine: 'Every line',
   layers: 'Layers',
   attributions: 'Attributions',
   account: 'Account',
@@ -643,7 +679,7 @@ const _en = Strings(
   tryAgain: 'Try again',
   offlineLabel: 'Offline – scheduled times',
   privateNoCity: 'Private mode: the offline city is not downloaded yet',
-  filterRoutes: 'Filter routes',
+  filterRoutes: 'Filter lines',
   clear: 'Clear',
   saveAsSet: 'Save as a set',
   updateSet: _enUpdateSet,
@@ -652,7 +688,7 @@ const _en = Strings(
   delete: 'Delete',
   places: 'Saved places',
   savePlace: 'Save this place',
-  getHere: 'Get here',
+  getHere: 'Directions here',
   namePlace: 'Name this place',
   thisPlace: 'This place',
   savePlaceAs: 'Save this place...',
@@ -675,10 +711,14 @@ const _en = Strings(
   nothingNear: 'No stop within 2 km of where you are',
   nothingFound: 'No stop or place by that name',
   traffic: 'Traffic',
+  trafficHint: 'Only on streets where enough trams and buses ran lately',
+  everyLineHint: 'Draw every line, not only the lines watched',
   hideStops: 'Hide the stops, keeping the line on the map',
   showStops: 'Show the stops',
   blur: 'Blur behind panels',
+  blurHint: 'Soften the map behind panels',
   lowFloorSetting: 'Mark low-floor vehicles',
+  lowFloorHint: 'A wheelchair mark on vehicles described as low-floor',
   lowFloor: 'Low floor',
   doubtStuck: _enDoubtStuck,
   doubtSilent: _enDoubtSilent,
@@ -690,24 +730,32 @@ const _en = Strings(
   firstDeparture: _enFirst,
   lastDeparture: _enLast,
   everyMinutes: _enEvery,
-  lineHoursHint: 'By the timetable, from the first stop this way',
+  lineHoursHint: 'By the timetable, from the first stop in this direction',
+  nextAtStop:
+      'Next vehicle at each stop — times need not run in order, as they are for different vehicles',
   leftOut: _enLeftOut,
   departAt: 'Leave at',
   preferBy: 'Order',
-  quietPart: 'Nothing seen running',
+  quietPart: 'Line unseen',
   saveHere: 'Save',
   cancel: 'Cancel',
   save: 'Save',
   use: 'Use',
   sets: 'Sets',
-  noSets: 'Watch some routes and save them as a set in the Lines tab',
+  activeSet: 'Active',
+  noSets: 'No sets yet. Watch some lines and save them as a set in the Lines tab.',
   pin: 'Pin',
   unpin: 'Unpin',
-  callsHere: 'Calls here',
-  nothingDue: 'Nothing due here for now',
-  pickARoute: 'Pick a route to see it moving',
+  callsHere: 'Every line here',
+  dueNext: 'Due next',
+  stopCode: 'Stop code',
+  modesHeading: 'Vehicle types',
+  showDepartures: 'Show departures',
+  nothingDue: 'No vehicle due here right now',
+  pickALine: 'Pick a line to see it moving',
   pinAStop: 'Pin a stop and its times show up here',
   language: 'Language',
+  settings: 'Settings',
   noBasemap: 'The basemap would not load',
   faceNorth: 'Face north',
   zoomIn: 'Zoom in',
@@ -728,16 +776,18 @@ const _en = Strings(
   useHere: 'Where I am',
   hereAt: _enHereAt,
   swap: 'Swap',
-  findRoute: 'Find a way',
-  searching: 'Looking for a way',
-  noJourney: 'No way to get there was found',
+  findJourney: 'Find a journey',
+  searching: 'Looking for a journey',
+  noJourney: 'No journey found',
+  alreadyThere: 'You are already there',
+  searchHint: 'Type a stop or place name, or tap the target for stops near you',
   report: 'Something looks wrong? Report it',
   reportNote:
       'What looks wrong? Optional. The search and the live data it ran on '
       'are sent with it.',
   reported: 'Reported, thank you',
   send: 'Send',
-  toDoor: 'To the door',
+  toDoor: 'To the destination',
   noChange: 'No changes',
   prefer: _enPrefer,
   schedulePart: 'Timetable',
@@ -748,19 +798,22 @@ const _en = Strings(
   paces: 'Walking and hurrying',
   pacesNow: _enPacesNow,
   walkSpeed: 'Walking speed',
-  walkSpeedHint: 'On flat ground - hills are taken into account',
+  walkSpeedHint: 'Your pace on flat ground; hills are taken into account',
   hurrySpeed: 'Hurrying speed',
-  hurrySpeedHint: 'How fast you would walk to catch a bus. Off, only a bus you would miss by seconds is offered as one to hurry for',
+  hurrySpeedHint: 'How fast you would walk to catch a bus. On: a bus you would miss by seconds is offered as one to hurry for. Off: it is not',
+  useTimetable: 'Use the timetable',
+  useTimetableHint: 'On: rides on the timetable are offered too. Off: only rides on vehicles tracked now are offered, the walk stands alone, and a followed journey is searched again without the timetable',
+  off: 'off',
   closeOptions: 'Show close options',
-  closeOptionsHint: 'Also offer a way another beats only narrowly - a few minutes later at the door, from another stop or on another route',
+  closeOptionsHint: 'Also offer journeys that arrive only a few minutes after the best one, from another stop or on another line',
   hurry: 'Hurry',
   hurryHint: 'Only hurrying to the first stop catches this bus',
   hurryAt: _enHurryAt,
   paceHint: 'Walk at least this fast to be at the stop with time to spare, in case the bus comes early',
   slower: 'Slower',
   faster: 'Faster',
-  alsoOptionHint: 'This way is also among the options',
-  showWay: 'Show this way on the map',
+  alsoOptionHint: 'This journey is also among the options',
+  showJourney: 'Show this journey on the map',
   showLine: 'Show this line',
   lineOf: _enLineOf,
   watchRoute: 'Watch on the map',
@@ -769,20 +822,21 @@ const _en = Strings(
   today: 'Today',
   tomorrow: 'Tomorrow',
   backups: 'Backups',
-  backupsWhy: 'Later ways from the same stop if you miss a ride, leaving within 45 minutes of it. Outlined: a vehicle already in your plan.',
+  backupsWhy: 'Later journeys from the same stop if you miss a ride, leaving within 45 minutes of it. Outlined: a vehicle already in your plan.',
   noBackup: 'None within 45 minutes',
   moreBackups: _enMoreBackups,
   scheduleWhy:
       'No vehicle tracked for this ride yet - the time is from the timetable',
   terminusPart: 'Next trip',
-  terminusWhy: 'The vehicle has not set off on this trip yet - the time is estimated from when this line usually leaves its terminus',
-  quietWhy: 'Timetabled, but nothing on this route has been seen for an hour. It may not be running.',
-  wholeWalk: 'Walk the whole way',
+  terminusWhy: 'The vehicle has not set off on this trip yet - the time is estimated from when this line usually leaves its first stop',
+  quietWhy: 'Timetabled, but nothing on this line has been seen for an hour. It may not be running.',
+  wholeWalk: 'Walk all the way',
   follow: 'Follow it',
   followHint:
-      'Says what to do next as you travel. Following sends no location; '
-      'rebuilding the way or route updates do.',
+      'Says what to do next as you travel. Following keeps your position on this device unless journey updates are on; '
+      'showing other journeys or turning journey updates on sends it to the service.',
   endFollow: 'End',
+  endFollowing: 'End following?',
   locating: 'Finding where you are',
   walkTo: _enWalkTo,
   walkHome: 'Walk to the door',
@@ -794,23 +848,23 @@ const _en = Strings(
   offSoon: _enOffSoon,
   toGo: _enToGo,
   passedStop: 'You have passed your stop',
-  offTheWay: 'You are off the planned way',
-  rebuildWay: 'Rebuild the way',
+  offTheWay: 'You are off the planned journey',
+  showJourneys: 'Show other journeys',
   hurryNow: _enHurryNow,
   hurryAhead: _enHurryAhead,
   noLonger: 'This journey no longer works',
   missedRide: _enMissedRide,
-  findAnother: 'Find another way',
+  findAnother: 'Find another journey',
   planAgain: 'Search again',
   followAway: 'Follow with the app closed',
   followAwayHint:
       'Follows with the screen off and shows the next step in a notification.',
-  routeRefresh: 'Keep the route updated',
-  routeRefreshHint: 'While you follow a journey, searches again every 30 seconds so the way and its times stay current. With this on, your position is sent while following.',
-  routeUpdated: 'Route updated',
+  journeyRefresh: 'Keep the journey updated',
+  journeyRefreshHint: 'While you follow a journey, the app searches again every 30 seconds so the journey and its times stay current. With this on, your position is sent while following',
+  journeyUpdated: 'Journey updated',
   privateMode: 'Private mode',
   privateModeHint: 'Plans on the device from the downloaded city, sends no location or destination, the map comes from a downloaded pack, nothing syncs.',
-  privateChip: 'Private – planned on this device',
+  privateChip: 'Private - planned on this device',
   liveAsOf: _enLiveAsOf,
   gpsOnly: 'GPS only',
   gpsOnlyHint: 'Starts the location from GPS alone: a slower first fix, worse indoors. Android only.',
@@ -826,7 +880,8 @@ const _en = Strings(
   mapAboutSize: 'about 16 MB',
   mapDownloaded: 'Map downloaded',
   downloadingMap: 'Downloading the map…',
-  guest: 'Guest – nothing is synced',
+  guest: 'Guest',
+  guestHint: 'Guest - nothing is synced',
   followChannel: 'Journey being followed',
   alertChannel: 'When to get off',
   arrived: 'You have arrived',
@@ -927,7 +982,7 @@ const _uk = Strings(
   currentPassword: 'Поточний пароль',
   newPassword: 'Новий пароль',
   passwordChanged: 'Пароль змінено - на всіх інших пристроях виконано вихід',
-  stayIn: 'Не виходити',
+  stayIn: 'Не виходити на цьому пристрої',
   createAccount: 'Створити акаунт',
   join: 'Приєднатися',
   haveAccount: 'У мене вже є акаунт',
@@ -938,12 +993,12 @@ const _uk = Strings(
   lines: 'Лінії',
   onlyWatched: 'Лише відстежувані',
   onMapOf: _ukOnMapOf,
-  watchAll: 'Відстежувати всі маршрути',
+  watchAll: 'Відстежувати всі лінії',
   watchNone: 'Не відстежувати жодного',
   setsMenu: 'Набори',
   nearLines: 'Поруч',
   nothingNearLines: _ukNothingNearLines,
-  noneWatched: 'Поки нічого не відстежується. Торкніться маршруту, щоб відстежувати його.',
+  noneWatched: 'Поки нічого не відстежується. Торкніться лінії, щоб відстежувати її.',
   recentLines: 'Нещодавно відкриті',
   otherWay: 'Інший напрямок',
   noLineStops: 'Зупинки цієї лінії невідомі',
@@ -961,9 +1016,9 @@ const _uk = Strings(
   },
   server: 'Сервер',
   signOut: 'Вийти',
-  routes: 'Маршрути',
+  routes: 'Лінії',
   kinds: {'bus': 'Автобуси', 'tram': 'Трамваї', 'trolleybus': 'Тролейбуси'},
-  everyRoute: 'Усі маршрути',
+  everyLine: 'Усі лінії',
   layers: 'Шари',
   attributions: 'Джерела мапи',
   account: 'Обліковий запис',
@@ -971,7 +1026,7 @@ const _uk = Strings(
   tryAgain: 'Спробувати ще',
   offlineLabel: 'Офлайн — за розкладом',
   privateNoCity: 'Приватний режим: офлайн-місто ще не завантажено',
-  filterRoutes: 'Пошук маршруту',
+  filterRoutes: 'Фільтр ліній',
   clear: 'Очистити',
   saveAsSet: 'Зберегти як набір',
   updateSet: _ukUpdateSet,
@@ -1003,10 +1058,14 @@ const _uk = Strings(
   nothingNear: 'Немає зупинки ближче ніж за 2 км',
   nothingFound: 'Немає зупинки чи місця з такою назвою',
   traffic: 'Затори',
+  trafficHint: 'Лише на вулицях, де останнім часом проїхало досить транспорту',
+  everyLineHint: 'Малювати всі лінії, не лише ті, що відстежуються',
   hideStops: 'Сховати зупинки, лишивши лінію на мапі',
   showStops: 'Показати зупинки',
   blur: 'Розмиття під панелями',
+  blurHint: "Пом'якшувати мапу під панелями",
   lowFloorSetting: 'Позначати низькопідлогові',
+  lowFloorHint: 'Позначка на транспорті, який позначено як низькопідлоговий',
   lowFloor: 'Низька підлога',
   doubtStuck: _ukDoubtStuck,
   doubtSilent: _ukDoubtSilent,
@@ -1019,24 +1078,32 @@ const _uk = Strings(
   lastDeparture: _ukLast,
   everyMinutes: _ukEvery,
   lineHoursHint: 'За розкладом, від першої зупинки в цей бік',
+  nextAtStop:
+      'Наступний транспорт на кожній зупинці — час може йти не по порядку, бо це різні машини',
   leftOut: _ukLeftOut,
   departAt: 'Виїзд о',
   preferBy: 'Порядок',
-  quietPart: 'Рейсів не видно',
+  quietPart: 'Лінії не видно',
   saveHere: 'Зберегти',
   cancel: 'Скасувати',
   save: 'Зберегти',
   use: 'Використати',
   sets: 'Набори',
+  activeSet: 'Активний',
   noSets:
-      'Відстежуйте кілька маршрутів і збережіть їх як набір у вкладці Лінії',
+      'Наборів ще немає. Відстежуйте кілька ліній і збережіть їх як набір у вкладці Лінії',
   pin: 'Закріпити',
   unpin: 'Відкріпити',
-  callsHere: 'Тут зупиняються',
+  callsHere: 'Усі лінії тут',
+  dueNext: 'Найближчі',
+  stopCode: 'Код зупинки',
+  modesHeading: 'Типи транспорту',
+  showDepartures: 'Показати відправлення',
   nothingDue: 'Поки що сюди нічого не їде',
-  pickARoute: 'Оберіть маршрут, щоб побачити рух',
+  pickALine: 'Оберіть лінію, щоб побачити рух',
   pinAStop: 'Закріпіть зупинку - і час буде тут',
   language: 'Мова',
+  settings: 'Налаштування',
   noBasemap: 'Не вдалося завантажити мапу',
   faceNorth: 'На північ',
   zoomIn: 'Наблизити',
@@ -1057,9 +1124,11 @@ const _uk = Strings(
   useHere: 'Де я',
   hereAt: _ukHereAt,
   swap: 'Поміняти',
-  findRoute: 'Знайти шлях',
+  findJourney: 'Знайти шлях',
   searching: 'Шукаємо шлях',
   noJourney: 'Шляху не знайдено',
+  alreadyThere: 'Ви вже там',
+  searchHint: "Введіть назву зупинки чи місця або торкніться прицілу для зупинок поруч",
   report: 'Щось не так? Повідомити',
   reportNote:
       "Що не так? Необов'язково. Разом із цим надсилається пошук і живі дані, "
@@ -1079,9 +1148,12 @@ const _uk = Strings(
   walkSpeed: 'Швидкість ходьби',
   walkSpeedHint: 'По рівному - схили враховано',
   hurrySpeed: 'Швидкість, коли поспішаєте',
-  hurrySpeedHint: 'Як швидко ви йшли б, щоб встигнути на автобус. Вимкнено - пропонуємо поспішити лише на той, що ви пропустили б на секунди',
+  hurrySpeedHint: 'Як швидко ви йшли б, щоб встигнути на автобус. Увімкнено - пропонуємо поспішити на той автобус, що ви пропустили б на секунди. Вимкнено - ні',
+  useTimetable: 'Використовувати розклад',
+  useTimetableHint: 'Увімкнено: пропонуються також поїздки за розкладом. Вимкнено: пропонуються лише поїздки транспорту, який зараз відстежується; залишається сама прогулянка, а супроведуваний шлях шукається знову без розкладу',
+  off: 'вимкнено',
   closeOptions: 'Показувати близькі варіанти',
-  closeOptionsHint: 'Пропонувати також шлях, який лише трохи гірший за інший - на кілька хвилин пізніше, з іншої зупинки чи іншим маршрутом',
+  closeOptionsHint: 'Пропонувати також шлях, який лише трохи гірший за інший - на кілька хвилин пізніше, з іншої зупинки чи іншою лінією',
   hurry: 'Поспішіть',
   hurryHint: 'На цей автобус встигнете, лише якщо поспішите до першої зупинки',
   hurryAt: _ukHurryAt,
@@ -1089,7 +1161,7 @@ const _uk = Strings(
   slower: 'Повільніше',
   faster: 'Швидше',
   alsoOptionHint: 'Цей шлях є і серед варіантів',
-  showWay: 'Показати цей шлях на мапі',
+  showJourney: 'Показати цей шлях на мапі',
   showLine: 'Показати лінію',
   lineOf: _ukLineOf,
   watchRoute: 'Стежити на мапі',
@@ -1098,20 +1170,21 @@ const _uk = Strings(
   today: 'Сьогодні',
   tomorrow: 'Завтра',
   backups: 'Запасні',
-  backupsWhy: 'Пізніші способи з тієї ж зупинки, якщо ви пропустили рейс, що вирушають протягом 45 хвилин після нього. У рамці - транспорт, який уже є у вашому плані.',
+  backupsWhy: 'Пізніші шляхи з тієї ж зупинки, якщо ви пропустили рейс, що вирушають протягом 45 хвилин після нього. У рамці - транспорт, який уже є у вашому плані.',
   noBackup: 'Жодного за 45 хвилин',
   moreBackups: _ukMoreBackups,
   scheduleWhy:
       'Для цієї поїздки ще не відстежується транспорт - час із розкладу',
   terminusPart: 'Наступний рейс',
   terminusWhy: 'Транспорт ще не вирушив у цей рейс - час оцінено за тим, коли ця лінія зазвичай рушає з кінцевої',
-  quietWhy: 'За розкладом курсує, але транспорту цього маршруту не видно вже годину. Можливо, він не їздить.',
+  quietWhy: 'За розкладом курсує, але транспорту цієї лінії не видно вже годину. Можливо, вона не їздить.',
   wholeWalk: 'Пішки весь шлях',
-  follow: 'Вести',
+  follow: 'Супроводити',
   followHint:
-      'Підказує, що робити далі, поки ви в дорозі. Супровід не надсилає ваше '
-      'місце; його надсилають перебудова шляху та оновлення маршруту.',
+      'Підказує, що робити далі, поки ви в дорозі. Супровід тримає ваше '
+      'місце лише на цьому пристрої, якщо не увімкнено оновлення шляху; показ інших шляхів і ввімкнення оновлення надсилають його службі.',
   endFollow: 'Завершити',
+  endFollowing: 'Завершити супровід?',
   locating: 'Визначаємо, де ви',
   walkTo: _ukWalkTo,
   walkHome: 'Ідіть до місця призначення',
@@ -1124,7 +1197,7 @@ const _uk = Strings(
   toGo: _ukToGo,
   passedStop: 'Ви проїхали свою зупинку',
   offTheWay: 'Ви зійшли з запланованого шляху',
-  rebuildWay: 'Прокласти шлях знову',
+  showJourneys: 'Показати інші шляхи',
   hurryNow: _ukHurryNow,
   hurryAhead: _ukHurryAhead,
   noLonger: 'Цей шлях більше не працює',
@@ -1135,12 +1208,12 @@ const _uk = Strings(
   followAwayHint:
       'Супроводжує з вимкненим екраном і показує наступний крок у '
       'сповіщенні.',
-  routeRefresh: 'Тримати маршрут актуальним',
-  routeRefreshHint: 'Під час супроводу шукає знову кожні 30 секунд, щоб маршрут і час були актуальні. Коли це увімкнено, позиція надсилається під час супроводу.',
-  routeUpdated: 'Маршрут оновлено',
+  journeyRefresh: 'Тримати шлях актуальним',
+  journeyRefreshHint: 'Під час супроводу застосунок шукає знову кожні 30 секунд, щоб шлях і час були актуальні. Коли це увімкнено, позиція надсилається під час супроводу.',
+  journeyUpdated: 'Шлях оновлено',
   privateMode: 'Приватний режим',
   privateModeHint: 'Планує на пристрої із завантаженого міста, не надсилає місце чи напрямок, мапа — із завантаженого пакета, нічого не синхронізується.',
-  privateChip: 'Приватно — сплановано на цьому пристрої',
+  privateChip: 'Приватно - рахується на пристрої',
   liveAsOf: _ukLiveAsOf,
   gpsOnly: 'Лише GPS',
   gpsOnlyHint: 'Визначає місце лише за GPS: перше визначення повільніше, у приміщенні гірше. Лише Android.',
@@ -1154,7 +1227,8 @@ const _uk = Strings(
   mapAboutSize: 'близько 16 МБ',
   mapDownloaded: 'Мапу завантажено',
   downloadingMap: 'Завантажуємо мапу…',
-  guest: 'Гість — нічого не синхронізується',
+  guest: 'Гість',
+  guestHint: 'Гість - нічого не синхронізується',
   followChannel: 'Поїздка, яку супроводжують',
   alertChannel: 'Коли виходити',
   arrived: 'Ви на місці',

@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } 
 import { api } from "../lib/api";
 import { metres } from "../lib/geo";
 import { MIN_TYPED, score, words } from "../lib/match";
-import { matching, type Shown } from "../lib/places";
+import { matching, samePlace, type Shown } from "../lib/places";
 import { heldSearched, holdSearched, type Searched } from "../lib/searched";
 import { hereOnce, ONE_FIX, type NoFix } from "../lib/position";
 import type { Catalog, Found, Place } from "../lib/types";
@@ -81,6 +81,7 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
       // The allowlist refuses it, so saying the network failed would lie
       const slow = window.setTimeout(() => {
         setFound([]);
+        setAnswered(q);
         setWhy(t.placeSearchOff);
       }, SETTLE);
       return () => window.clearTimeout(slow);
@@ -96,6 +97,8 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
         () => {
           if (stop.signal.aborted) return;
           setFound([]);
+          // Answered all the same: no stops matched is still the headline
+          setAnswered(q);
           setWhy(t.noPlaceSearch);
         },
       );
@@ -194,15 +197,21 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
   ).filter((s) => s.rows.length > 0);
   const rows = sections.flatMap((s) => s.rows);
   const unmatched = near === null && query.trim().length >= MIN_TYPED && answered === query.trim();
-  const said = why || (unmatched ? t.nothingFound : "");
-  // Named only once the list holds more than one kind of thing
+  // No stop matched is said first, with a failed place search under it: the
+  // failure alone would read as "no such stop" when it is only the places
+  // service that is down
+  const short =
+    near === null && query.trim().length > 0 && words(query).join("").length < MIN_TYPED;
+  const said = unmatched ? t.nothingFound : short ? t.searchHint : why;
+  const saidWhy = unmatched ? why : "";
+  // Named only once the list holds more than one kind of thing, except the
+  // recent picks, which are named even alone: unlabelled, they read as
+  // suggestions the typed text produced
   const headings = new Map<number, string>();
-  if (sections.length > 1) {
-    let at = 0;
-    for (const s of sections) {
-      headings.set(at, s.title);
-      at += s.rows.length;
-    }
+  let at = 0;
+  for (const s of sections) {
+    if (sections.length > 1 || s.title === t.recentSearches) headings.set(at, s.title);
+    at += s.rows.length;
   }
 
   const clear = () => {
@@ -247,6 +256,7 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
           e.preventDefault();
         }}
         placeholder={inline?.placeholder ?? t.findStop}
+        aria-label={inline?.placeholder ?? t.findStop}
         autoFocus={inline !== undefined}
         className={inline ? "field w-full py-1.5" : "field-bar py-2.5 pr-10"}
       />
@@ -256,7 +266,7 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
           disabled={locating}
           title={t.nearMe}
           aria-label={t.nearMe}
-          className="absolute right-1 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full text-sm text-slate-500 hover:text-accent disabled:text-slate-600"
+          className="absolute right-1 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full text-sm text-slate-300 hover:text-accent disabled:text-slate-600"
         >
           ◎
         </button>
@@ -273,9 +283,18 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
                 <button
                   key={n}
                   onClick={() => go(row)}
-                  className="block w-full truncate rounded-control px-2.5 py-1.5 text-left text-slate-300 hover:bg-raised/70"
+                  className="flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-slate-300 hover:bg-raised/70"
                 >
-                  {"stop" in row ? catalog.stops[row.stop]!.name : "place" in row ? row.place.name : ""}
+                  <span className="min-w-0 truncate">
+                    {"stop" in row ? catalog.stops[row.stop]!.name : "place" in row ? row.place.name : ""}
+                  </span>
+                  {"stop" in row &&
+                    catalog.stops[row.stop]!.routes
+                      .flatMap((r) => catalog.routes[r] ?? [])
+                      .slice(0, SHOWN_ROUTES)
+                      .map((r) => (
+                        <RouteBadge key={r.id} route={r} className="shrink-0 px-1.5 text-xs" />
+                      ))}
                 </button>
               ))}
             </>
@@ -283,9 +302,20 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
           {inline.idle}
         </div>
       )}
+      {!inline && focused && idle && recent.length === 0 && (
+        <p className="panel absolute inset-x-0 top-full z-30 mt-2 px-3 py-2 text-xs text-slate-400">
+          {t.searchHint}
+        </p>
+      )}
       {said !== "" && rows.length === 0 && (
         <p className="panel absolute inset-x-0 top-full z-30 mt-2 px-3 py-2 text-xs text-slate-400">
           {said}
+          {saidWhy !== "" && (
+            <>
+              <br />
+              {saidWhy}
+            </>
+          )}
         </p>
       )}
       {rows.length > 0 && !(inline && idle) && (
@@ -339,11 +369,12 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
                       </span>
                     )}
                   </button>
-                  {"saved" in row ? (
+                  {"saved" in row || places.some((p) => samePlace(it, p)) ? (
                     <span className="shrink-0 px-2 py-1.5 text-sm text-accent">★</span>
                   ) : (
                     <button
                       onClick={() => onSave(it.name, it.lat, it.lon)}
+                      aria-label={t.savePlace}
                       title={t.savePlace}
                       className="shrink-0 px-2 py-1.5 text-sm text-slate-500 hover:text-accent"
                     >

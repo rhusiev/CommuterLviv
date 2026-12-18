@@ -10,7 +10,7 @@ import 'backups_dialog.dart';
 import 'eta.dart';
 import 'follow.dart' show followable, plannedKmh;
 import 'hurry_pill.dart';
-import 'legs.dart' show waitBefore, waitMinS;
+import 'legs.dart' show Part, PlanRowKind, partMinutes, waitBefore, waitMinS;
 import 'models.dart';
 import 'route_badge.dart';
 import 'strings.dart';
@@ -50,11 +50,14 @@ const _backupColour = Colors.greenAccent;
       : (txt.hurryAt(txt.kmh(kmh)), '${txt.hurryHint}. ${txt.paceHint}');
 }
 
-/// How loudly a note is said: a line unseen in the error colour, the rest quiet
+/// How loudly a note is said: a line unseen in the error colour, a ride on
+/// timetable times in amber, a tracked ride quiet
 Color? _noteColour(ThemeData theme, Confidence confidence) =>
     confidence == Confidence.quiet
     ? theme.colorScheme.error
-    : theme.textTheme.bodySmall?.color;
+    : confidence == Confidence.live
+    ? theme.textTheme.bodySmall?.color
+    : Colors.amber.shade300;
 
 class JourneyOption extends StatelessWidget {
   const JourneyOption({
@@ -205,6 +208,7 @@ class _Strip extends StatelessWidget {
     final theme = Theme.of(context);
     final small = theme.textTheme.bodySmall;
     final legs = journey.legs;
+    final parts = partMinutes(journey);
     return Wrap(
       spacing: 4,
       runSpacing: 4,
@@ -226,22 +230,32 @@ class _Strip extends StatelessWidget {
                   size: _smallIconSize,
                   color: small?.color,
                 ),
-                Text('${spanMinutes(leg.arr - leg.dep)}', style: small),
+                Text(
+                  '${_partAt(parts, i, PlanRowKind.walk) ?? spanMinutes(leg.arr - leg.dep)}',
+                  style: small,
+                ),
               ],
             )
           else
             _StripRide(
               leg: leg,
               wait: waitBefore(journey, i),
+              waitMinutes: _partAt(parts, i, PlanRowKind.wait),
+              rideMinutes:
+                  _partAt(parts, i, PlanRowKind.ride) ??
+                  spanMinutes(leg.arr - leg.dep),
               catalog: catalog,
             ),
-          if (_noteOn(leg) != null)
-            Container(
-              width: _dotSize,
-              height: _dotSize,
-              decoration: BoxDecoration(
-                color: _noteColour(theme, leg.confidence),
-                shape: BoxShape.circle,
+          if (_noteOn(leg) case (_, final why))
+            Tooltip(
+              message: why,
+              child: Container(
+                width: _dotSize,
+                height: _dotSize,
+                decoration: BoxDecoration(
+                  color: _noteColour(theme, leg.confidence),
+                  shape: BoxShape.circle,
+                ),
               ),
             ),
         ],
@@ -256,29 +270,33 @@ class _StripRide extends StatelessWidget {
   const _StripRide({
     required this.leg,
     required this.wait,
+    required this.waitMinutes,
+    required this.rideMinutes,
     required this.catalog,
   });
 
   final Leg leg;
   final int wait;
+  final int? waitMinutes;
+  final int rideMinutes;
   final Catalog catalog;
 
   @override
   Widget build(BuildContext context) {
     final small = Theme.of(context).textTheme.bodySmall;
-    final ride = spanMinutes(leg.arr - leg.dep);
+    final ride = rideMinutes;
     return Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 4,
       children: [
-        if (wait >= waitMinS)
+        if (waitMinutes case final w? when wait >= waitMinS)
           Tooltip(
-            message: txt.waitLeg(spanMinutes(wait)),
+            message: txt.waitLeg(w),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(Icons.schedule, size: _smallIconSize, color: small?.color),
-                Text('${spanMinutes(wait)}', style: small),
+                Text('$w', style: small),
               ],
             ),
           ),
@@ -295,6 +313,15 @@ class _StripRide extends StatelessWidget {
 
 /// A dimmer shade of a text style's colour, for what only separates
 Color? _dimmed(TextStyle? style) => style?.color?.withValues(alpha: 0.5);
+
+/// The apportioned minutes of one part of leg [leg], or null when the part
+/// is not listed (a wait too short to show)
+int? _partAt(List<Part> parts, int leg, PlanRowKind kind) {
+  for (final p in parts) {
+    if (p.leg == leg && p.kind == kind) return p.minutes;
+  }
+  return null;
+}
 
 /// What a folded card says beyond its legs, only as words: the hurry, the
 /// loudest note, and the backups
@@ -370,6 +397,7 @@ class _Opened extends StatelessWidget {
   Widget build(BuildContext context) {
     final small = Theme.of(context).textTheme.bodySmall;
     final legs = journey.legs;
+    final parts = partMinutes(journey);
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
       child: Column(
@@ -391,10 +419,14 @@ class _Opened extends StatelessWidget {
               ),
             },
           for (final (i, leg) in legs.indexed) ...[
-            if (!leg.walking) _Wait(seconds: waitBefore(journey, i)),
+            if (!leg.walking)
+              _Wait(minutes: _partAt(parts, i, PlanRowKind.wait)),
             leg.walking
                 ? _Walk(
                     leg: leg,
+                    minutes:
+                        _partAt(parts, i, PlanRowKind.walk) ??
+                        spanMinutes(leg.arr - leg.dep),
                     // Consecutive walks are folded before they are sent, so a
                     // walk with a ride either side is the change itself
                     change: i > 0 && i < legs.length - 1,
@@ -403,6 +435,9 @@ class _Opened extends StatelessWidget {
                   )
                 : _Ride(
                     leg: leg,
+                    minutes:
+                        _partAt(parts, i, PlanRowKind.ride) ??
+                        spanMinutes(leg.arr - leg.dep),
                     catalog: catalog,
                     onStop: onStop,
                     onLine: onLine,
@@ -440,6 +475,11 @@ class _Opened extends StatelessWidget {
               ],
             ),
           ),
+          if (followable(journey))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+              child: Text(txt.followHint, style: small),
+            ),
         ],
       ),
     );
@@ -449,12 +489,14 @@ class _Opened extends StatelessWidget {
 class _Walk extends StatelessWidget {
   const _Walk({
     required this.leg,
+    required this.minutes,
     required this.change,
     required this.catalog,
     required this.onStop,
   });
 
   final Leg leg;
+  final int minutes;
 
   /// Whether it is the walk between two rides
   final bool change;
@@ -464,7 +506,6 @@ class _Walk extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final small = Theme.of(context).textTheme.bodySmall;
-    final minutes = spanMinutes(leg.arr - leg.dep);
     final lead = _MinutesLead(
       icon: Icons.directions_walk,
       minutes: minutes,
@@ -488,14 +529,14 @@ class _Walk extends StatelessWidget {
 
 /// The minutes stood at the stop before a ride, once there are any
 class _Wait extends StatelessWidget {
-  const _Wait({required this.seconds});
+  const _Wait({required this.minutes});
 
-  final int seconds;
+  final int? minutes;
 
   @override
   Widget build(BuildContext context) {
-    if (seconds < waitMinS) return const SizedBox.shrink();
-    final minutes = spanMinutes(seconds);
+    final minutes = this.minutes;
+    if (minutes == null) return const SizedBox.shrink();
     return _Row(
       minHeight: _quietRow,
       lead: _MinutesLead(
@@ -545,12 +586,14 @@ class _MinutesLead extends StatelessWidget {
 class _Ride extends StatelessWidget {
   const _Ride({
     required this.leg,
+    required this.minutes,
     required this.catalog,
     required this.onStop,
     required this.onLine,
   });
 
   final Leg leg;
+  final int minutes;
   final Catalog catalog;
   final void Function(int stop) onStop;
   final void Function(int route) onLine;
@@ -575,7 +618,7 @@ class _Ride extends StatelessWidget {
               children: [
                 if (catalog.routeAt(leg.route) case final route?)
                   _LineButton(route: route, onTap: () => onLine(leg.route!)),
-                Text(txt.rideLeg(spanMinutes(leg.arr - leg.dep)), style: small),
+                Text(txt.rideLeg(minutes), style: small),
                 const Spacer(),
                 if (note case (final part, _))
                   Text(
