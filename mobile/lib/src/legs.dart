@@ -225,9 +225,12 @@ List<Leg> liveLegs(Journey j, LivePlan plan) {
       final arr = i == stage.leg
           ? plan.now + walkRest(leg, plan.left).round()
           : inAt + _planned(leg);
+      // The walk under way starts a planned walk before it gets in, counted
+      // back from the rest: keeping the planned departure would run the step
+      // backwards when a journey planned for later is followed now
       out.add(
         i == stage.leg
-            ? leg.copyWith(arr: arr)
+            ? leg.copyWith(dep: arr - _planned(leg), arr: arr)
             : leg.copyWith(dep: inAt, arr: arr),
       );
       inAt = arr;

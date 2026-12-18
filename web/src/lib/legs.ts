@@ -145,7 +145,11 @@ export function liveLegs(j: Journey, plan: LivePlan): Leg[] {
     }
     if (leg.kind === "walk") {
       const arr = i === stage.leg ? plan.now + walkRest(leg, plan.left) : inAt + walkTime(leg);
-      out.push(i === stage.leg ? { ...leg, arr } : { ...leg, dep: inAt, arr });
+      // The walk under way starts a planned walk before it gets in, counted
+      // back from the rest: keeping the planned departure would run the step
+      // backwards when a journey planned for later is followed now
+      const dep = i === stage.leg ? arr - walkTime(leg) : inAt;
+      out.push({ ...leg, dep, arr });
       inAt = arr;
       return;
     }

@@ -43,6 +43,8 @@ class JourneyPanel extends StatefulWidget {
     required this.onLine,
     required this.places,
     this.named = const {},
+    this.pinned = const [],
+    this.onPinStop,
     required this.onSave,
     required this.onPlace,
     required this.onShow,
@@ -81,6 +83,10 @@ class JourneyPanel extends StatefulWidget {
 
   /// What ends were called where they were chosen, outside the panel
   final Map<LatLng, String> named;
+
+  /// Stops pinned already, for the fields' search rows
+  final List<int> pinned;
+  final void Function(int stop)? onPinStop;
   final void Function(String name, LatLng at) onSave;
   final void Function(End end, LatLng at) onPlace;
 
@@ -246,6 +252,8 @@ class _JourneyPanelState extends State<JourneyPanel> {
 
   void _toggleTimetable(bool on) {
     setState(() => _timetable = on);
+    // The same switch as in Settings: one state, kept in both
+    unawaited(widget.api.setUseTimetable(on));
     // Shown options may rest on what is now left out: ask again, and
     // supersede a search still in flight that was asked with it on
     if (_options != null || _busy) unawaited(_search());
@@ -415,6 +423,8 @@ class _JourneyPanelState extends State<JourneyPanel> {
               onHere: () => widget.onHere(end),
               name: _nameOf(end == End.from ? widget.from : widget.to),
               places: widget.places,
+              pinned: widget.pinned,
+              onPinStop: widget.onPinStop,
               onPlace: (at, name) {
                 if (name != null) _names[at] = name;
                 widget.onPlace(end, at);
@@ -439,12 +449,17 @@ class _JourneyPanelState extends State<JourneyPanel> {
             ],
           ),
           const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: ready && !_busy ? _search : null,
-              child: Text(_busy ? txt.searching : txt.findJourney),
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: ready && !_busy ? _search : null,
+                  child: Text(_busy ? txt.searching : txt.findJourney),
+                ),
+              ),
+              _filtersMenu(),
+              _orderMenu(),
+            ],
           ),
           if (_failed != null)
             Padding(
@@ -517,32 +532,26 @@ class _JourneyPanelState extends State<JourneyPanel> {
           onDeleted: _at == null ? null : () => _leave(null),
         ),
       ],
-      const Spacer(),
-      // How the options are ordered, and below a rule the vehicle types they
-      // may ride: rarely left out, so here rather than in a row of its own,
-      // with a dot on the button while one is
-      PopupMenuButton<Object>(
+    ],
+  );
+
+  /// How the options are ordered - and nothing else. What may be ridden
+  /// (the timetable, the vehicle types) lives in the menu beside it: mixing
+  /// the two made the sort button a grab-bag nobody could predict.
+  Widget _orderMenu() => PopupMenuButton<Prefer>(
+        // A dot while ordered other than fastest: the active order must read
+        // without a long press, not only in the tooltip
         icon: Badge(
-          isLabelVisible: _avoid.isNotEmpty || !_timetable,
+          isLabelVisible: _prefer != Prefer.fastest,
           smallSize: 6,
           backgroundColor: Colors.amber,
           child: const Icon(Icons.sort),
         ),
-        tooltip: [
-          '${txt.preferBy}: ${txt.prefer(_prefer)}',
-          if (_avoid.isNotEmpty)
-            txt.leftOut([for (final m in _avoid) txt.kinds[m] ?? m].join(', ')),
-          if (!_timetable) '${txt.useTimetable}: ${txt.off}',
-        ].join('. '),
+        tooltip: '${txt.preferBy}: ${txt.prefer(_prefer)}',
         initialValue: _prefer,
-        onSelected: (picked) => switch (picked) {
-          final Prefer p => _orderBy(p),
-          final bool on => _toggleTimetable(on),
-          final String mode => _toggleMode(mode),
-          _ => null,
-        },
+        onSelected: _orderBy,
         itemBuilder: (_) => [
-          PopupMenuItem<Object>(
+          PopupMenuItem<Prefer>(
             enabled: false,
             child: Text(
               txt.preferBy,
@@ -551,9 +560,30 @@ class _JourneyPanelState extends State<JourneyPanel> {
           ),
           for (final p in Prefer.values)
             PopupMenuItem(value: p, child: Text(txt.prefer(p))),
-          const PopupMenuDivider(),
-          // The timetable is a data source, not a vehicle type: it sits
-          // above the types, under the same name as the setting
+        ],
+      );
+
+  /// What may be ridden: the timetable (a data source, under the setting's
+  /// own name, not a vehicle type) and the vehicle types, with a dot on the
+  /// button while anything is left out or the timetable is off.
+  Widget _filtersMenu() => PopupMenuButton<Object>(
+        icon: Badge(
+          isLabelVisible: _avoid.isNotEmpty || !_timetable,
+          smallSize: 6,
+          backgroundColor: Colors.amber,
+          child: const Icon(Icons.tune),
+        ),
+        tooltip: [
+          if (_avoid.isNotEmpty)
+            txt.leftOut([for (final m in _avoid) txt.kinds[m] ?? m].join(', ')),
+          if (!_timetable) '${txt.useTimetable}: ${txt.off}',
+        ].join('. '),
+        onSelected: (picked) => switch (picked) {
+          final bool on => _toggleTimetable(on),
+          final String mode => _toggleMode(mode),
+          _ => null,
+        },
+        itemBuilder: (_) => [
           PopupMenuItem<Object>(
             value: !_timetable,
             child: Row(
@@ -582,9 +612,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
               child: Text(txt.kinds[m] ?? m),
             ),
         ],
-      ),
-    ],
-  );
+      );
 
   Widget _results() {
     final options = _options!;
@@ -673,7 +701,7 @@ class _Folded extends StatelessWidget {
               Expanded(child: Text(txt.plan, style: theme.titleMedium))
             else ...[
               Text(
-                txt.minutes(spanMinutes(j.arr - j.dep)),
+                txt.minutes(shownSpanMinutes(j.dep, j.arr)),
                 style: theme.titleMedium,
               ),
               const SizedBox(width: 8),

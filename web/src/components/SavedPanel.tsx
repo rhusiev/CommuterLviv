@@ -55,6 +55,7 @@ function PlaceRow({
   onForget: () => void;
 }) {
   const [name, setName] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
   const clash = name !== null && isTaken(name);
 
   if (name !== null)
@@ -85,6 +86,25 @@ function PlaceRow({
       </li>
     );
 
+  if (confirm)
+    return (
+      <li className="flex items-center gap-1">
+        <span className="min-w-0 flex-1 truncate px-2 text-sm text-slate-300">{place.name}</span>
+        <button
+          onClick={onForget}
+          className="rounded-control bg-rose-500/15 px-2 py-1.5 text-xs text-rose-300 hover:bg-rose-500/25"
+        >
+          {t.deletePlace}
+        </button>
+        <button
+          onClick={() => setConfirm(false)}
+          className="rounded-control px-2 py-1.5 text-xs text-slate-400 hover:bg-raised/70"
+        >
+          {t.cancel}
+        </button>
+      </li>
+    );
+
   return (
     <li {...drag} className="flex items-center gap-1">
       <Grip />
@@ -101,7 +121,7 @@ function PlaceRow({
       >
         {t.rename}
       </button>
-      <Remove title={t.deletePlace} onClick={onForget} />
+      <Remove title={t.deletePlace} onClick={() => setConfirm(true)} />
     </li>
   );
 }

@@ -120,6 +120,8 @@ export function SignIn({
           <button
             type="button"
             onClick={() => {
+              // An error belonged to the other form: leave it behind there
+              setError("");
               if (!joining) {
                 setSigningUp(true);
                 return;

@@ -41,6 +41,7 @@ class Strings {
     required this.nearLines,
     required this.nothingNearLines,
     required this.noneWatched,
+    required this.noLinesMatch,
     required this.recentLines,
     required this.otherWay,
     required this.noLineStops,
@@ -309,6 +310,7 @@ class Strings {
   final String nearLines;
   final String Function(int metres) nothingNearLines;
   final String noneWatched;
+  final String noLinesMatch;
   final String recentLines;
   final String otherWay;
   final String noLineStops;
@@ -652,6 +654,7 @@ const _en = Strings(
   nearLines: 'Near me',
   nothingNearLines: _enNothingNearLines,
   noneWatched: 'Nothing watched yet. Tap a line to watch it.',
+  noLinesMatch: 'No lines match that filter',
   recentLines: 'Opened lately',
   otherWay: 'The other direction',
   noLineStops: 'The stops of this line are not known',
@@ -839,7 +842,7 @@ const _en = Strings(
   endFollowing: 'End following?',
   locating: 'Finding where you are',
   walkTo: _enWalkTo,
-  walkHome: 'Walk to the door',
+  walkHome: 'Walk to the destination',
   waitAt: _enWaitAt,
   showSteps: 'Show every step of the journey',
   hideSteps: 'Hide the steps',
@@ -999,6 +1002,7 @@ const _uk = Strings(
   nearLines: 'Поруч',
   nothingNearLines: _ukNothingNearLines,
   noneWatched: 'Поки нічого не відстежується. Торкніться лінії, щоб відстежувати її.',
+  noLinesMatch: 'Жодна лінія не відповідає цьому фільтру',
   recentLines: 'Нещодавно відкриті',
   otherWay: 'Інший напрямок',
   noLineStops: 'Зупинки цієї лінії невідомі',
@@ -1310,7 +1314,7 @@ String _ukHurryNow(String route, String left) =>
 String _ukHurryAhead(String route, String stop) =>
     'На $route на зупинці $stop встигнете, лише якщо поспішите';
 String _ukMissedRide(String route, String stop) =>
-    'На $route на зупинці $stop не встигнете';
+    'на $route на зупинці $stop не встигнете';
 String _ukToGo(String distance) => 'Ще $distance';
 String _ukNearStop(String stop) => 'Біля зупинки $stop';
 String _ukMetres(int m) => '$m м';

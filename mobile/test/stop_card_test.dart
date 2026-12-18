@@ -8,6 +8,7 @@ import 'package:commuterlviv/src/live.dart';
 import 'package:commuterlviv/src/models.dart';
 import 'package:commuterlviv/src/route_chip.dart';
 import 'package:commuterlviv/src/stop_card.dart';
+import 'package:commuterlviv/src/strings.dart';
 
 const _catalog = Catalog(
   routes: [
@@ -46,7 +47,10 @@ void main() {
           watching.contains(r) ? watching.remove(r) : watching.add(r),
     );
 
-    expect(find.text('Square (482)', findRichText: true), findsOneWidget);
+    expect(
+      find.text('Square ${txt.stopCode} 482', findRichText: true),
+      findsOneWidget,
+    );
     expect(find.textContaining('482'), findsOneWidget);
     expect(_picked(tester, '1'), isTrue);
     expect(_picked(tester, '9'), isFalse);

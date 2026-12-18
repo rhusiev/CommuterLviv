@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Origin, Point } from "../components/JourneyPanel";
 import { clock } from "./eta";
 import { t } from "./i18n";
@@ -6,14 +6,42 @@ import { hereOnce, ONE_FIX, type NoFix } from "./position";
 
 const MS_PER_S = 1000;
 
+const ENDS_KEY = "commuterlviv.plannerEnds";
+
+type Ends = { from: Point | null; to: Point | null };
+
+/** The ends held over a reload: switching language reloads the page, and
+ *  emptying the planner for it would lose the journey being planned */
+function heldEnds(): Ends {
+  try {
+    const got = JSON.parse(localStorage.getItem(ENDS_KEY) ?? "null") as Ends | null;
+    const point = (p: Point | null) =>
+      p && Number.isFinite(p.lat) && Number.isFinite(p.lon) ? p : null;
+    return { from: point(got?.from ?? null), to: point(got?.to ?? null) };
+  } catch {
+    return { from: null, to: null };
+  }
+}
+
 /** The journey planner's two ends and how they are being set. Kept above the
  * planner's panel, which a change of tab unmounts. `shown` is whether the
  * planner is open, the only time its ends are marked on the map. */
 export function usePlanner(shown: boolean, onNoFix: (why: NoFix) => void) {
-  const [from, setFrom] = useState<Origin | null>(null);
+  const [from, setFrom] = useState<Origin | null>(() => heldEnds().from);
   /** Times got on board, so a fix asked for before it does not move the start */
   const boarded = useRef(0);
-  const [to, setTo] = useState<Point | null>(null);
+  const [to, setTo] = useState<Point | null>(() => heldEnds().to);
+  useEffect(() => {
+    try {
+      // On board is a vehicle of this moment only: a point end is kept
+      localStorage.setItem(
+        ENDS_KEY,
+        JSON.stringify({ from: from && !("veh" in from) ? from : null, to }),
+      );
+    } catch {
+      // the ends simply will not survive a reload
+    }
+  }, [from, to]);
   /** The planner is to search as soon as both ends are set */
   const [ask, setAsk] = useState(false);
   const [picking, setPicking] = useState<"from" | "to" | null>(null);

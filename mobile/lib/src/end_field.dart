@@ -53,6 +53,8 @@ class EndField extends StatelessWidget {
     required this.onHere,
     required this.name,
     required this.places,
+    this.pinned = const [],
+    this.onPinStop,
     required this.onPlace,
     required this.onSave,
   });
@@ -68,6 +70,10 @@ class EndField extends StatelessWidget {
   final VoidCallback onPick;
   final VoidCallback onHere;
   final List<Place> places;
+
+  /// Stops pinned already, for the search's stop rows
+  final List<int> pinned;
+  final void Function(int stop)? onPinStop;
   final void Function(LatLng at, String? name) onPlace;
   final void Function(String name, LatLng at) onSave;
 
@@ -86,6 +92,8 @@ class EndField extends StatelessWidget {
         catalog: catalog,
         places: places,
         onSave: onSave,
+        pinned: pinned,
+        onPinStop: onPinStop,
         idle: (sheet, done) {
           void then(VoidCallback act) {
             done();
@@ -171,7 +179,9 @@ class EndField extends StatelessWidget {
     final where =
         _saved?.name ??
         name ??
-        (at == null ? endLabel(end) : pointLabel(catalog, at!));
+        // The row's label already says which end this is: the field itself
+        // says what tapping it does, not the same word twice
+        (at == null ? txt.findStop : pointLabel(catalog, at!));
     return Row(
       children: [
         RowLabel(text: endLabel(end), icon: endIcon(end)),

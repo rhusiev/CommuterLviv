@@ -68,6 +68,8 @@ class StopSearch extends SearchDelegate<Hit?> {
     required this.catalog,
     required this.places,
     required this.onSave,
+    this.pinned = const [],
+    this.onPinStop,
     this.idle,
     this.here,
     this.around,
@@ -77,6 +79,11 @@ class StopSearch extends SearchDelegate<Hit?> {
   final Catalog catalog;
   final List<Place> places;
   final void Function(String name, LatLng at) onSave;
+
+  /// Stops pinned already: a stop row's star pins it, as the stop card's pin
+  /// does, instead of saving the stop as a place without its departures
+  final List<int> pinned;
+  final void Function(int stop)? onPinStop;
 
   /// What an empty query shows, given a way to close the search with nothing
   final Widget Function(BuildContext context, VoidCallback done)? idle;
@@ -128,6 +135,8 @@ class StopSearch extends SearchDelegate<Hit?> {
         query: query.trim(),
         onPick: pick,
         onSave: onSave,
+        pinned: pinned,
+        onPinStop: onPinStop,
       );
     }
     if (around case final around?) {
@@ -136,6 +145,8 @@ class StopSearch extends SearchDelegate<Hit?> {
         catalog: catalog,
         onPick: pick,
         onSave: onSave,
+        pinned: pinned,
+        onPinStop: onPinStop,
         places: places,
       );
     }
@@ -147,6 +158,8 @@ class StopSearch extends SearchDelegate<Hit?> {
         catalog: catalog,
         onPick: pick,
         onSave: onSave,
+        pinned: pinned,
+        onPinStop: onPinStop,
       ),
       _ => const SizedBox.shrink(),
     };
@@ -173,7 +186,17 @@ class StopSearch extends SearchDelegate<Hit?> {
         )
       // A stop a renewed catalog lacks is left out
       else if (catalog.stopIndex[s.stop] case final i?)
-        _stop(context, catalog, i, '', pick, onSave, places: places),
+        _stop(
+          context,
+          catalog,
+          i,
+          '',
+          pick,
+          onSave,
+          places: places,
+          pinned: pinned.contains(i),
+          onPin: onPinStop == null ? null : () => onPinStop!(i),
+        ),
   ];
 
   /// A stop or a place found by name is kept to offer again; a saved place
@@ -210,6 +233,8 @@ class _Near extends StatelessWidget {
     required this.catalog,
     required this.onPick,
     required this.onSave,
+    this.pinned = const [],
+    this.onPinStop,
   });
 
   final Here here;
@@ -219,6 +244,8 @@ class _Near extends StatelessWidget {
   final Catalog catalog;
   final void Function(Hit hit) onPick;
   final void Function(String name, LatLng at) onSave;
+  final List<int> pinned;
+  final void Function(int stop)? onPinStop;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -232,7 +259,16 @@ class _Near extends StatelessWidget {
         children: [
           _Heading(txt.nearMe),
           for (final (i, m) in near)
-            _stop(context, catalog, i, txt.metres(m.round()), onPick, onSave),
+            _stop(
+              context,
+              catalog,
+              i,
+              txt.metres(m.round()),
+              onPick,
+              onSave,
+              pinned: pinned.contains(i),
+              onPin: onPinStop == null ? null : () => onPinStop!(i),
+            ),
         ],
       );
     },
@@ -266,6 +302,8 @@ class _Around extends StatelessWidget {
     required this.catalog,
     required this.onPick,
     required this.onSave,
+    this.pinned = const [],
+    this.onPinStop,
     required this.places,
   });
 
@@ -273,6 +311,8 @@ class _Around extends StatelessWidget {
   final Catalog catalog;
   final void Function(Hit hit) onPick;
   final void Function(String name, LatLng at) onSave;
+  final List<int> pinned;
+  final void Function(int stop)? onPinStop;
   final List<Place> places;
 
   @override
@@ -290,6 +330,8 @@ class _Around extends StatelessWidget {
                 onPick,
                 onSave,
                 places: places,
+                pinned: pinned.contains(i),
+                onPin: onPinStop == null ? null : () => onPinStop!(i),
               ),
           ],
         );
@@ -308,6 +350,8 @@ Widget _stop(
   void Function(String name, LatLng at) onSave, {
   List<TransitRoute> routes = const [],
   List<Place> places = const [],
+  bool pinned = false,
+  VoidCallback? onPin,
 }) {
   final s = catalog.stops[i];
   final at = LatLng(s.lat, s.lon);
@@ -317,6 +361,8 @@ Widget _stop(
     under: under,
     routes: routes,
     saved: places.any((p) => p.isAt(at)),
+    pinned: pinned,
+    onPin: onPin,
     onTap: () => onPick(StopHit(i)),
     onSave: () => _saveAs(context, onSave, s.name, at),
   );
@@ -330,6 +376,8 @@ class _Results extends StatefulWidget {
     required this.query,
     required this.onPick,
     required this.onSave,
+    this.pinned = const [],
+    this.onPinStop,
   });
 
   final Api api;
@@ -338,6 +386,8 @@ class _Results extends StatefulWidget {
   final String query;
   final void Function(Hit hit) onPick;
   final void Function(String name, LatLng at) onSave;
+  final List<int> pinned;
+  final void Function(int stop)? onPinStop;
 
   @override
   State<_Results> createState() => _ResultsState();
@@ -453,6 +503,10 @@ class _ResultsState extends State<_Results> {
                   widget.onPick,
                   widget.onSave,
                   places: widget.places,
+                  pinned: widget.pinned.contains(row),
+                  onPin: widget.onPinStop == null
+                      ? null
+                      : () => widget.onPinStop!(row),
                   routes: [
                     for (final r in catalog.stops[row].routes.take(
                       _shownRoutes,
@@ -522,6 +576,8 @@ class _Row extends StatelessWidget {
     required this.onTap,
     this.onSave,
     this.saved = false,
+    this.onPin,
+    this.pinned = false,
     this.routes = const [],
   });
 
@@ -538,6 +594,10 @@ class _Row extends StatelessWidget {
 
   /// Already saved as a place: the star stands filled, not as a button
   final bool saved;
+
+  /// Pins or unpins a stop, in place of saving it as a place
+  final VoidCallback? onPin;
+  final bool pinned;
 
   @override
   Widget build(BuildContext context) => ListTile(
@@ -558,7 +618,16 @@ class _Row extends StatelessWidget {
         ? null
         : Text(under, overflow: TextOverflow.ellipsis),
     onTap: onTap,
-    trailing: onSave == null
+    trailing: onPin != null
+        ? IconButton(
+            icon: Icon(
+              pinned ? Icons.star : Icons.star_outline,
+              color: pinned ? Theme.of(context).colorScheme.primary : null,
+            ),
+            tooltip: pinned ? txt.unpin : txt.pin,
+            onPressed: onPin,
+          )
+        : onSave == null
         ? null
         : saved
         ? Icon(

@@ -52,12 +52,23 @@ export function MinePanel(p: {
             {t[label]}
           </button>
         ))}
+        {/* Settings under its own gear, not only behind the account's name */}
+        <button
+          onClick={() => p.onSection("account")}
+          aria-label={t.settings}
+          title={t.settings}
+          className={`ml-auto rounded-full p-1.5 ${
+            account ? "bg-accent/15 text-accent" : "text-slate-400 hover:bg-raised/70"
+          }`}
+        >
+          <Icon name="gear" className="size-4" />
+        </button>
         <button
           onClick={() => p.onSection(account ? "stops" : "account")}
           aria-pressed={account}
           aria-label={`${t.account}: ${p.username}`}
           title={`${t.account}: ${p.username}`}
-          className={`ml-auto flex min-w-0 items-center gap-1.5 rounded-full px-2 py-1 text-sm ${
+          className={`flex min-w-0 items-center gap-1.5 rounded-full px-2 py-1 text-sm ${
             account ? "bg-accent/15 text-accent" : "text-slate-400 hover:bg-raised/70"
           }`}
         >
@@ -108,11 +119,35 @@ function SetList({
   onDelete: (set: RouteSet) => Promise<void>;
 }) {
   const [error, setError] = useState("");
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   if (sets.length === 0) return <p className="text-sm text-slate-500">{t.noSets}</p>;
   return (
     <>
       <ul className="space-y-1">
-        {sets.map((s) => (
+        {sets.map((s) =>
+          s.id === confirmId ? (
+            <li key={s.id} className="flex items-center gap-1">
+              <span className="min-w-0 flex-1 truncate px-2 text-sm text-slate-300">{s.name}</span>
+              <button
+                onClick={() => {
+                  setConfirmId(null);
+                  setError("");
+                  onDelete(s).catch((err: unknown) =>
+                    setError(err instanceof Error ? err.message : t.failed),
+                  );
+                }}
+                className="rounded-control bg-rose-500/15 px-2 py-1.5 text-xs text-rose-300 hover:bg-rose-500/25"
+              >
+                {t.deleteSet}
+              </button>
+              <button
+                onClick={() => setConfirmId(null)}
+                className="rounded-control px-2 py-1.5 text-xs text-slate-400 hover:bg-raised/70"
+              >
+                {t.cancel}
+              </button>
+            </li>
+          ) : (
           <li key={s.id} className="flex items-center gap-1">
             <button
               onClick={() => onActivate(s)}
@@ -125,17 +160,10 @@ function SetList({
               <span className="ml-2 text-xs text-slate-500">{s.routes.length}</span>
               {s.id === active && <span className="ml-2 text-xs text-accent">{t.activeSet}</span>}
             </button>
-            <Remove
-              title={t.deleteSet}
-              onClick={() => {
-                setError("");
-                onDelete(s).catch((err: unknown) =>
-                  setError(err instanceof Error ? err.message : t.failed),
-                );
-              }}
-            />
+            <Remove title={t.deleteSet} onClick={() => setConfirmId(s.id)} />
           </li>
-        ))}
+          ),
+        )}
       </ul>
       {error && <p className="mt-1 text-xs text-rose-400">{error}</p>}
     </>

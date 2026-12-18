@@ -193,7 +193,7 @@ def test_a_new_user_finds_a_stop_and_sees_the_bus_coming(page):
 
     expect(page.get_by_role("heading", name="Stop 4")).to_be_visible()
     # its code as a name carries one, not as the feed's bare field
-    expect(page.get_by_text("(104)", exact=True)).to_be_visible()
+    expect(page.get_by_text("Stop code 104", exact=True)).to_be_visible()
     # a row per route: its badge, which shows the number without the bus's
     # letter, and a countdown
     expect(page.get_by_role("button", name=re.compile(r"^1 \d+ min$"))).to_be_visible(
@@ -322,7 +322,7 @@ def test_a_saved_place_is_offered_above_the_stops_it_matches(page):
     search = page.get_by_placeholder("Find a stop or a place")
     search.fill("Stop 4")
     with _saving(page):
-        page.get_by_title("Save this place").first.click()
+        _save_stop_4_from_journey(page)
 
     search.fill("stop 4")
     rows = page.locator("ul li")
@@ -421,14 +421,24 @@ def test_saving_under_a_name_in_use_elsewhere_says_it_replaces_that_place(page):
     assert _saved_names(page) == ["Home"]
 
 
-def _star_stop_4(page):
-    """Saves Stop 4 from the search, under its own name and where it stands;
-    its row's star."""
-    page.get_by_placeholder("Find a stop or a place").fill("Stop 4")
-    # a saved place's row has no star, so the first is the stop's
-    star = page.get_by_title("Save this place").first
-    star.click()
-    return star
+def _save_stop_4_from_journey(page):
+    """Saves Stop 4 where it stands, from the journey field: picked as the
+    From end, then saved under its own name. A search row's star no longer
+    saves a place - on a stop it pins the stop, as the card's pin does."""
+    page.get_by_role("button", name="Journey").click()
+    panel = page.locator("aside")
+    panel.get_by_role("button", name="Find a stop or a place").first.click()
+    panel.get_by_placeholder("Find a stop or a place").fill("Stop 4")
+    # The stop's row, not a saved place of the same name: hers carries a pin
+    for row in panel.locator("li", has_text="Stop 4").all():
+        if row.get_by_title("Pin").count() or row.get_by_title("Unpin").count():
+            row.locator("button").first.click()
+            break
+    panel.get_by_role("button", name="Stop 4", exact=True).click()
+    panel.get_by_role("button", name="Save this place").click()
+    asked = page.get_by_role("dialog", name="Name this place")
+    asked.get_by_role("textbox", name="Name this place").fill("Stop 4")
+    asked.get_by_role("button", name="Save", exact=True).click()
 
 
 def _places_kept(page):
@@ -444,14 +454,17 @@ def test_a_save_from_the_search_over_a_name_in_use_elsewhere_is_asked_and_cancel
     sent = []
     page.on("request", lambda r: sent.append(r) if r.url.endswith("/api/places") else None)
 
-    star = _star_stop_4(page)
+    _save_stop_4_from_journey(page)
     asked = page.get_by_role("alertdialog", name="A place with that name is already saved")
     expect = playwright.expect
     expect(asked.get_by_role("button", name="Cancel")).to_be_focused()
     page.keyboard.press("Escape")
     expect(asked).not_to_be_visible()
-    expect(star).to_be_focused()
-    star.click()
+    page.locator("aside").get_by_role("button", name="Stop 4", exact=True).click()
+    page.locator("aside").get_by_role("button", name="Save this place").click()
+    prompt = page.get_by_role("dialog", name="Name this place")
+    prompt.get_by_role("textbox", name="Name this place").fill("Stop 4")
+    prompt.get_by_role("button", name="Save", exact=True).click()
     asked.get_by_role("button", name="Cancel").click()
     expect(asked).not_to_be_visible()
 
@@ -465,7 +478,7 @@ def test_a_save_from_the_search_over_a_name_in_use_elsewhere_replaces_it_once_co
     _register(page, "decisive")
     _save_held(page, "Stop 4")
 
-    _star_stop_4(page)
+    _save_stop_4_from_journey(page)
     with _saving(page):
         page.get_by_role("alertdialog").get_by_role("button", name="Replace").click()
 
@@ -477,10 +490,10 @@ def test_saving_a_place_again_where_it_stands_is_not_asked(page):
     _register(page, "repeater")
     page.on("dialog", lambda dialog: pytest.fail(f"asked in a {dialog.type}"))
     with _saving(page):
-        _star_stop_4(page)
+        _save_stop_4_from_journey(page)
 
-    # A stop already saved where it stands shows a filled star, not the
-    # save button again: nothing is left to ask about
+    # A stop already saved where it stands is offered as a saved place with
+    # no save button on its row: nothing is left to ask about
     page.get_by_placeholder("Find a stop or a place").fill("Stop 4")
     playwright.expect(page.get_by_title("Save this place")).to_have_count(0)
     playwright.expect(page.get_by_role("alertdialog")).to_have_count(0)
@@ -492,13 +505,13 @@ def test_a_point_held_on_the_map_is_called_by_its_stop_not_its_coordinates(page)
     menu = _hold(page)
     coordinates = re.compile(r"\d+\.\d+, \d+\.\d+")
     expect = playwright.expect
-    expect(menu.get_by_text("Near Stop 2", exact=True)).to_be_visible()
+    expect(menu.get_by_text("Stop 2", exact=True)).to_be_visible()
     expect(menu.get_by_text(coordinates)).to_have_count(0)
 
     menu.get_by_role("button", name="Directions to here").click()
 
     panel = page.locator("aside")
-    expect(panel.get_by_role("button", name="Near Stop 2")).to_be_visible()
+    expect(panel.get_by_role("button", name="Stop 2", exact=True)).to_be_visible()
     expect(panel.get_by_text(coordinates)).to_have_count(0)
 
 
@@ -869,7 +882,7 @@ def test_a_journey_planned_on_board_is_followed_from_the_ride(page):
     _board_the_bus(page)
     panel = page.locator("aside")
     expect(panel.get_by_role("button", name=re.compile("On board"))).to_be_visible()
-    panel.get_by_role("button", name="To", exact=True).click()
+    panel.get_by_role("button", name="Find a stop or a place").click()
     panel.get_by_role("button", name="Choose on the map").click()
     page.mouse.click(*_on_page(*streets.DOOR))
     panel.get_by_role("button", name="Find a journey").click()
@@ -879,7 +892,7 @@ def test_a_journey_planned_on_board_is_followed_from_the_ride(page):
 
     steps = page.locator("ol li")
     expect(steps.first).to_contain_text(re.compile(r"\d\d:\d\d - \d\d:\d\d.*Stop \d → Stop 2"))
-    expect(steps.last).to_contain_text("Walk to the door")
+    expect(steps.last).to_contain_text("Walk to the destination")
     expect(page.locator("li[aria-current=step]")).to_contain_text("→")
 
 
@@ -920,6 +933,11 @@ def test_a_missed_bus_is_searched_again_from_the_last_fix(page):
     plans_seen = []
     page.on("request",
             lambda r: plans_seen.append(r.url) if "/api/plan" in r.url else None)
+    # The keep-awake switch is offered only where screens lock by default:
+    # touch emulation is what makes the pointer coarse in this Chromium
+    page.context.new_cdp_session(page).send(
+        "Emulation.setTouchEmulationEnabled",
+        {"enabled": True, "configuration": "mobile"})
     page.reload()
 
     again = page.get_by_role("button", name="Search again")
@@ -996,7 +1014,7 @@ def test_the_followed_way_is_searched_again_with_the_setting_on(page):
     # The tick starts with the following, so the wait is measured from the load
     started = time.monotonic()
     page.reload()
-    expect(page.get_by_text("Walk to the door")).to_be_visible(timeout=SEE_MS)
+    expect(page.get_by_text("Walk to the destination")).to_be_visible(timeout=SEE_MS)
 
     # No ride is missed, so only the 30 s tick can ask
     with page.expect_request(lambda r: "/api/plan?from=" in r.url,

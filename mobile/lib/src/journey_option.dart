@@ -160,7 +160,7 @@ class _Summary extends StatelessWidget {
         Row(
           children: [
             Text(
-              txt.minutes(spanMinutes(journey.arr - journey.dep)),
+              txt.minutes(shownSpanMinutes(journey.dep, journey.arr)),
               style: theme.textTheme.titleMedium,
             ),
             const SizedBox(width: _gap),

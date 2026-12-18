@@ -1,6 +1,6 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { stopName } from "../lib/catalog";
-import { clock, mins } from "../lib/eta";
+import { clock, mins, spanMins } from "../lib/eta";
 import { followable, plannedKmh } from "../lib/follow";
 import { partMinutes, WAIT_MIN_S, waitBefore, type Part } from "../lib/legs";
 import { t } from "../lib/i18n";
@@ -107,7 +107,7 @@ function Summary({ journey, catalog, shown }: { journey: Journey; catalog: Catal
     <>
       <span className="flex items-baseline gap-2">
         <span className="shrink-0 font-medium whitespace-nowrap text-slate-100">
-          {t.minutes(mins(journey.arr - journey.dep))}
+          {t.minutes(spanMins(journey.dep, journey.arr))}
         </span>
         <span className="shrink-0 text-xs whitespace-nowrap text-slate-400">
           {clock(journey.dep)} - {clock(journey.arr)}
@@ -134,7 +134,7 @@ function Strip({ journey, catalog }: { journey: Journey; catalog: Catalog }) {
         const note = rests(leg);
         const walk = partAt(parts, i, "walk") ?? mins(leg.arr - leg.dep);
         return (
-          <span key={i} className="flex items-center gap-1">
+          <span key={i} className="flex items-center gap-1 whitespace-nowrap">
             {i > 0 && <Icon name="right" className="size-3 text-slate-600" />}
             {leg.kind === "walk" ? (
               <span title={t.walkLeg(walk)} aria-label={t.walkLeg(walk)} className="flex items-center">
@@ -177,13 +177,13 @@ function StripRide({
   return (
     <>
       {wait >= WAIT_MIN_S && waitMinutes !== undefined && (
-        <span title={t.waitLeg(waitMinutes)} aria-label={t.waitLeg(waitMinutes)} className="flex items-center">
+        <span title={t.waitLeg(waitMinutes)} aria-label={t.waitLeg(waitMinutes)} className="flex items-center whitespace-nowrap">
           <Icon name="clock" className="size-3.5" />
           {waitMinutes}
         </span>
       )}
       {route && <RouteBadge route={route} className="px-1.5 text-xs" />}
-      <span title={t.rideLeg(rideMinutes)} aria-label={t.rideLeg(rideMinutes)}>{rideMinutes}</span>
+      <span title={t.rideLeg(rideMinutes)} aria-label={t.rideLeg(rideMinutes)} className="whitespace-nowrap">{rideMinutes}</span>
     </>
   );
 }

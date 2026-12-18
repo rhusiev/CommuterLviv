@@ -19,6 +19,8 @@ export function StopCard({
   watching,
   onToggle,
   onRoute,
+  onFromHere,
+  onToHere,
   onClose,
   lowFloor = false,
 }: {
@@ -32,6 +34,9 @@ export function StopCard({
   onToggle: (id: string) => void;
   /** The line, from a chip's `›` */
   onRoute: (i: number) => void;
+  /** Plan from this stop, or to it */
+  onFromHere?: () => void;
+  onToHere?: () => void;
   onClose: () => void;
   /** Mark the vehicles the feed calls low floor */
   lowFloor?: boolean;
@@ -45,12 +50,12 @@ export function StopCard({
     <div className="panel pointer-events-auto p-3">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          {/* The code in brackets, as every other place names the stop */}
+          {/* The code named as a code, as every other place names the stop */}
           <div className="flex items-baseline gap-1.5">
             <h3 className="truncate font-medium text-slate-100">{name}</h3>
             {code && (
-              <span title={t.stopCode} className="shrink-0 text-sm text-slate-500">
-                ({code})
+              <span className="shrink-0 text-sm text-slate-500">
+                {t.stopCode} {code}
               </span>
             )}
           </div>
@@ -73,6 +78,23 @@ export function StopCard({
         </button>
         <Close onClick={onClose} />
       </div>
+
+      {(onFromHere || onToHere) && (
+        <div className="mt-2 flex gap-1">
+          {onFromHere && (
+            <button onClick={onFromHere} className="btn-quiet flex items-center gap-1 px-2 text-xs">
+              <Icon name="origin" className="size-3.5" />
+              {t.fromHere}
+            </button>
+          )}
+          {onToHere && (
+            <button onClick={onToHere} className="btn-quiet flex items-center gap-1 px-2 text-xs">
+              <Icon name="destination" className="size-3.5" />
+              {t.toHere}
+            </button>
+          )}
+        </div>
+      )}
 
       {due.length === 0 ? (
         <p className="mt-2 text-xs text-slate-500">{t.nothingDue}</p>

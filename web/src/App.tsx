@@ -9,7 +9,7 @@ import { StopCard } from "./components/StopCard";
 import { HoldMenu, type Held } from "./components/HoldMenu";
 import { Confirm } from "./components/Confirm";
 import { PlaceCard } from "./components/PlaceCard";
-import { AccountSettings, PrivateToggle } from "./components/AccountSettings";
+import { AccountSettings } from "./components/AccountSettings";
 import { MinePanel, type MineSection } from "./components/MinePanel";
 import { LayersPanel } from "./components/LayersPanel";
 import { Menu } from "./components/Menu";
@@ -98,6 +98,13 @@ export function App() {
   // Read once per load: toggling the mode reloads the page
   const priv = searchMode() === "private";
   const [cat, setCat] = useState<Catalog | null>(null);
+  // A transient notice over the loaded app fades on its own; the load
+  // failure splash (no catalog yet) stays until retried or closed
+  useEffect(() => {
+    if (cat === null || notice === null) return;
+    const id = window.setTimeout(() => setNotice(null), 8000);
+    return () => window.clearTimeout(id);
+  }, [cat, notice, setNotice]);
   const [stop, setStop] = useState<number | null>(null);
   const [veh, setVeh] = useState<number | null>(null);
   /** Picked by name, so it gets a card and a mark of its own */
@@ -177,6 +184,9 @@ export function App() {
 
   const openTab = (next: UrlState["tab"]) => {
     setTab(next);
+    // A notice belonged to the screen that raised it: it must not follow
+    // the rider onto the next tab and cover its controls
+    setNotice(null);
     if (next !== "plan") planner.leave();
   };
 
@@ -446,6 +456,10 @@ export function App() {
     planner.setTo(followed.to);
     if (stage.kind === "ride" && stage.veh !== null) {
       planner.board({ veh: stage.veh, route: followed.journey.legs[stage.leg]!.route ?? null });
+    } else if (here) {
+      // From the fix already held, at once: asking anew leaves the start
+      // empty while it answers, and empty for good when it cannot
+      planner.setFrom({ lat: here.lat, lon: here.lon, name: t.hereAt(clock(Date.now() / 1000)) });
     } else {
       planner.setFrom(null);
       planner.hereFor("from");
@@ -458,6 +472,9 @@ export function App() {
     if (!cat) return;
     session.savePins(next.map((i) => cat.stops[i]!.id));
   };
+  /** A search row's star pins and unpins its stop, as the stop card's pin does */
+  const togglePinStop = (i: number) =>
+    setPinned(pins.includes(i) ? pins.filter((x) => x !== i) : [...pins, i]);
 
   // A place saved under a name in use replaces that one, so it is asked first
   // where the name was not typed into a field that says so
@@ -654,6 +671,8 @@ export function App() {
             onPlace={showPlace}
             onSave={savePlace}
             places={places}
+            pinned={[...pins]}
+            onPinStop={togglePinStop}
             around={around}
           />
         </div>
@@ -672,9 +691,10 @@ export function App() {
           className="bar pointer-events-auto ml-auto flex h-10 items-center gap-2 px-3.5 text-xs text-slate-400"
           title={`${t.connection[connection]} - ${t.vehicles(count)}`}
         >
+          {/* Neutral at zero: a green dot over "0 vehicles" reads as healthy service */}
           <span
             className={`size-2 rounded-full ${
-              connection === "live" ? "bg-emerald-500" : "bg-amber-500"
+              count === 0 ? "bg-slate-500" : connection === "live" ? "bg-emerald-500" : "bg-amber-500"
             }`}
           />
           <span>{t.vehicles(count)}</span>
@@ -689,7 +709,6 @@ export function App() {
           lit={allLines || jams}
           onToggle={setLayersOpen}
         >
-          <PrivateToggle />
           <LayersPanel
             lines={allLines}
             onLines={(on) => {
@@ -782,6 +801,8 @@ export function App() {
             onFold={setFolded}
             onLine={openRoute}
             places={places}
+            pinned={[...pins]}
+            onPinStop={togglePinStop}
             onSavePlace={savePlace}
             onPoint={planner.setEnd}
             onStop={showStop}
@@ -815,7 +836,10 @@ export function App() {
             account={
               <AccountSettings
                 passwordChange={me.password_change ?? false}
-                onOut={session.signOut}
+                onOut={() => {
+                  session.signOut();
+                  setNotice(t.signedOutNote);
+                }}
                 guest={session.guest}
                 onSignIn={session.signIn}
               />
@@ -881,6 +905,16 @@ export function App() {
               }
               watching={picked}
               onToggle={session.togglePicked}
+              onFromHere={() => {
+                const s = cat.stops[stop]!;
+                planner.setEnd("from", { lat: s.lat, lon: s.lon });
+                openTab("plan");
+              }}
+              onToHere={() => {
+                const s = cat.stops[stop]!;
+                planner.setEnd("to", { lat: s.lat, lon: s.lon });
+                openTab("plan");
+              }}
               onRoute={openRoute}
               onClose={() => setStop(null)}
             />

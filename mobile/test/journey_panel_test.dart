@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:commuterlviv/src/api.dart';
 import 'package:commuterlviv/src/hurry_pill.dart';
+import 'package:commuterlviv/src/end_field.dart' show EndField;
 import 'package:commuterlviv/src/journey_panel.dart';
 import 'package:commuterlviv/src/models.dart';
 import 'package:commuterlviv/src/planner.dart';
@@ -350,7 +351,7 @@ void main() {
     await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
     expect(asked.single.queryParameters['avoid'], isNull);
 
-    await tester.tap(find.byIcon(Icons.sort));
+    await tester.tap(find.byIcon(Icons.tune));
     await tester.pumpAndSettle();
     // The menu item takes the tap as a whole, not through its label
     await tester.tap(
@@ -378,7 +379,7 @@ void main() {
     await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
     expect(asked.single.queryParameters['timetable'], isNull);
 
-    await tester.tap(find.byIcon(Icons.sort));
+    await tester.tap(find.byIcon(Icons.tune));
     await tester.pumpAndSettle();
     await tester.tap(find.text(txt.useTimetable));
     await pumpUntil(tester, () => asked.length == 2);
@@ -404,7 +405,7 @@ void main() {
     await tester.tap(find.text(txt.findJourney));
     await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
 
-    await tester.tap(find.byIcon(Icons.sort));
+    await tester.tap(find.byIcon(Icons.tune));
     await tester.pumpAndSettle();
     await tester.tap(find.text(txt.useTimetable));
     await pumpUntil(tester, () => asked.length == 2);
@@ -435,7 +436,7 @@ void main() {
 
     // Turn the timetable off while the first search is still in flight: it
     // asks again at once, and the first answer must not overwrite the second
-    await tester.tap(find.byIcon(Icons.sort));
+    await tester.tap(find.byIcon(Icons.tune));
     await tester.pumpAndSettle();
     await tester.tap(find.text(txt.useTimetable));
     await pumpUntil(tester, () => asked.length == 2);
@@ -552,7 +553,13 @@ void main() {
     End? picked;
     await pump(tester, onPick: (end) => picked = end);
 
-    await tester.tap(find.widgetWithText(OutlinedButton, txt.to));
+    final toField = find.ancestor(
+      of: find.text(txt.to),
+      matching: find.byType(EndField),
+    );
+    await tester.tap(
+      find.descendant(of: toField, matching: find.byType(OutlinedButton)),
+    );
     await tester.pumpAndSettle();
     expect(find.text(txt.useHere), findsOneWidget);
     expect(find.text(txt.noPlaces), findsOneWidget);

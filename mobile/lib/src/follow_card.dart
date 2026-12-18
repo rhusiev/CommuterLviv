@@ -40,10 +40,10 @@ const _stepsMaxHeight = 256.0;
 const _headLines = 2;
 
 /// Room for a step's `HH:MM - HH:MM`
-const _clockWidth = 96.0;
+const _clockWidth = 118.0;
 
 /// How long the card says the route was updated
-const _updatedSaidS = 15;
+
 
 /// Follows [journey] from [here]'s fixes for as long as it is mounted. The
 /// fixes go nowhere but the follower.
@@ -117,6 +117,10 @@ class _FollowCardState extends State<FollowCard> {
 
   /// Every step of the journey is listed
   bool _steps = false;
+
+  /// The route update already seen: the notice stays until tapped away, so
+  /// the bus changing under the rider is not missed in fifteen seconds
+  int? _seenUpdate;
 
   /// What the notification last said, so a fix that changes nothing in it
   /// is not sent on
@@ -389,14 +393,16 @@ class _FollowCardState extends State<FollowCard> {
                 ),
               if (!done &&
                   widget.updatedAt != null &&
-                  clock.now().millisecondsSinceEpoch ~/ 1000 -
-                          widget.updatedAt! <
-                      _updatedSaidS)
+                  widget.updatedAt != _seenUpdate)
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(
-                    txt.journeyUpdated,
-                    style: const TextStyle(color: Colors.green, fontSize: 12),
+                  child: InkWell(
+                    onTap: () =>
+                        setState(() => _seenUpdate = widget.updatedAt),
+                    child: Text(
+                      txt.journeyUpdated,
+                      style: const TextStyle(color: Colors.green, fontSize: 12),
+                    ),
                   ),
                 ),
               if (!done && _caught.kind != CatchKind.ok)
@@ -658,7 +664,7 @@ class _Steps extends StatelessWidget {
                     SizedBox(
                       width: _clockWidth,
                       child: Text(
-                        '${clockTime(row.dep)} - ${clockTime(row.arr)}',
+                        '${stampTime(row.dep)} - ${stampTime(row.arr)}',
                         style: theme.textTheme.bodySmall,
                       ),
                     ),

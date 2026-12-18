@@ -1052,17 +1052,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       'search tap',
     );
     final veh = stage.kind == StageKind.ride ? stage.veh : null;
+    // From the fix already held, at once: asking anew leaves the start empty
+    // while it answers, and empty for good when it cannot
+    final hereAt = veh == null ? _here.fix?.point : null;
     setState(() {
       _to = followed.to;
-      _from = null;
+      _from = hereAt;
       _aboard = veh == null
           ? null
           : Aboard(veh, followed.journey.legs[stage.leg].route);
+      if (hereAt != null) _atHere(End.from, hereAt);
       _ask = true;
       _tab = _journeyTab;
     });
     _push();
-    if (veh == null) unawaited(_hereFor(End.from));
+    if (veh == null && hereAt == null) unawaited(_hereFor(End.from));
   }
 
   Future<void> _loadStyle() async {
@@ -1253,6 +1257,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         pinned: _pins.contains(stop),
         watching: _routes,
         onPin: () => _pin(stop),
+        onFromHere: () {
+          Navigator.pop(context);
+          final s = _catalog!.stops[stop];
+          setState(() {
+            _from = LatLng(s.lat, s.lon);
+            _aboard = null;
+            _tab = _journeyTab;
+          });
+          _push();
+        },
+        onToHere: () {
+          Navigator.pop(context);
+          final s = _catalog!.stops[stop];
+          setState(() {
+            _to = LatLng(s.lat, s.lon);
+            _tab = _journeyTab;
+          });
+          _push();
+        },
         onRoute: _toggleRoute,
         onLine: (route) {
           Navigator.pop(context);
@@ -1410,6 +1433,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         catalog: catalog,
         places: _sets?.places ?? const [],
         onSave: _savePlace,
+        pinned: _pins,
+        onPinStop: (i) => unawaited(_pin(i)),
         here: _here,
         around: around,
       ),
@@ -1927,6 +1952,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onStop: (stop) => _openStop(stop, fly: true),
           onLine: _openRoute,
           places: _sets?.places ?? const [],
+          pinned: _pins,
+          onPinStop: (i) => unawaited(_pin(i)),
           named: _named,
           onPlace: (end, at) => setState(() => _at(end, at)),
           onSave: _savePlace,

@@ -7,6 +7,9 @@ import type { Catalog, Stop } from "./types";
 /** The furthest a stop names a point by being near it, about four minutes'
  *  walk. Chosen, not derived */
 const NAMES_NEAR_M = 300;
+
+/** Within this, a point is that stop, not merely near it */
+const AT_STOP_M = 50;
 /** Decimals of a degree shown: 1e-4 is about 11 m */
 const DEGREE_DECIMALS = 4;
 
@@ -67,6 +70,7 @@ function nearestStop(catalog: Catalog, at: { lat: number; lon: number }): Stop |
 /** What to call a point nothing named: the stop it is near, else where it is */
 export function pointLabel(catalog: Catalog, at: { lat: number; lon: number }): string {
   const stop = nearestStop(catalog, at);
+  if (stop && metres(at, stop) <= AT_STOP_M) return stopTitle(stop).name;
   if (stop) return t.nearStop(stopTitle(stop).name);
   return `${at.lat.toFixed(DEGREE_DECIMALS)}, ${at.lon.toFixed(DEGREE_DECIMALS)}`;
 }
