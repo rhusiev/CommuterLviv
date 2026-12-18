@@ -30,6 +30,10 @@ final class Here: NSObject, CLLocationManagerDelegate, FlutterStreamHandler {
 
   private var listening = false
 
+  /// The newest fix handed over, so a cached-old fix delivered on a resumed
+  /// listen is not handed over after a fresher one
+  private var lastT: TimeInterval = 0
+
   /// Following a journey with the app off the screen was asked for
   private var away = false
 
@@ -139,7 +143,14 @@ final class Here: NSObject, CLLocationManagerDelegate, FlutterStreamHandler {
   }
 
   func locationManager(_ manager: CLLocationManager, didUpdateLocations fixes: [CLLocation]) {
-    guard let fix = fixes.last, let sink = self.fixes else { return }
+    // A cached fix older than a minute is not where the phone now is, and
+    // one older than the last handed over is out of order: neither is sent.
+    // The Android half holds its last-known fixes to the same bound
+    guard let fix = fixes.last, let sink = self.fixes,
+      fix.timestamp.timeIntervalSince1970 > lastT,
+      Date().timeIntervalSince(fix.timestamp) <= 60
+    else { return }
+    lastT = fix.timestamp.timeIntervalSince1970
     sink([
       "lat": fix.coordinate.latitude,
       "lon": fix.coordinate.longitude,

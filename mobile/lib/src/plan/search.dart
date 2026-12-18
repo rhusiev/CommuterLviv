@@ -174,9 +174,19 @@ Map<int, double> _atStops(
   const ceiling = longestWalk;
   final start = walk.attach(origin.latitude, origin.longitude);
   final goal = walk.attach(dest.latitude, dest.longitude);
-  final ends = goal == null ? <(int, double)>[] : goal.ends();
-  var direct = double.infinity;
-  if (start != null && goal != null) direct = start.along(goal);
+  if (start == null || goal == null) {
+    // An end off the footpath graph (nothing within attach reach - a GPS
+    // fix past the last mapped path, say): the only way on foot is the
+    // straight line there, which the drawn walk already is when no graph
+    // joins the ends. Offer just that, bounded as a walk through is,
+    // rather than no journey at all for a point a road's width away.
+    final straight = walk.flat(
+      metres(origin.latitude, origin.longitude, dest.latitude, dest.longitude),
+    );
+    return (straight <= ceiling ? straight : null, _reach(walk, null, 0), start);
+  }
+  final ends = goal.ends();
+  var direct = start.along(goal);
   var limit =
       (walk.flat(
                 metres(

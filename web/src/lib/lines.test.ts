@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { directions, HOW_OFTEN_AROUND_S, lineHours, lineRows, loadWatched, opened, RECENT_LINES, routesNear, saveWatched } from "./lines";
+import { directions, HOW_OFTEN_AROUND_S, lineHours, lineRows, loadWatched, opened, recentRoutes, RECENT_LINES, routesNear, saveWatched } from "./lines";
 import type { Catalog } from "./types";
 
 describe("directions", () => {
@@ -81,6 +81,25 @@ describe("opened", () => {
     const many = Array.from({ length: RECENT_LINES }, (_, i) => `r${i}`);
 
     expect(opened(many, "new")).toEqual(["new", ...many.slice(0, RECENT_LINES - 1)]);
+  });
+});
+
+describe("recentRoutes", () => {
+  const cat: Catalog = {
+    routes: [
+      { id: "r1", short: "1", long: "Вокзал - Сихів", type: "bus" },
+      { id: "r2", short: "2", long: "Левандівка - Личаків", type: "tram" },
+    ],
+    stops: [],
+  };
+
+  test("offers the recent lines the filters keep, and no others", () => {
+    const none = new Set<string>();
+    expect(recentRoutes(cat, ["r2", "gone", "r1"], none, false, null, "")).toEqual([1, 0]);
+    expect(recentRoutes(cat, ["r2", "r1"], none, false, null, "сихів")).toEqual([0]);
+    expect(recentRoutes(cat, ["r2", "r1"], none, false, null, "2")).toEqual([1]);
+    expect(recentRoutes(cat, ["r2", "r1"], new Set(["r2"]), true, null, "")).toEqual([1]);
+    expect(recentRoutes(cat, ["r2", "r1"], none, false, new Set([0]), "")).toEqual([0]);
   });
 });
 

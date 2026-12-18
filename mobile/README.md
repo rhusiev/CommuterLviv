@@ -497,7 +497,7 @@ so it offers no switch and cannot promise GPS-only either. `AppDelegate.swift` o
 and hands it the app's trips in and out of the background. Both stop the
 updates while the app is off screen - no fix is taken while the map is not on
 it - unless a journey is followed with "Follow with the app closed" turned on.
-While the app runs, a journey followed with "Keep the route updated" in the
+While the app runs, a journey followed with "Keep the journey updated" in the
 account sheet on is searched again every 30 s, from the fix or from on board
 the vehicle ridden; that is the only time a followed journey sends where it
 is.
@@ -514,8 +514,9 @@ service, and `POST_NOTIFICATIONS` is asked for on Android 13 and up only when
 following away is turned on. `ACCESS_BACKGROUND_LOCATION` is not needed and not
 declared: a foreground service started while the app is open runs on the
 while-in-use grant.
-The fix stays on the phone unless the rider plans from it, rebuilds a followed
-way or turns on route updates: those searches send it. Following itself sends
+The fix stays on the phone unless the rider plans from it, shows other
+journeys for a followed journey or turns on journey updates: those searches
+send it. Following itself sends
 none. `lib/src/here.dart` holds it, the layer draws it, and the journey
 follower reads it. In private mode reporting is off as well: no search leaves
 the device, so there is nothing a report could send with it.

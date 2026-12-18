@@ -7,6 +7,7 @@ import 'dart:math' show max;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart' hide Theme;
+import 'package:latlong2/latlong.dart';
 import 'package:flutter/material.dart' as material show Theme;
 
 import 'eta.dart';
@@ -84,8 +85,10 @@ class FollowCard extends StatefulWidget {
   /// The follower moved on to another stage
   final void Function(Stage) onMoved;
 
-  /// Each fix's progress, for drawing the walk under way from it.
-  final ValueChanged<Progress>? onProgress;
+  /// Each fix's progress, for drawing the walk under way from it, and the
+  /// last fix the follower kept: a turned-away jump is progress unchanged
+  /// and must not become the origin a route refresh searches from.
+  final void Function(Progress, LatLng?)? onProgress;
 
   /// Another way is asked for, from where the follower is
   final void Function(Stage) onSearch;
@@ -108,6 +111,7 @@ class FollowCard extends StatefulWidget {
 class _FollowCardState extends State<FollowCard> {
   late Follower _follower = _start();
   Progress? _progress;
+  LatLng? _acceptedAt;
   var _watch = Watch();
   Catch _caught = const Catch(CatchKind.ok);
 
@@ -140,6 +144,7 @@ class _FollowCardState extends State<FollowCard> {
     if (old.journey != widget.journey) {
       _follower = _start();
       _progress = null;
+      _acceptedAt = null;
       _watch = Watch();
       _caught = const Catch(CatchKind.ok);
       _noticed = null;
@@ -237,6 +242,29 @@ class _FollowCardState extends State<FollowCard> {
     unawaited(widget.here.notice(said.head, line, alert: alert));
   }
 
+  /// Ending a journey still under way asks first: the button sits beside the
+  /// card's other controls, and a stray tap would lose the follow for good.
+  /// Arrived, it just ends.
+  Future<void> _end() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(txt.endFollowing),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(txt.cancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(txt.endFollow),
+          ),
+        ],
+      ),
+    );
+    if (yes ?? false) widget.onEnd();
+  }
+
   /// The arrivals or the time moved on, so the times said are redrawn.
   void _redraw() {
     setState(_judge);
@@ -271,9 +299,10 @@ class _FollowCardState extends State<FollowCard> {
         ),
         seen,
       );
+      if (_follower.lastT == fix.t) _acceptedAt = fix.point;
       _judge();
     });
-    widget.onProgress?.call(_follower.progress);
+    widget.onProgress?.call(_follower.progress, _acceptedAt);
     final stage = _follower.progress.stage;
     if (stage != at) widget.onMoved(stage);
     _notice();
@@ -343,17 +372,19 @@ class _FollowCardState extends State<FollowCard> {
                           child: Text(txt.endFollow),
                         )
                       : TextButton(
-                          onPressed: widget.onEnd,
+                          onPressed: _end,
                           child: Text(txt.endFollow),
                         ),
                 ],
               ),
-              if (!done && (progress?.astray ?? false))
+              if (!done &&
+                  ((progress?.astray ?? false) ||
+                      (progress?.passed ?? false)))
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(
                     onPressed: () => widget.onRebuild(progress!.stage),
-                    child: Text(txt.rebuildWay),
+                    child: Text(txt.showJourneys),
                   ),
                 ),
               if (!done &&
@@ -364,7 +395,7 @@ class _FollowCardState extends State<FollowCard> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    txt.routeUpdated,
+                    txt.journeyUpdated,
                     style: const TextStyle(color: Colors.green, fontSize: 12),
                   ),
                 ),

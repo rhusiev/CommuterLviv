@@ -95,6 +95,9 @@ export function AccountSettings(p: Props) {
       )}
       {searchMode() === "private" && <MapPackState />}
       <h2 className="mt-1 px-2 text-xs uppercase tracking-wide text-slate-500">
+        {t.settings}
+      </h2>
+      <h2 className="mt-1 px-2 text-xs uppercase tracking-wide text-slate-500">
         {t.language}
       </h2>
       {(["uk", "en"] as const).map((l) => (
@@ -126,7 +129,10 @@ export function AccountSettings(p: Props) {
       </h2>
       <div className="flex items-center gap-2 px-1">
         {hurry === null ? (
-          <button onClick={() => keepHurry(Math.max(speed, HURRY_KMH.min))} className="btn-quiet px-2 text-sm">
+          <button
+            onClick={() => keepHurry(Math.min(speed + 1, HURRY_KMH.max))}
+            className="btn-quiet px-2 text-sm"
+          >
             {t.hurryOn}
           </button>
         ) : (
@@ -158,26 +164,30 @@ export function AccountSettings(p: Props) {
       />
       <p className="px-2 text-xs text-slate-500">{t.useTimetableHint}</p>
       <Toggle
-        label={t.routeRefresh}
+        label={t.journeyRefresh}
         on={refresh}
         onChange={(on) => {
           setRefresh(on);
           holdRefresh(on);
         }}
       />
-      <p className="px-2 text-xs text-slate-500">{t.routeRefreshHint}</p>
+      <p className="px-2 text-xs text-slate-500">{t.journeyRefreshHint}</p>
       <PrivateToggle />
       {searchMode() === "private" && (
         <p className="px-2 text-xs text-slate-500">{t.reportsOff}</p>
       )}
       {p.passwordChange && <PasswordForm />}
-      <hr className="my-1 border-hair" />
-      <button
-        onClick={p.onOut}
-        className="rounded-md px-2 py-1.5 text-left text-sm text-rose-300 hover:bg-raised/70"
-      >
-        {t.signOut}
-      </button>
+      {!p.guest && (
+        <>
+          <hr className="my-1 border-hair" />
+          <button
+            onClick={p.onOut}
+            className="rounded-md px-2 py-1.5 text-left text-sm text-rose-300 hover:bg-raised/70"
+          >
+            {t.signOut}
+          </button>
+        </>
+      )}
     </div>
   );
 }

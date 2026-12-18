@@ -101,12 +101,20 @@ const NEAR_S = 120;
 const MAX_ACCURACY_M = 50;
 /** Close enough to a stop or the door to be at it */
 const ARRIVE_M = 40;
+/** Fixes in a row within `ARRIVE_M` of a walk's end before the walk counts as
+ * arrived there, so one jump onto the stop is not arriving */
+const ARRIVE_FIXES = 2;
 /** How far from a leg's line a fix on it can still land */
 const ON_LINE_M = 50;
 /** Further than this off the line is off the journey */
 const ASTRAY_M = 100;
 /** A brisk walk or a jog, but no vehicle in motion */
 const WALK_MAX_MPS = 2.5;
+/** Faster than any vehicle in the city moves: two fixes this far apart in the
+ * time between them, beyond what their reported errors explain, are a jump
+ * of the GPS, not travel. Chosen, not derived: the fastest vehicles run
+ * near 19 m/s, and the errors of both fixes are added on top */
+const MAX_PLAUSIBLE_MPS = 25;
 /** Ridden this far along the line, faster than walking, is boarded */
 const BOARD_M = 100;
 /** Fixes it takes to believe that, so one jump of the GPS is not a ride */
@@ -128,6 +136,9 @@ const LOST_FIXES = 5;
 const ALIGHT_S = 15;
 /** This far beyond the stop, faster than walking, is carried past it */
 const PASSED_M = 150;
+/** Fixes in a row past the stop before it is said, so one jump beyond it is
+ * not being carried past */
+const PASSED_FIXES = 3;
 /** Where a ride does not say which stops it calls at, this close to the stop
  * to get off at is getting ready for it. Chosen, not derived: about a stop's
  * spacing in the city centre. */
@@ -183,7 +194,7 @@ class Line {
   }
 }
 
-type Sample = { t: number; at: XY; seen: { id: number; route: number; at: XY }[] };
+type Sample = { t: number; at: XY; acc: number; seen: { id: number; route: number; at: XY }[] };
 
 /** Every leg must carry its line; an older service sends none */
 export const followable = (j: Journey) => j.legs.every((l) => (l.pts?.length ?? 0) > 0);
@@ -206,6 +217,11 @@ export class Follower {
   private history: Sample[] = [];
   /** Fixes in a row the ridden vehicle has been out of step */
   private misses = 0;
+  /** Fixes in a row past the stop, and within `ARRIVE_M` of a walk's end */
+  private passedRun = 0;
+  private arriveRun = 0;
+  /** The ridden vehicle kept pace with the latest fix */
+  private inStep = false;
   /** Got within `ARRIVE_M` of the ride's last stop */
   private reached = false;
   private last: Progress;
@@ -234,6 +250,13 @@ export class Follower {
 
   get progress() {
     return this.last;
+  }
+
+  /** When the last kept fix was taken, ms; -1 before any. A fix turned away
+   * (vague, older, or no travel explains it) does not move this, so callers
+   * handing fixes on to a search can tell the kept ones from the rest. */
+  get lastT(): number {
+    return this.history.length ? this.now.t : -1;
   }
 
   /** When the next ride to board leaves and when the device gets to its stop,
@@ -269,20 +292,38 @@ export class Follower {
 
   /** Takes a fix and the vehicles drawn at its time, and says where on the
    * journey that puts the device. A vague fix changes nothing, and nor does one
-   * older than the last: a phone's two sources of fixes interleave. */
+   * older than the last: a phone's two sources of fixes interleave. Nor
+   * does one no travel explains: after the screen locks the GPS reacquires
+   * by wandering, and a fix hundreds of metres from the last in a couple of
+   * seconds is that wander, not the rider moving. */
   update(fix: Fix, vehicles: Seen[]): Progress {
     const older = this.history.length > 0 && fix.t <= this.now.t;
     if (fix.accuracy > MAX_ACCURACY_M || this.stage.kind === "arrived" || older) return this.last;
+    const at = this.at(fix.lat, fix.lon);
+    if (this.history.length > 0) {
+      const last = this.now;
+      const took = (fix.t - last.t) / 1000;
+      if (dist(at, last.at) > MAX_PLAUSIBLE_MPS * took + fix.accuracy + last.acc) return this.last;
+    }
     const seen = vehicles
       .filter((v) => this.routes.has(v.route))
       .map((v) => ({ id: v.id, route: v.route, at: this.at(v.lat, v.lon) }));
-    this.history.push({ t: fix.t, at: this.at(fix.lat, fix.lon), seen });
+    this.history.push({ t: fix.t, at, acc: fix.accuracy, seen });
     this.history = this.history.filter((h) => fix.t - h.t <= HISTORY_MS);
-    let passed = false;
-    if (this.stage.kind === "walk") passed = this.walk(this.stage.leg);
+    // Nothing kept but this fix: an older one proves nothing about what the
+    // fixes say now, across a lock or a closed app
+    if (this.history.length === 1) {
+      this.misses = 0;
+      this.passedRun = 0;
+      this.arriveRun = 0;
+      this.inStep = false;
+    }
+    let rawPassed = false;
+    if (this.stage.kind === "walk") rawPassed = this.walk(this.stage.leg);
     else if (this.stage.kind === "wait") this.board(this.stage.leg);
-    else passed = this.ride(this.stage.leg, this.stage.veh);
-    this.last = this.report(passed);
+    else rawPassed = this.ride(this.stage.leg, this.stage.veh);
+    this.passedRun = rawPassed ? this.passedRun + 1 : 0;
+    this.last = this.report(this.passedRun >= PASSED_FIXES);
     return this.last;
   }
 
@@ -291,9 +332,35 @@ export class Follower {
       return { stage: this.stage, left: 0, astray: false, passed: false, soon: false };
     }
     const line = this.lines[this.stage.leg]!;
-    const { s, off } = line.project(this.now.at);
+    // The last three fixes, medianed: one jump among them moves neither how
+    // far is left nor whether the device is off the line; two in a row do.
+    // Waiting, off the line is off the boarding stop itself: walking away
+    // along the ride's line keeps the projection on it while leaving the
+    // vehicle behind
+    const recent = this.history.slice(-3);
+    const near = recent.map((h) => line.project(h.at));
+    const s = median(near.map((p) => p.s));
+    const off =
+      this.stage.kind === "wait" && line.xy.length > 0
+        ? median(recent.map((h) => dist(h.at, line.xy[0]!)))
+        : median(near.map((p) => p.off));
     const soon = this.stage.kind === "ride" && s >= this.ready[this.stage.leg]!;
-    return { stage: this.stage, left: Math.max(0, line.length - s), astray: off > ASTRAY_M, passed, soon };
+    // On a vehicle keeping pace with the fixes the rider is where it is,
+    // however far a straying fix lands from the line. A walk of no length -
+    // planned from the boarding stop itself - cannot be strayed from: the
+    // rider is simply not at the stop yet, however far off that point is
+    const degenerate = this.stage.kind === "walk" && line.length <= ARRIVE_M;
+    const astray =
+      off > ASTRAY_M && !(this.stage.kind === "ride" && this.inStep) && !degenerate;
+    // Off the line the metres left on the planned line say nothing about
+    // the way from here: left is to the leg's end from the latest fix.
+    // The same on a walk of no length, whose planned metres left are 0
+    // however far the stop still is
+    const left =
+      (astray || degenerate) && this.stage.kind !== "wait" && line.xy.length > 0
+        ? dist(this.now.at, line.end)
+        : Math.max(0, line.length - s);
+    return { stage: this.stage, left, astray, passed, soon };
   }
 
   private get now() {
@@ -306,6 +373,9 @@ export class Follower {
     // walk to a stop may already be the ride from it
     if (stage.kind !== "wait") this.history = [this.now];
     this.misses = 0;
+    this.passedRun = 0;
+    this.arriveRun = 0;
+    this.inStep = false;
     this.reached = false;
   }
 
@@ -322,9 +392,15 @@ export class Follower {
     // came within `ARRIVE_M` of it
     if (ride && this.board(i + 1)) return false;
     if (dist(this.now.at, this.lines[i]!.end) <= ARRIVE_M) {
-      this.go(this.next(i));
+      // A walk of no length arrives on one fix: the plausibility gate has
+      // already turned away a jump onto the stop, and waiting for a second
+      // fix that a stationary phone may not send would strand the card on
+      // "walk 0 m" at the stop it is already at
+      const needed = this.lines[i]!.length <= ARRIVE_M ? 1 : ARRIVE_FIXES;
+      if (++this.arriveRun >= needed) this.go(this.next(i));
       return false;
     }
+    this.arriveRun = 0;
     return this.legs[i - 1]?.kind === "ride" && this.brisk(i);
   }
 
@@ -391,6 +467,7 @@ export class Follower {
     // The route too: a pruned vehicle's id can come back on another one
     const inStep =
       v !== undefined && v.route === leg.route && Math.abs(line.project(v.at).s - here) <= MATCH_M;
+    this.inStep = inStep;
     this.misses = inStep ? 0 : this.misses + 1;
     if (this.misses >= LOST_FIXES) {
       const found = this.pace(line, leg, this.history);
@@ -488,32 +565,6 @@ export function plannedKmh(j: Journey): number | null {
   return needKmh(along(walk.pts ?? []), walk.dep, ride.dep);
 }
 
-/** The option of `options` to follow in place of `journey` after a fix off the
- *  walked line put the device somewhere else: the one still catching the route
- *  `journey` was going to ride from `leg` on, so the way to that bus is rebuilt
- *  while the bus itself is kept. A journey with no ride left is replaced by one
- *  that rides nothing. Null when none does - another bus is the rider's choice,
- *  not a repair. `mobile/lib/src/follow.dart` is the same. */
-export function replacing(journey: Journey, leg: number, options: Journey[]): Journey | null {
-  const route = ridingNext(journey.legs, leg);
-  for (const option of options) {
-    const first = firstRide(option.legs);
-    if (route === null ? first === null : first?.route === route) return option;
-  }
-  return null;
-}
-
-/** The route the first ride from `leg` on runs, or null walking all the way */
-function ridingNext(legs: Leg[], leg: number): number | null {
-  for (const l of legs.slice(leg)) if (l.kind === "ride") return l.route ?? null;
-  return null;
-}
-
-function firstRide(legs: Leg[]): Leg | null {
-  for (const l of legs) if (l.kind === "ride") return l;
-  return null;
-}
-
 /** Caught at the usual pace; else at the hurrying one, or for a tracked vehicle
  * within `GRACE_S` of it; else missed */
 export function judge(r: Reach): "ok" | "hurry" | "missed" {
@@ -531,6 +582,10 @@ export class Watch {
   private said: Catch = OK;
   /** A worse word than the one said, and since when it has held */
   private coming: { kind: "hurry" | "missed"; leg: number; since: number } | null = null;
+  /** A better word than a said missed, and since when it has held: a missed
+   *  word clears only once the better one has held, or a jumpy prediction
+   *  would flicker it in and out with no change in the journey */
+  private better: { kind: "ok" | "hurry"; leg: number; since: number } | null = null;
 
   /** `reach` is the follower's answer at `stage`, `now` Unix seconds */
   update(reach: Reach | null, stage: Stage, now: number): Catch {
@@ -541,16 +596,34 @@ export class Watch {
       const missed = said.kind === "missed" && stage.kind === "wait" && stage.leg === said.leg;
       this.said = missed ? said : OK;
       this.coming = null;
+      this.better = null;
       return this.said;
     }
-    if (said.kind !== "ok" && said.leg !== reach.leg) this.said = OK;
+    if (said.kind !== "ok" && said.leg !== reach.leg) {
+      this.said = OK;
+      this.better = null;
+    }
     const kind = judge(reach);
     const kmh = kind === "hurry" ? needKmh(reach.walk, reach.from, reach.dep, now) : null;
     const word: Catch =
       kind === "ok" ? OK : { kind, leg: reach.leg, dep: reach.dep, riding: stage.kind === "ride", kmh };
+    if (
+      this.said.kind === "missed" &&
+      this.said.leg === reach.leg &&
+      WORSE[kind] < WORSE.missed
+    ) {
+      let better = this.better;
+      if (better?.kind !== kind || better.leg !== reach.leg) {
+        better = { kind: kind as "ok" | "hurry", leg: reach.leg, since: now };
+        this.better = better;
+      }
+      if (now - better.since < HOLD_S) return this.said;
+      this.better = null;
+    }
     if (kind === "ok" || WORSE[kind] <= WORSE[this.said.kind]) {
       this.said = word;
       this.coming = null;
+      this.better = null;
       return word;
     }
     if (this.coming?.kind !== kind || this.coming.leg !== reach.leg) {
@@ -559,6 +632,7 @@ export class Watch {
     if (now - this.coming.since >= HOLD_S || reach.dep - now <= NEAR_S) {
       this.said = word;
       this.coming = null;
+      this.better = null;
     }
     return this.said;
   }

@@ -265,6 +265,17 @@ class _JourneyPanelState extends State<JourneyPanel> {
     final aboard = widget.aboard;
     final to = widget.to;
     if ((from == null && aboard == null) || to == null) return;
+    // Both ends the same place: a journey from a place to itself is not one
+    if (from != null &&
+        (from.latitude - to.latitude).abs() < 0.0001 &&
+        (from.longitude - to.longitude).abs() < 0.0001) {
+      setState(() {
+        _options = const [];
+        _busy = false;
+        _failed = null;
+      });
+      return;
+    }
     final mine = ++_searchVersion;
     setState(() {
       _busy = true;
@@ -416,10 +427,14 @@ class _JourneyPanelState extends State<JourneyPanel> {
               RowLabel(text: txt.walkSpeed, icon: Icons.directions_walk),
               SpeedStepper(
                 kmh: _speed,
-                onChanged: (v) => setState(() {
-                  _speed = v;
-                  _forget();
-                }),
+                onChanged: (v) {
+                  setState(() {
+                    _speed = v;
+                    _forget();
+                  });
+                  // The planner's pace is the setting's pace: kept, not per search
+                  unawaited(widget.api.setWalkSpeed(v));
+                },
               ),
             ],
           ),
@@ -428,7 +443,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
             width: double.infinity,
             child: FilledButton(
               onPressed: ready && !_busy ? _search : null,
-              child: Text(_busy ? txt.searching : txt.findRoute),
+              child: Text(_busy ? txt.searching : txt.findJourney),
             ),
           ),
           if (_failed != null)
@@ -527,9 +542,18 @@ class _JourneyPanelState extends State<JourneyPanel> {
           _ => null,
         },
         itemBuilder: (_) => [
+          PopupMenuItem<Object>(
+            enabled: false,
+            child: Text(
+              txt.preferBy,
+              style: material.Theme.of(context).textTheme.labelMedium,
+            ),
+          ),
           for (final p in Prefer.values)
             PopupMenuItem(value: p, child: Text(txt.prefer(p))),
           const PopupMenuDivider(),
+          // The timetable is a data source, not a vehicle type: it sits
+          // above the types, under the same name as the setting
           PopupMenuItem<Object>(
             value: !_timetable,
             child: Row(
@@ -538,8 +562,15 @@ class _JourneyPanelState extends State<JourneyPanel> {
                   width: 24,
                   child: _timetable ? const Icon(Icons.check, size: 18) : null,
                 ),
-                Text(txt.schedulePart),
+                Flexible(child: Text(txt.useTimetable, overflow: TextOverflow.ellipsis)),
               ],
+            ),
+          ),
+          PopupMenuItem<Object>(
+            enabled: false,
+            child: Text(
+              txt.modesHeading,
+              style: material.Theme.of(context).textTheme.labelMedium,
             ),
           ),
           for (final m in modes)
@@ -558,9 +589,16 @@ class _JourneyPanelState extends State<JourneyPanel> {
   Widget _results() {
     final options = _options!;
     if (options.isEmpty) {
+      final from = widget.from;
+      final to = widget.to;
+      final sameEnd =
+          from != null &&
+          to != null &&
+          (from.latitude - to.latitude).abs() < 0.0001 &&
+          (from.longitude - to.longitude).abs() < 0.0001;
       return Padding(
         padding: const EdgeInsets.only(top: 12),
-        child: Text(txt.noJourney),
+        child: Text(sameEnd ? txt.alreadyThere : txt.noJourney),
       );
     }
     final ranked = _prefer.ranked(options);

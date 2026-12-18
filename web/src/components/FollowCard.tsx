@@ -42,6 +42,7 @@ export function FollowCard({
   const done = progress !== null && progress !== "denied" && progress.stage.kind === "arrived";
   const [awake, setAwake] = useState(heldAwake);
   const [steps, setSteps] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
   useAwake(awake && !done);
   return (
     <div className="panel pointer-events-auto p-3">
@@ -58,6 +59,7 @@ export function FollowCard({
             setSteps(!steps);
           }}
           aria-expanded={steps}
+          aria-label={steps ? t.hideSteps : t.showSteps}
           title={steps ? t.hideSteps : t.showSteps}
           className="flex min-w-40 flex-1 cursor-pointer items-start gap-1 text-sm"
         >
@@ -95,18 +97,37 @@ export function FollowCard({
               {t.keepAwake}
             </button>
           )}
-          <button onClick={onEnd} className={done ? "btn" : "btn-quiet"}>
-            {done ? t.ok : t.endFollow}
-          </button>
+          {(done || !confirmEnd) && (
+            <button
+              onClick={done ? onEnd : () => setConfirmEnd(true)}
+              className={done ? "btn" : "btn-quiet"}
+            >
+              {done ? t.ok : t.endFollow}
+            </button>
+          )}
         </div>
       </div>
-      {!done && progress !== null && progress !== "denied" && progress.astray && (
+      {confirmEnd && !done && (
+        <div className="mt-2 flex items-center gap-2">
+          <p className="flex-1 text-sm text-slate-300">{t.endFollowing}</p>
+          <button onClick={() => setConfirmEnd(false)} className="btn-quiet">
+            {t.cancel}
+          </button>
+          <button onClick={onEnd} className="btn">
+            {t.endFollow}
+          </button>
+        </div>
+      )}
+      {canKeepAwake() && !done && (
+        <p className="mt-1 text-xs text-slate-500">{t.keepAwakeHint}</p>
+      )}
+      {!done && progress !== null && progress !== "denied" && (progress.astray || progress.passed) && (
         <button onClick={onRebuild} className="btn-quiet mt-1">
-          {t.rebuildWay}
+          {t.showJourneys}
         </button>
       )}
       {!done && updatedAt !== null && nowS() * 1000 - updatedAt < UPDATED_SAID_MS && (
-        <p className="mt-1 text-xs text-emerald-300">{t.routeUpdated}</p>
+        <p className="mt-1 text-xs text-emerald-300">{t.journeyUpdated}</p>
       )}
       {caught.kind !== "ok" && !done && (
         <CatchLine catalog={catalog} journey={journey} caught={caught} onSearch={onSearch} />

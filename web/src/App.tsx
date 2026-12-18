@@ -35,7 +35,7 @@ import { usePlanner } from "./lib/usePlanner";
 import { useSession } from "./lib/useSession";
 import { betterPlan, liveRows, samePlan, underWay } from "./lib/legs";
 import { heldRefresh, REFRESH_EVERY_S } from "./lib/refresh";
-import { replacing as replacingJourney, sameStage } from "./lib/follow";
+import { sameStage } from "./lib/follow";
 import { heldHurry, heldSpeed } from "./lib/walking";
 import { heldTimetable } from "./lib/prefer";
 import type { Catalog, Journey, Me, Place } from "./lib/types";
@@ -110,7 +110,24 @@ export function App() {
   const [around, setAround] = useState<{ lat: number; lon: number } | null>(null);
   const [focus, setFocus] = useState<{ lat: number; lon: number } | null>(null);
   const [tab, setTab] = useState<UrlState["tab"]>(opened.tab);
-  const [mineSection, setMineSection] = useState<MineSection>("stops");
+  // Kept across the language switch's reload, so switching language in the
+  // account pane lands back in it instead of on the stops list
+  const [mineSection, setMineSectionState] = useState<MineSection>(() => {
+    try {
+      const held = localStorage.getItem("commuterlviv.mineSection");
+      return held === "places" || held === "sets" || held === "account" ? held : "stops";
+    } catch {
+      return "stops";
+    }
+  });
+  const setMineSection = (next: MineSection) => {
+    setMineSectionState(next);
+    try {
+      localStorage.setItem("commuterlviv.mineSection", next);
+    } catch {
+      // the section simply will not survive the reload
+    }
+  };
   /** The line open in the Lines tab, and which way along it is shown */
   const [route, setRoute] = useState<number | null>(null);
   const [way, setWay] = useState(0);
@@ -345,6 +362,11 @@ export function App() {
     const arrive = rows[rows.length - 1]?.arr ?? followed.journey.arr;
     const aboard =
       stage.kind === "ride" && stage.veh !== null ? { veh: stage.veh } : null;
+    // Broken as the search starts: off the way, past the stop, or a ride
+    // missed. The searched answer is adopted outright only while the plan
+    // is still broken when the search returns - a jump of the GPS that has
+    // cleared by then must not move the rider to another vehicle
+    const broken = caught.kind === "missed" || progress.passed || progress.astray;
     refreshing.current = true;
     try {
       const got = await api.plan(
@@ -361,11 +383,10 @@ export function App() {
       const nowProgress = latest.current.progress;
       if (nowProgress === null || nowProgress === "denied") return;
       if (!sameStage(nowProgress.stage, stage)) return;
-      const next = betterPlan(
-        arrive,
-        got.options,
-        caught.kind === "missed" || progress.passed || progress.astray,
-      );
+      const stillBroken =
+        latest.current.caught.kind === "missed" || nowProgress.passed || nowProgress.astray;
+      if (broken && !stillBroken) return;
+      const next = betterPlan(arrive, got.options, broken);
       if (next === null || samePlan(next, followed.journey)) return;
       const held = { journey: next, to: followed.to, tag: followed.tag };
       holdFollowed(held);
@@ -408,31 +429,12 @@ export function App() {
     holdFollowed(next);
     setFollowed(next);
     setUpdatedAt(null);
-  };
-
-  /** Off the walked line, the way to the next stop is searched again from
-   *  where the device is and followed when it still catches the same route.
-   *  Asked for by a tap, as every search is: the fix leaves the device only
-   *  then. Another route is the rider's to choose, so it opens the planner. */
-  const rebuildWay = async () => {
-    if (!followed || !here || progress === null || progress === "denied") return;
-    const stage = progress.stage;
-    try {
-      const got = await api.plan(
-        [here.lat, here.lon],
-        [followed.to.lat, followed.to.lon],
-        null,
-        heldSpeed(),
-        heldHurry(),
-        [],
-        false,
-        heldTimetable(),
-      );
-      const next = replacingJourney(followed.journey, stage.kind === "walk" ? stage.leg : 0, got.options);
-      if (next) follow({ journey: next, to: followed.to, tag: followed.tag });
-      else searchAgain();
-    } catch {
-      // Keep what is followed: the card still says it is off the way
+    // Following takes the screen: a stop or vehicle card left open from
+    // before would stack stale over the follow card
+    if (next) {
+      setStop(null);
+      setVeh(null);
+      setPlace(null);
     }
   };
 
@@ -634,10 +636,11 @@ export function App() {
       )}
 
       <header
-        className={`pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start gap-2 p-3 ${
-          priv ? "flex-wrap" : ""
-        }`}
+        className={`pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-wrap items-start gap-2 p-3`}
       >
+        <span className="basis-full text-sm font-medium text-slate-200 sm:basis-auto">
+          {t.appName}
+        </span>
         <div
           className={`pointer-events-auto min-w-0 ${
             priv
@@ -674,9 +677,7 @@ export function App() {
               connection === "live" ? "bg-emerald-500" : "bg-amber-500"
             }`}
           />
-          {/* On a phone the search field needs the room more than the word does */}
-          <span className="sm:hidden">{count}</span>
-          <span className="max-sm:hidden">{t.vehicles(count)}</span>
+          <span>{t.vehicles(count)}</span>
         </span>
       </header>
 
@@ -715,12 +716,13 @@ export function App() {
               setNoBlur(!on);
               saveFlag(NO_BLUR_KEY, !on);
             }}
+            priv={priv}
           />
         </Menu>
       </div>
 
       {jams && (
-        <div className={`panel absolute right-3 top-43 z-10 w-44 p-2.5 text-xs text-slate-400 ${mapOnly}`}>
+        <div className={`panel absolute bottom-24 left-3 z-10 w-44 p-2.5 text-xs text-slate-400 ${mapOnly}`}>
           <div className="flex h-1.5 overflow-hidden rounded-full">
             {RAMP.map(([, colour]) => (
               <span
@@ -890,6 +892,11 @@ export function App() {
                 onSave={() => savePlace(place.name, place.lat, place.lon)}
                 onGo={() => planTo(place)}
                 onClose={() => setPlace(null)}
+                stop={cat.stops.findIndex((s) => samePlace(place, s))}
+                onStop={(i) => {
+                  setPlace(null);
+                  showStop(i);
+                }}
               />
             )
           ) : (
@@ -925,7 +932,7 @@ export function App() {
               caught={caught}
               updatedAt={updatedAt}
               onSearch={searchAgain}
-              onRebuild={() => void rebuildWay()}
+              onRebuild={searchAgain}
               onEnd={() => follow(null)}
             />
           )}

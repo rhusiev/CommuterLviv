@@ -40,12 +40,14 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 describe("the position watched", () => {
   test("is watched once, and a later watcher is handed the last fix at once", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(1000);
     const first = vi.fn();
     const later = vi.fn();
     position.watchHere(first, vi.fn());
@@ -56,6 +58,31 @@ describe("the position watched", () => {
 
     expect(geo.watchPosition).toHaveBeenCalledTimes(1);
     expect(later).toHaveBeenCalledWith(fix(1));
+  });
+
+  test("a held fix past a minute old is not handed to a later watcher", async () => {
+    const later = vi.fn();
+    vi.spyOn(Date, "now").mockReturnValue(100_000);
+    position.watchHere(vi.fn(), vi.fn());
+    geo.move(fix(1));
+
+    position.watchHere(later, vi.fn());
+    await Promise.resolve();
+
+    expect(later).not.toHaveBeenCalled();
+    geo.move(fix(99_000));
+    expect(later).toHaveBeenCalledWith(fix(99_000));
+  });
+
+  test("fixes out of order are dropped", () => {
+    const first = vi.fn();
+    position.watchHere(first, vi.fn());
+
+    geo.move(fix(2));
+    geo.move(fix(1));
+
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledWith(fix(2));
   });
 
   test("is let go only when the last watcher leaves", () => {
@@ -88,6 +115,7 @@ describe("one fix", () => {
   });
 
   test("is the watch's last one while it watches, the browser not asked", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(1000);
     position.watchHere(vi.fn(), vi.fn());
     geo.move(fix(1));
 

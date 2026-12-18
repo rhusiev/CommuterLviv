@@ -1,3 +1,4 @@
+import { mins } from "./eta";
 import { along, GRACE_S, type Progress, type Stage } from "./follow";
 import { metres } from "./geo";
 import type { Arrival, Journey, Leg } from "./types";
@@ -16,6 +17,54 @@ export const WAIT_MIN_S = 60;
  *  wait at the stop when `i` is a ride. Nothing comes before the first leg */
 export function waitBefore(j: Journey, i: number): number {
   return i > 0 ? j.legs[i]!.dep - j.legs[i - 1]!.arr : 0;
+}
+
+/** One shown stretch of a journey: a walk, the wait before a ride (once it
+ *  is worth listing), or a ride. A wait too short to list rides on its
+ *  ride's minutes instead. */
+export type Part = { leg: number; kind: "walk" | "wait" | "ride"; minutes: number };
+
+/** The minutes shown for each part of `journey`, apportioned so the parts
+ *  sum to the headline `mins(arr - dep)`: each part rounded on its own
+ *  would add up past it (1 + 14 + 7 + 1 under a 20 min headline), which
+ *  reads as a journey that cannot be added up. Largest remainders take the
+ *  minutes the floors leave, and no part with seconds shows 0. */
+export function partMinutes(j: Journey): Part[] {
+  const segs: { leg: number; kind: Part["kind"]; seconds: number }[] = [];
+  j.legs.forEach((leg, i) => {
+    if (leg.kind === "walk") {
+      segs.push({ leg: i, kind: "walk", seconds: leg.arr - leg.dep });
+      return;
+    }
+    const wait = waitBefore(j, i);
+    if (wait >= WAIT_MIN_S) {
+      segs.push({ leg: i, kind: "wait", seconds: wait });
+      segs.push({ leg: i, kind: "ride", seconds: leg.arr - leg.dep });
+    } else {
+      segs.push({ leg: i, kind: "ride", seconds: leg.arr - leg.dep + wait });
+    }
+  });
+  const total = mins(j.arr - j.dep);
+  const exact = segs.map((s) => Math.max(0, s.seconds) / 60);
+  const shown = exact.map((x, i) => (segs[i]!.seconds > 0 ? Math.max(1, Math.floor(x)) : 0));
+  let rest = total - shown.reduce((a, b) => a + b, 0);
+  const byRemainder = segs
+    .map((_, i) => i)
+    .sort((a, b) => exact[b]! - Math.floor(exact[b]!) - (exact[a]! - Math.floor(exact[a]!)));
+  for (let k = 0; rest > 0 && byRemainder.length > 0; k++) {
+    shown[byRemainder[k % byRemainder.length]!]!++;
+    rest--;
+  }
+  for (let k = byRemainder.length - 1; rest < 0 && byRemainder.length > 0; k--) {
+    const i = byRemainder[(k % byRemainder.length + byRemainder.length) % byRemainder.length]!;
+    if (shown[i]! > 1) {
+      shown[i]!--;
+      rest++;
+    } else if (byRemainder.every((x) => shown[x]! <= 1)) {
+      break;
+    }
+  }
+  return segs.map((s, i) => ({ leg: s.leg, kind: s.kind, minutes: shown[i]! }));
 }
 
 /** The journey's legs in order, with a wait wherever a ride leaves a minute or

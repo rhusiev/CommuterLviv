@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { t } from "../lib/i18n";
 
 /** Where the map was held: the point, and where on the page to open beside it */
@@ -34,6 +34,13 @@ export function HoldMenu({
 }) {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
+  useEffect(() => {
+    const off = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", off);
+    return () => document.removeEventListener("keydown", off);
+  }, [onClose]);
   const clash = isTaken(name);
   const left = Math.max(0, Math.min(at.x, window.innerWidth - WIDTH_PX));
   const top = Math.max(0, Math.min(at.y, window.innerHeight - HEIGHT_PX));

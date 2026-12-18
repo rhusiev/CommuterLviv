@@ -193,6 +193,9 @@ export function MapCanvas(props: Props) {
   const [packBusy, setPackBusy] = useState(false);
   const [packPct, setPackPct] = useState<number | null>(null);
   const [packFailed, setPackFailed] = useState(false);
+  /** The basemap style itself could not be loaded: a blank map with no word
+   *  for it reads as a broken app, so say so and offer another try */
+  const [styleFailed, setStyleFailed] = useState(false);
   // Turning `locate` on starts the dot as the button would; off, it stays
   const [wasLocate, setWasLocate] = useState(locate);
   if (locate !== wasLocate) {
@@ -537,7 +540,11 @@ export function MapCanvas(props: Props) {
       // from the device through the two protocols, so nothing is fetched
       if (priv) registerPackProtocols({ addProtocol });
       const style = priv ? styleFromPack(latest.current.theme.id) : await loadStyle(latest.current.theme);
-      if (gone || !style) return;
+      if (gone) return;
+      if (!style) {
+        setStyleFailed(true);
+        return;
+      }
       const v = loadView();
       map = new Map({
         container: under.current!,
@@ -568,7 +575,19 @@ export function MapCanvas(props: Props) {
         );
       }
 
-      map.on("error", (e) => console.warn("basemap:", e.error?.message ?? e));
+      // A style that cannot load at all (its URL handed to MapLibre when the
+      // fetch failed) errors before the first load: say so on screen instead
+      // of leaving a blank map. Errors after a loaded style - a tile here or
+      // there - stay console-only, as before
+      let styleReady = false;
+      map.on("load", () => {
+        styleReady = true;
+        setStyleFailed(false);
+      });
+      map.on("error", (e) => {
+        console.warn("basemap:", e.error?.message ?? e);
+        if (!styleReady) setStyleFailed(true);
+      });
       map.on("moveend", () => saveView(viewOf(map!)));
       // A pan lets go of the dot; a zoom keeps it in the middle
       map.on("dragstart", () => {
@@ -785,6 +804,14 @@ export function MapCanvas(props: Props) {
           loads after Tailwind, so `inset-0` alone would leave it 0 px tall */}
       <div ref={under} className="absolute h-full w-full" />
       <canvas ref={canvas} className="pointer-events-none absolute inset-0" />
+      {styleFailed && !priv && (
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2">
+          <p className="panel px-3 py-1.5 text-center text-sm text-slate-300">{t.mapFailed}</p>
+          <button onClick={() => location.reload()} className="btn-quiet pointer-events-auto">
+            {t.tryAgain}
+          </button>
+        </div>
+      )}
       <button
         onClick={() => {
           if (locating === "on" && here.current) {
@@ -796,6 +823,7 @@ export function MapCanvas(props: Props) {
           }
         }}
         title={locating === "denied" ? t.noFix.refused : t.whereAmI}
+        aria-label={locating === "denied" ? t.noFix.refused : t.whereAmI}
         className={`fab absolute ${privateMode ? "right-16 top-31 lg:right-3 lg:top-19" : "right-3 top-19"} z-10 ${covered ? "max-sm:hidden" : ""} ${
           locating === "denied"
             ? "text-slate-600"

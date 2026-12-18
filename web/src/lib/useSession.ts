@@ -3,7 +3,7 @@ import { accountsRequired, api, cachedCatalog, ApiError } from "./api";
 import { t } from "./i18n";
 import { loadWatched, saveWatched } from "./lines";
 import { searchMode } from "./mode";
-import { clearLocalSets, loadLocalSets, saveLocalSets } from "./localSets";
+import { clearLocalSets, guestAdoption, isSetVariant, loadLocalSets, saveLocalSets } from "./localSets";
 import type { Me, Place, RouteSet, Sets } from "./types";
 
 /** The username last signed in with, kept on the device: private mode asks
@@ -118,22 +118,61 @@ export function useSession(linked: string[] | null) {
         applyLocal(loadLocalSets(who.username), who.username);
       }, local);
     }
-    return api.me().then((who) => {
+    return api.me().then(async (who) => {
       try {
         localStorage.setItem(USER_KEY, who.username);
       } catch {
         // The name simply will not survive a reload
       }
       setGuest(false);
-      setMe(who);
-      setSets(who.sets.sets);
-      setActive(who.sets.active);
+      // Guest lists kept on this device are adopted into the account, so
+      // signing in does not make them vanish: uploaded once, then the guest
+      // copy is dropped. A failed adoption keeps the guest copy and the
+      // account's lists, and the next load tries again
+      let lists = who.sets;
+      const guestLists = loadLocalSets();
+      const adopt = guestAdoption(who.sets, guestLists);
+      if (adopt) {
+        try {
+          if (adopt.pins.length !== who.sets.pins.length) await api.setPins(adopt.pins);
+          if (adopt.places.length !== who.sets.places.length) await api.setPlaces(adopt.places);
+          for (const s of adopt.create) await api.createSet(s.name, s.routes);
+          lists = await api.sets();
+          // The guest copy is dropped only once its active set is resolved
+          // too: an uploaded set we cannot find again keeps the copy for
+          // the next load, whose adoption recognizes it by name and routes
+          let resolved = true;
+          if (!lists.active && guestLists.active) {
+            const held = guestLists.sets.find((s) => s.id === guestLists.active);
+            const uploaded =
+              held &&
+              lists.sets.find(
+                (s) =>
+                  isSetVariant(s.name, held.name) &&
+                  s.routes.length === held.routes.length &&
+                  s.routes.every((r) => held.routes.includes(r)),
+              );
+            if (uploaded) {
+              await api.activateSet(uploaded.id);
+              lists = { ...lists, active: uploaded.id };
+            } else if (held) {
+              resolved = false;
+            }
+          }
+          if (resolved) clearLocalSets();
+        } catch {
+          lists = who.sets;
+        }
+      }
+      setMe({ ...who, sets: lists });
+      setSets(lists.sets);
+      setActive(lists.active);
       // The account's active set only decides when neither the link nor the
       // device names routes
-      const set = who.sets.sets.find((s) => s.id === who.sets.active);
+      const set = lists.sets.find((s) => s.id === lists.active);
       if (set && linked === null && loadWatched() === null) setPicked(new Set(set.routes));
-      setPinIds(who.sets.pins);
-      setPlaces(who.sets.places);
+      setPinIds(lists.pins);
+      setPlaces(lists.places);
       setNotice(null);
     }, failed);
   }, [failed, linked, applyLocal]);

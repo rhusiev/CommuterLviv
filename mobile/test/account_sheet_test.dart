@@ -74,8 +74,8 @@ void main() {
     var on = false;
     await tester.pumpWidget(_sheet(hurry: null, onRouteRefresh: (v) => on = v));
 
-    expect(find.text(txt.routeRefresh), findsOneWidget);
-    await tester.tap(find.text(txt.routeRefresh));
+    expect(find.text(txt.journeyRefresh), findsOneWidget);
+    await tester.tap(find.text(txt.journeyRefresh));
 
     expect(on, isTrue);
   });
@@ -129,7 +129,7 @@ void main() {
     await tester.pumpWidget(_sheet(hurry: null, privateMode: true));
 
     expect(find.text(txt.privateMode), findsOneWidget);
-    expect(find.text(txt.routeRefresh), findsNothing);
+    expect(find.text(txt.journeyRefresh), findsNothing);
   });
 
   testWidgets('the GPS-only switch shows in private mode, and flips', (

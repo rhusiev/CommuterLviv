@@ -54,7 +54,7 @@ export function Backups({
       key={chain.map((r) => `${r.route} ${r.dep}`).join()}
       onClick={() => void pick(which)}
       disabled={pending}
-      title={t.showWay}
+      title={t.showJourney}
       className={`block w-full rounded px-1 py-1 text-left disabled:opacity-50 ${which === null ? "bg-accent/15" : ""}`}
     >
       <span className="flex items-center gap-1">

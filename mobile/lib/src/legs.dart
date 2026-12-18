@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:latlong2/latlong.dart';
 
+import 'eta.dart';
 import 'follow.dart';
 import 'models.dart';
 
@@ -43,6 +44,61 @@ const waitMinS = 60;
 /// at the stop when [i] is a ride. Nothing comes before the first leg
 int waitBefore(Journey j, int i) =>
     i > 0 ? j.legs[i].dep - j.legs[i - 1].arr : 0;
+
+/// One shown stretch of a journey: a walk, the wait before a ride (once it
+/// is worth listing), or a ride. A wait too short to list rides on its
+/// ride's minutes instead.
+typedef Part = ({int leg, PlanRowKind kind, int minutes});
+
+/// The minutes shown for each part of [j], apportioned so the parts sum to
+/// the headline [spanMinutes] of the whole: each part rounded on its own
+/// would add up past it (1 + 14 + 7 + 1 under a 20 min headline), which
+/// reads as a journey that cannot be added up. Largest remainders take the
+/// minutes the floors leave, and no part with seconds shows 0.
+List<Part> partMinutes(Journey j) {
+  final segs = <({int leg, PlanRowKind kind, int seconds})>[];
+  for (final (i, leg) in j.legs.indexed) {
+    if (leg.kind == 'walk') {
+      segs.add((leg: i, kind: PlanRowKind.walk, seconds: leg.arr - leg.dep));
+      continue;
+    }
+    final wait = waitBefore(j, i);
+    if (wait >= waitMinS) {
+      segs.add((leg: i, kind: PlanRowKind.wait, seconds: wait));
+      segs.add((leg: i, kind: PlanRowKind.ride, seconds: leg.arr - leg.dep));
+    } else {
+      segs.add((leg: i, kind: PlanRowKind.ride, seconds: leg.arr - leg.dep + wait));
+    }
+  }
+  final total = spanMinutes(j.arr - j.dep);
+  final exact = [for (final s in segs) math.max(0, s.seconds) / 60];
+  final shown = [
+    for (var i = 0; i < segs.length; i++)
+      segs[i].seconds > 0 ? math.max(1, exact[i].floor()) : 0,
+  ];
+  var rest = total - shown.fold<int>(0, (a, b) => a + b);
+  final order = [for (var i = 0; i < segs.length; i++) i]..sort(
+    (a, b) =>
+        (exact[b] - exact[b].floor()).compareTo(exact[a] - exact[a].floor()),
+  );
+  for (var k = 0; rest > 0 && order.isNotEmpty; k++) {
+    shown[order[k % order.length]]++;
+    rest--;
+  }
+  for (var k = order.length - 1; rest < 0 && order.isNotEmpty; k--) {
+    final i = order[(k % order.length + order.length) % order.length];
+    if (shown[i] > 1) {
+      shown[i]--;
+      rest++;
+    } else if (order.every((x) => shown[x] <= 1)) {
+      break;
+    }
+  }
+  return [
+    for (var i = 0; i < segs.length; i++)
+      (leg: segs[i].leg, kind: segs[i].kind, minutes: shown[i]),
+  ];
+}
 
 /// The journey's legs in order, with a wait wherever a ride leaves a minute or
 /// more after the leg before it got there

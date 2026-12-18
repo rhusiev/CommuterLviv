@@ -67,6 +67,38 @@ def test_a_search_lists_no_later_departures(planner):
             assert "later" not in leg
 
 
+def test_an_end_off_the_footpaths_still_walks_there_straight(planner):
+    """A point past the last mapped path (a GPS fix beyond the road's end)
+    attaches to nothing: the search still offers the straight walk there,
+    rather than no journey at all for a point a road's width away."""
+    from commuterlviv.live.state import Arrivals
+
+    beyond = city._point(city.LENGTH + 200)
+    end = city._point(city.LENGTH)
+
+    found, _ = planner.search(beyond, end, Arrivals(NOW), NOW)
+
+    assert len(found["options"]) == 1
+    best = found["options"][0]
+    assert best["rides"] == 0
+    assert [leg["kind"] for leg in best["legs"]] == ["walk"]
+
+
+def test_an_aboard_search_to_a_place_off_the_footpaths_rides_then_walks_there(planner):
+    """Aboard to a destination past the last mapped path: ride to the next
+    stop, then the straight walk there - not no journey at all."""
+    arrivals = _aboard(planner.cat, first=1)
+    beyond = city._point(city.LENGTH + 200)
+
+    found, _ = planner.search(plan.Aboard(VEH), beyond, arrivals, NOW)
+
+    assert found["options"]
+    best = found["options"][0]
+    ride, walk = best["legs"][-2], best["legs"][-1]
+    assert ride["kind"] == "ride"
+    assert (walk["kind"], walk["a"], walk["b"]) == ("walk", _stop(planner, 1), -1)
+
+
 def test_a_ride_already_on_board_does_not_weigh_on_the_backups():
     ride = plan.Leg("ride", NOW, NOW + 60, 0, 1, 0, VEH)
     walk = plan.Leg("walk", NOW + 60, NOW + 120, 1, -1)

@@ -123,6 +123,7 @@ function SetList({
             >
               {s.name}
               <span className="ml-2 text-xs text-slate-500">{s.routes.length}</span>
+              {s.id === active && <span className="ml-2 text-xs text-accent">{t.activeSet}</span>}
             </button>
             <Remove
               title={t.deleteSet}

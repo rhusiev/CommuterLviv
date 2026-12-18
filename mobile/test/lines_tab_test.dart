@@ -343,6 +343,20 @@ void main() {
     expect(opened, 1);
   });
 
+  testWidgets('a line opened lately the filter leaves out is not offered', (
+    tester,
+  ) async {
+    await _pump(tester, catalog: _mixed, recent: ['t1']);
+    expect(find.text(txt.recentLines), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'А01');
+    await tester.pump();
+
+    expect(find.text(txt.recentLines), findsNothing);
+    expect(_chip('b1'), findsOneWidget);
+    expect(_chip('t1'), findsNothing);
+  });
+
   testWidgets('a set the server refuses to show says why', (tester) async {
     // The test binding answers every request 400
     await _pump(

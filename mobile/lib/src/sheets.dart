@@ -172,6 +172,7 @@ class LayersSheet extends StatefulWidget {
     required this.onBlur,
     required this.lowFloor,
     required this.onLowFloor,
+    this.privateMode = false,
   });
 
   final bool lines;
@@ -184,6 +185,10 @@ class LayersSheet extends StatefulWidget {
   final ValueChanged<bool> onBlur;
   final bool lowFloor;
   final ValueChanged<bool> onLowFloor;
+
+  /// Private mode: the basemap is the downloaded pack and traffic needs the
+  /// live socket, so both stay but cannot be changed here
+  final bool privateMode;
 
   @override
   State<LayersSheet> createState() => _LayersSheetState();
@@ -204,9 +209,11 @@ class _LayersSheetState extends State<LayersSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          _Label(txt.layers),
           SwitchListTile(
             secondary: const Icon(Icons.polyline_outlined),
-            title: Text(txt.everyRoute),
+            title: Text(txt.everyLine),
+            subtitle: Text(txt.everyLineHint),
             value: _lines,
             onChanged: (on) {
               setState(() => _lines = on);
@@ -216,15 +223,19 @@ class _LayersSheetState extends State<LayersSheet> {
           SwitchListTile(
             secondary: const Icon(Icons.traffic_outlined),
             title: Text(txt.traffic),
+            subtitle: Text(txt.trafficHint),
             value: _traffic,
-            onChanged: (on) {
-              setState(() => _traffic = on);
-              widget.onTraffic(on);
-            },
+            onChanged: widget.privateMode
+                ? null
+                : (on) {
+                    setState(() => _traffic = on);
+                    widget.onTraffic(on);
+                  },
           ),
           SwitchListTile(
             secondary: const Icon(Icons.accessible),
             title: Text(txt.lowFloorSetting),
+            subtitle: Text(txt.lowFloorHint),
             value: _lowFloor,
             onChanged: (on) {
               setState(() => _lowFloor = on);
@@ -234,6 +245,7 @@ class _LayersSheetState extends State<LayersSheet> {
           SwitchListTile(
             secondary: const Icon(Icons.blur_on),
             title: Text(txt.blur),
+            subtitle: Text(txt.blurHint),
             value: _blur,
             onChanged: (on) {
               setState(() => _blur = on);
@@ -249,6 +261,7 @@ class _LayersSheetState extends State<LayersSheet> {
               ),
               title: Text(txt.themeNames[t.id] ?? t.id),
               trailing: t.id == _theme.id ? const Icon(Icons.check) : null,
+              enabled: !widget.privateMode,
               onTap: () {
                 setState(() => _theme = t);
                 widget.onTheme(t);
@@ -373,6 +386,7 @@ class _AccountSheetState extends State<AccountSheet> {
               ListTile(
                 leading: const Icon(Icons.person_outline),
                 title: Text(txt.guest),
+                subtitle: Text(txt.guestHint),
               ),
             // The pack the private map draws from: once held, said so; until
             // then, fetched here. Nowhere else draws from it.
@@ -428,6 +442,7 @@ class _AccountSheetState extends State<AccountSheet> {
                 leading: const Icon(Icons.report_outlined),
                 title: Text(txt.privateNoReports),
               ),
+            _Label(txt.settings),
             ListTile(
               leading: const Icon(Icons.translate),
               title: Text(txt.language),
@@ -456,8 +471,8 @@ class _AccountSheetState extends State<AccountSheet> {
             if (!widget.privateMode)
               SwitchListTile(
                 secondary: const Icon(Icons.autorenew),
-                title: Text(txt.routeRefresh),
-                subtitle: Text(txt.routeRefreshHint),
+                title: Text(txt.journeyRefresh),
+                subtitle: Text(txt.journeyRefreshHint),
                 value: _routeRefresh,
                 onChanged: (on) {
                   setState(() => _routeRefresh = on);

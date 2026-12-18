@@ -1,4 +1,4 @@
-/// How fast you walk: a step at a time, per search and as the usual.
+/// How fast you walk: a step at a time, kept as the one usual pace.
 library;
 
 import 'dart:async' show unawaited;
@@ -102,7 +102,10 @@ class _WalkSpeedSheetState extends State<WalkSpeedSheet> {
           SwitchListTile(
             title: Text(txt.hurrySpeed),
             value: _hurry != null,
-            onChanged: (on) => _keepHurry(on ? _kmh : null),
+            // Hurrying starts a step above walking, or turning it on would
+            // change nothing until it is raised by hand
+            onChanged: (on) =>
+                _keepHurry(on ? (_kmh + 1 > hurryKmh.max ? hurryKmh.max : _kmh + 1) : null),
           ),
           if (_hurry case final hurry?)
             SpeedStepper(kmh: hurry, max: hurryKmh.max, onChanged: _keepHurry),
