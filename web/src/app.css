@@ -39,6 +39,17 @@ body {
   @apply rounded-panel bg-panel/80 shadow-float ring-1 ring-hair backdrop-blur-xl;
 }
 
+/* A panel that scrolls says so: a thin thumb instead of the platform's
+   overlay scrollbar, which on touch laptops and phones shows only while
+   scrolling - and leaving the fold invisible until then reads as the end */
+.panel::-webkit-scrollbar {
+  width: 6px;
+}
+.panel::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 0.25);
+  border-radius: 999px;
+}
+
 /* A row of controls floating over the map - the top bar, the tab switcher.
    Fully round rather than `rounded-panel`: a pill of buttons reads as one
    object hovering, which is the whole point of not docking it to an edge. */

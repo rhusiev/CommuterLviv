@@ -394,6 +394,53 @@ void main() {
     await tester.pump(const Duration(seconds: 31));
   });
 
+  testWidgets('a route refresh searches from the last kept fix, not a turned-away jump', (
+    tester,
+  ) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_here, (_) async => true);
+    addTearDown(() => messenger.setMockMethodCallHandler(_here, null));
+    MockStreamHandlerEventSink? fixes;
+    messenger.setMockStreamHandler(
+      _fixes,
+      MockStreamHandler.inline(
+        onListen: (_, sink) {
+          fixes = sink;
+        },
+      ),
+    );
+    addTearDown(() => messenger.setMockStreamHandler(_fixes, null));
+    final plans = <String>[];
+    await _pumpHome(
+      tester,
+      prefs: {
+        'commuterlviv.catalog.tag': 't',
+        'commuterlviv.following': _following(),
+        'commuterlviv.refresh': true,
+      },
+      plan: {'t': 0, 'options': []},
+      plans: plans,
+    );
+    await pumpUntil(tester, () => fixes != null);
+    fixes!.success({'lat': 49.84, 'lon': 24.03, 'accuracy': 5.0, 't': 0.0});
+    await tester.pump();
+    await pumpUntil(tester, () => tester.any(find.text(txt.walkHome)));
+
+    // A jump of the GPS: kilometres in two seconds, which the follower
+    // turns away. The refresh must still search from where it kept the
+    // rider, not from the jumped-to point
+    fixes!.success({'lat': 49.90, 'lon': 24.03, 'accuracy': 5.0, 't': 2000.0});
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 30));
+    await pumpUntil(tester, () => plans.isNotEmpty);
+    expect(plans.single, contains('from=49.84,24.03'));
+    expect(plans.single, isNot(contains('49.9')));
+
+    await tester.pump(const Duration(seconds: 31));
+  });
+
   testWidgets('with the setting off, the followed way is not searched', (
     tester,
   ) async {
@@ -497,7 +544,7 @@ void main() {
 
     await tester.pump(const Duration(seconds: 30));
     await pumpUntil(tester, () => plans.isNotEmpty);
-    expect(find.text(txt.routeUpdated), findsNothing);
+    expect(find.text(txt.journeyUpdated), findsNothing);
     expect(
       (await SharedPreferences.getInstance()).getString(
         'commuterlviv.following',
@@ -617,7 +664,7 @@ void main() {
       await tester.pump();
       await tester.pump(_open);
     }
-    await tester.tap(find.text(txt.findRoute));
+    await tester.tap(find.text(txt.findJourney));
     await pumpUntil(tester, () => tester.any(_optionLength));
 
     await tester.tap(_optionLength);

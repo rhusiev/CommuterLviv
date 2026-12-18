@@ -9,7 +9,6 @@ import {
   margin,
   needKmh,
   plannedKmh,
-  replacing,
   sameStage,
   type Due,
   type Progress,
@@ -196,6 +195,100 @@ describe("follow", () => {
     expect(p.stage.kind).toBe("wait");
   });
 
+  test("one jump off the line is not off the way", () => {
+    const j = journey();
+    const trip = new Trip({ ...j, aboard: true, legs: j.legs.slice(1) });
+    trip.east(0, 8, 10, (x) => [vehicle(PLANNED, x)]);
+    const jumped = trip.fix(at(144, 500));
+    expect(jumped.stage.kind).toBe("ride");
+    expect(jumped.astray).toBe(false);
+    const back = trip.east(160, 8, 3, (x) => [vehicle(PLANNED, x)]);
+    expect(back.stage.kind).toBe("ride");
+    expect(back.astray).toBe(false);
+  });
+
+  test("fixes wandering off the line while the vehicle keeps pace are not astray", () => {
+    const j = journey();
+    const trip = new Trip({ ...j, aboard: true, legs: j.legs.slice(1) });
+    trip.east(0, 8, 10, (x) => [vehicle(PLANNED, x)]);
+    // Drift north 30 m a fix while the vehicle carries on east beneath
+    let p: Progress | undefined;
+    for (let k = 1; k <= 6; k++)
+      p = trip.fix(at(144 + 16 * k, 200 + 30 * k), [vehicle(PLANNED, 144 + 16 * k)]);
+    expect(p!.astray).toBe(false);
+    // Without the vehicle beside the fixes, the same drift is off the way
+    for (let k = 7; k <= 9; k++) p = trip.fix(at(144 + 16 * k, 200 + 30 * k));
+    expect(p!.astray).toBe(true);
+  });
+
+  test("a turned-away fix does not move the last kept fix time", () => {
+    const j = journey();
+    const trip = new Trip({ ...j, aboard: true, legs: j.legs.slice(1) });
+    trip.east(0, 8, 3, (x) => [vehicle(PLANNED, x)]);
+    const kept = trip.follower.lastT;
+    trip.fix(at(1000, 600));
+    expect(trip.follower.lastT).toBe(kept);
+    trip.fix(at(48, 200), [vehicle(PLANNED, 48)]);
+    expect(trip.follower.lastT).toBeGreaterThan(kept);
+  });
+
+  test("a walk of no length from the boarding stop is not strayed from", () => {
+    const j: Journey = {
+      dep: 0,
+      arr: 0,
+      rides: 1,
+      live: true,
+      confidence: "live",
+      backup: 0,
+      legs: [
+        { kind: "walk", dep: 0, arr: 0, a: -1, b: 1, pts: [at(0, 200), at(0, 200)] },
+        { kind: "ride", dep: 0, arr: 0, a: 1, b: 2, route: ROUTE, veh: PLANNED, pts: [at(0, 200), at(2000, 200)] },
+      ],
+    };
+    const trip = new Trip(j);
+    let p = trip.fix(at(150, 200));
+    expect(p.stage.kind).toBe("walk");
+    expect(p.astray).toBe(false);
+    expect(p.left).toBeGreaterThan(100);
+    p = trip.fix(at(120, 200));
+    expect(p.astray).toBe(false);
+    trip.fix(at(60, 200));
+    p = trip.fix(at(30, 200));
+    expect(p.stage.kind).toBe("wait");
+  });
+
+  test("leaving the waiting stop is off the way", () => {
+    const trip = atStop(journey());
+    let p: Progress | undefined;
+    for (let n = 225; n <= 400; n += 25) p = trip.fix(at(0, n));
+    expect(p!.stage.kind).toBe("wait");
+    expect(p!.astray).toBe(true);
+  });
+
+  test("off the walked line, metres left is to the stop from here", () => {
+    const trip = new Trip(journey());
+    trip.fix(at(0, 0));
+    let p: Progress | undefined;
+    for (let e = 25; e <= 150; e += 25) p = trip.fix(at(e, 40));
+    expect(p!.astray).toBe(true);
+    // From (150, 40) to the walk's end (0, 200) is about 219 m, not the
+    // 160 m the planned line has left from the projection
+    expect(p!.left).toBeGreaterThan(200);
+  });
+
+  test("one fix past the stop is not past it", () => {
+    const j = journey();
+    const trip = new Trip({ ...j, aboard: true, legs: j.legs.slice(1) });
+    trip.east(0, 8, 126, (x) => [vehicle(PLANNED, Math.min(x, 2000))]);
+    let p: Progress | undefined;
+    for (let k = 1; k <= 10; k++) p = trip.fix(at(2000 + 16 * k, 200), [vehicle(PLANNED, 2000)]);
+    expect(p!.passed).toBe(false);
+    p = trip.fix(at(2176, 200), [vehicle(PLANNED, 2000)]);
+    expect(p.passed).toBe(false);
+    p = trip.fix(at(2192, 200), [vehicle(PLANNED, 2000)]);
+    expect(p.passed).toBe(true);
+  });
+
   test("a vague fix changes nothing", () => {
     const trip = atStop(journey());
     trip.east(0, 0, 3);
@@ -258,7 +351,7 @@ describe("follow", () => {
     let p = trip.east(0, 8, 70, (x) => [vehicle(PLANNED, x)]);
     expect(p.stage.kind).toBe("ride");
     expect(p.soon).toBe(false);
-    p = trip.east(1120, 8, 4, (x) => [vehicle(PLANNED, x)]);
+    p = trip.east(1120, 8, 5, (x) => [vehicle(PLANNED, x)]);
     expect(p.soon).toBe(true);
   });
 
@@ -280,7 +373,7 @@ describe("follow", () => {
 
   test("getting off at the stop walks the rest, then arrives", () => {
     const trip = atStop(journey());
-    trip.east(0, 8, 250, (x) => [vehicle(PLANNED, Math.min(x, 2000))]);
+    trip.east(0, 8, 126, (x) => [vehicle(PLANNED, Math.min(x, 2000))]);
     let p = trip.east(2000, 0, 10);
     expect(p.stage.kind).toBe("walk");
     expect(p.stage).toHaveProperty("leg", 2);
@@ -291,15 +384,14 @@ describe("follow", () => {
 
   test("staying on past the stop says so", () => {
     const trip = atStop(journey());
-    trip.east(0, 8, 245, (x) => [vehicle(PLANNED, x)]);
-    const p = trip.east(1960, 8, 30);
+    const p = trip.east(0, 8, 250, (x) => [vehicle(PLANNED, x)]);
     expect(p.stage.kind).toBe("ride");
     expect(p.passed).toBe(true);
   });
 
   test("a stop dwelt at and then left on the vehicle says so on the walk", () => {
     const trip = atStop(journey());
-    trip.east(0, 8, 250);
+    trip.east(0, 8, 126);
     trip.east(2000, 0, 10);
     const p = trip.east(2000, 8, 25);
     expect(p.stage.kind).toBe("walk");
@@ -311,7 +403,7 @@ describe("follow", () => {
     const trip = new Trip({ ...j, aboard: true, legs: j.legs.slice(1) });
     let p = trip.fix(at(0, 200), [vehicle(PLANNED, 0)]);
     expect(p.stage).toEqual({ kind: "ride", leg: 0, veh: PLANNED });
-    trip.east(0, 8, 250, (x) => [vehicle(PLANNED, Math.min(x, 2000))]);
+    trip.east(0, 8, 126, (x) => [vehicle(PLANNED, Math.min(x, 2000))]);
     p = trip.east(2000, 0, 10);
     expect(p.stage).toEqual({ kind: "walk", leg: 1 });
   });
@@ -450,7 +542,7 @@ describe("the next connection", () => {
     expect(judge(reach(30, GRACE_S + 1))).toBe("missed");
   });
 
-  test("a worse word waits until it has held, a better one does not", () => {
+  test("a worse word waits until it has held, and a missed one clears the same way", () => {
     const watch = new Watch();
     // Far enough ahead for its prediction to still be jumpy
     const now = NEXT_DEP - 600;
@@ -464,7 +556,10 @@ describe("the next connection", () => {
       riding: true,
       kmh: null,
     });
-    expect(watch.update(reach(0), riding, now + 11).kind).toBe("ok");
+    // The better word must hold too before the missed one clears, or a
+    // jumpy prediction flickers it in and out
+    expect(watch.update(reach(0), riding, now + 11).kind).toBe("missed");
+    expect(watch.update(reach(0), riding, now + 21).kind).toBe("ok");
   });
 
   test("one jumpy prediction is not news", () => {
@@ -479,6 +574,17 @@ describe("the next connection", () => {
 
   test("close to leaving a worse word is said at once", () => {
     expect(new Watch().update(reach(30), riding, NEXT_DEP - 60).kind).toBe("missed");
+  });
+
+  test("a missed word clears only once the better one has held", () => {
+    const watch = new Watch();
+    const at = NEXT_DEP - 60;
+    expect(watch.update(reach(30), riding, at).kind).toBe("missed");
+    // The prediction jumps back to caught: one jump is not the all-clear
+    expect(watch.update(reach(0), riding, at + 5).kind).toBe("missed");
+    expect(watch.update(reach(30), riding, at + 8).kind).toBe("missed");
+    expect(watch.update(reach(0), riding, at + 12).kind).toBe("missed");
+    expect(watch.update(reach(0), riding, at + 23).kind).toBe("ok");
   });
 
   test("hurrying is urged on foot, and only warned of on a ride", () => {
@@ -571,46 +677,4 @@ describe("the pace hurrying needs", () => {
     expect(missed).toMatchObject({ kind: "missed", kmh: null });
   });
 
-  describe("off the walked line, the way to the bus is rebuilt", () => {
-    const riding = (route: number): Journey =>
-      ({
-        dep: 0,
-        arr: 0,
-        rides: 1,
-        live: true,
-        confidence: "live",
-        legs: [
-          { kind: "walk", dep: 0, arr: 0, a: -1, b: 1, pts: [at(0, 0), at(0, 200)] },
-          { kind: "ride", dep: 0, arr: 0, a: 1, b: 2, route, veh: PLANNED, pts: [at(0, 200), at(2000, 200)] },
-        ],
-      }) as unknown as Journey;
-
-    const walking = (): Journey =>
-      ({
-        dep: 0,
-        arr: 0,
-        rides: 0,
-        live: false,
-        confidence: "schedule",
-        legs: [{ kind: "walk", dep: 0, arr: 0, a: -1, b: -1, pts: [at(0, 0), at(500, 0)] }],
-      }) as unknown as Journey;
-
-    test("a search still catching the same route rebuilds the walk to it", () => {
-      const other = riding(9);
-      const same = riding(ROUTE);
-
-      expect(replacing(journey(), 0, [other, same])).toBe(same);
-    });
-
-    test("one catching only another route changes nothing", () => {
-      expect(replacing(journey(), 0, [riding(9)])).toBeNull();
-    });
-
-    test("walking all the way is replaced by a walk, not by a bus", () => {
-      const alsoWalk = walking();
-
-      expect(replacing(walking(), 0, [riding(ROUTE)])).toBeNull();
-      expect(replacing(walking(), 0, [riding(ROUTE), alsoWalk])).toBe(alsoWalk);
-    });
-  });
 });

@@ -91,7 +91,7 @@ class _BackupsState extends State<_Backups> {
       List<bool> planned = const [],
       int option = -1,
     }) => Tooltip(
-      message: txt.showWay,
+      message: txt.showJourney,
       child: InkWell(
         onTap: _pending ? null : () => _pick(which),
         borderRadius: BorderRadius.circular(6),

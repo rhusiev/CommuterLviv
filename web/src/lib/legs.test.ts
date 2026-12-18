@@ -4,6 +4,7 @@ import {
   betterPlan,
   current,
   liveRows,
+  partMinutes,
   riddenBy,
   rows,
   samePlan,
@@ -245,6 +246,57 @@ describe("liveRows", () => {
       dep: T0 + 8 * MIN_S,
       arr: T0 + 18 * MIN_S,
     });
+  });
+});
+
+describe("partMinutes", () => {
+  test("the parts sum to the headline, each rounded on its own past it", () => {
+    const j: Journey = {
+      dep: T0,
+      arr: T0 + 36 + 816 + 396 + 36,
+      rides: 1,
+      live: true,
+      confidence: "live",
+      backup: 0,
+      legs: [
+        walk(T0, T0 + 36, -1, 1),
+        ride(T0 + 36 + 816, T0 + 36 + 816 + 396, 1, 2),
+        walk(T0 + 36 + 816 + 396, T0 + 36 + 816 + 396 + 36, 2, -1),
+      ],
+    };
+
+    const parts = partMinutes(j);
+
+    expect(parts.map((p) => [p.kind, p.minutes])).toEqual([
+      ["walk", 1],
+      ["wait", 13],
+      ["ride", 6],
+      ["walk", 1],
+    ]);
+    expect(parts.reduce((a, p) => a + p.minutes, 0)).toBe(21);
+  });
+
+  test("a wait too short to list rides on its ride's minutes", () => {
+    const j: Journey = {
+      dep: T0,
+      arr: T0 + 5 * MIN_S + 30 + 10 * MIN_S + 5 * MIN_S,
+      rides: 1,
+      live: true,
+      confidence: "live",
+      backup: 0,
+      legs: [
+        walk(T0, T0 + 5 * MIN_S, -1, 1),
+        ride(T0 + 5 * MIN_S + 30, T0 + 5 * MIN_S + 30 + 10 * MIN_S, 1, 2),
+        walk(T0 + 5 * MIN_S + 30 + 10 * MIN_S, T0 + 5 * MIN_S + 30 + 15 * MIN_S, 2, -1),
+      ],
+    };
+
+    const parts = partMinutes(j);
+
+    expect(parts.map((p) => p.kind)).toEqual(["walk", "ride", "walk"]);
+    expect(parts.reduce((a, p) => a + p.minutes, 0)).toBe(21);
+    // The hidden 30 s wait is in the ride's minutes: 10.5 min takes the spare
+    expect(parts[1]!.minutes).toBe(11);
   });
 });
 

@@ -76,7 +76,14 @@ export function useFollow(
           { lat: latitude, lon: longitude, accuracy, t: pos.timestamp },
           seen,
         );
-        say({ progress: got, here: { lat: latitude, lon: longitude, t: pos.timestamp / MS_PER_S } });
+        // Only a kept fix is where the rider is said to be: a turned-away
+        // jump must not become the origin a route refresh searches from
+        say({
+          progress: got,
+          ...(follower.lastT === pos.timestamp
+            ? { here: { lat: latitude, lon: longitude, t: pos.timestamp / MS_PER_S } }
+            : {}),
+        });
         if (got.stage !== at) holdStage((at = got.stage));
         judge();
       },

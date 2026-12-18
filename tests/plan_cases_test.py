@@ -62,6 +62,8 @@ def _cases():
          (), False),
         ("off the footpaths at the door", DOOR, (city.LAT + 0.02, city.LON),
          NOW, 4.5, None, (), False),
+        ("past the far end, off the footpaths", city._point(city.LENGTH + 200),
+         end, NOW, 4.5, None, (), False),
         ("door to the far end at night", DOOR, end, city.at(city.NIGHT), 4.5,
          None, (), False),
     ]

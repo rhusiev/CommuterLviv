@@ -34,6 +34,11 @@ private const val FIXES = "nl.r1a.commuterlviv/here/fixes"
 private const val REQUEST = 4711
 private const val NOTIFY_REQUEST = 4712
 
+/** A last-known fix older than this is not where the phone now is, so it is
+ * not handed over on a resumed listen; the iOS half holds its cached fixes
+ * to the same bound */
+private const val LAST_KNOWN_MS = 60_000L
+
 /** Both are AOSP; the coarse one is what a user may downgrade the grant to */
 private val PERMISSIONS =
     arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -42,6 +47,10 @@ class MainActivity : FlutterActivity(), LocationListener {
     private var fixes: EventChannel.EventSink? = null
     private var asking: MethodChannel.Result? = null
     private var listening = false
+
+    /** The newest fix handed over, so the providers' interleaved fixes and
+     * their last-knowns reach Dart in the order they were taken */
+    private var lastT = 0L
 
     /// The `gpsOnly` the last `start` asked for, kept so a re-listen after
     /// the permission dialog uses the same providers
@@ -171,7 +180,9 @@ class MainActivity : FlutterActivity(), LocationListener {
         try {
             for (provider in providers) {
                 locations.requestLocationUpdates(provider, 2000L, 5f, this)
-                locations.getLastKnownLocation(provider)?.let(::onLocationChanged)
+                locations.getLastKnownLocation(provider)?.let {
+                    if (System.currentTimeMillis() - it.time <= LAST_KNOWN_MS) onLocationChanged(it)
+                }
             }
         } catch (_: SecurityException) {
             return false
@@ -187,6 +198,8 @@ class MainActivity : FlutterActivity(), LocationListener {
     }
 
     override fun onLocationChanged(fix: Location) {
+        if (fix.time <= lastT) return
+        lastT = fix.time
         fixes?.success(
             mapOf(
                 "lat" to fix.latitude,

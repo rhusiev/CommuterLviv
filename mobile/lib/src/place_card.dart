@@ -15,6 +15,7 @@ class PlaceCard extends StatefulWidget {
     required this.saved,
     required this.onSave,
     required this.onGo,
+    this.onStop,
   });
 
   final String name;
@@ -28,6 +29,10 @@ class PlaceCard extends StatefulWidget {
 
   final VoidCallback onSave;
   final VoidCallback onGo;
+
+  /// The stop this place stands at, when it is one: a starred stop is still
+  /// a stop, with departures a plain place does not have
+  final VoidCallback? onStop;
 
   @override
   State<PlaceCard> createState() => _PlaceCardState();
@@ -78,6 +83,12 @@ class _PlaceCardState extends State<PlaceCard> {
               icon: const Icon(Icons.place_outlined),
               label: Text(txt.getHere),
             ),
+            if (widget.onStop case final onStop?)
+              TextButton.icon(
+                onPressed: onStop,
+                icon: const Icon(Icons.schedule),
+                label: Text(txt.showDepartures),
+              ),
           ],
         ),
       ),

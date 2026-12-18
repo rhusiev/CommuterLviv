@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { clock, countdown, mins } from "../lib/eta";
-import { lineHours, lineRows, routesNear, type Direction } from "../lib/lines";
+import { lineHours, lineRows, recentRoutes, routeKept, routesNear, type Direction } from "../lib/lines";
 import { hereOnce, ONE_FIX, type NoFix } from "../lib/position";
 import type { Arrival, Catalog, Route, RouteSet } from "../lib/types";
 import { t } from "../lib/i18n";
@@ -63,17 +63,11 @@ export function LinesBrowse(p: BrowseProps) {
   };
 
   const groups = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const keep = (r: Route, i: number) =>
-      (!onlyWatched || p.picked.has(r.id)) &&
-      (!near || near.has(i)) &&
-      (!q || r.short.toLowerCase().includes(q) || r.long.toLowerCase().includes(q));
+    const keep = (r: Route, i: number) => routeKept(r, i, p.picked, onlyWatched, near, query);
     return byKind(p.catalog, keep);
   }, [p.catalog, p.picked, onlyWatched, near, query]);
 
-  const recent = p.recent
-    .map((id) => p.catalog.routes.findIndex((r) => r.id === id))
-    .filter((i) => i >= 0);
+  const recent = recentRoutes(p.catalog, p.recent, p.picked, onlyWatched, near, query);
 
   return (
     <div className="flex h-full flex-col gap-2 overflow-hidden">
@@ -264,7 +258,7 @@ function Toolbar(p: BrowseProps) {
             placeholder={t.nameSet}
             className="field min-w-0 flex-1 py-1.5"
           />
-          <button className="btn-quiet px-2 py-0" title={t.add}>
+          <button className="btn-quiet px-2 py-0" title={t.add} aria-label={t.add}>
             <Icon name="plus" className="size-4" />
           </button>
         </form>
@@ -430,6 +424,7 @@ function LineBody(
         )}
       </div>
       {p.ways.length > 0 && rows.length === 0 && <p className="text-xs text-slate-500">{t.noLineStops}</p>}
+      {rows.length > 0 && <p className="px-1 text-xs text-slate-500">{t.nextAtStop}</p>}
       <ol className="min-h-0 flex-1 overflow-y-auto">
         {rows.map(({ stop, next, vehs }) => (
           <li key={stop}>

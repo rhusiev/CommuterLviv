@@ -57,12 +57,16 @@ pump(WidgetTester tester) async {
     ),
   );
   await here.start();
+  var tms = 0;
   Future<void> fix(LatLng at) async {
+    // Each fix taken later than the one before, as real ones are: an older
+    // one than the fix held changes nothing
+    tms += 2000;
     sink!.success({
       'lat': at.latitude,
       'lon': at.longitude,
       'accuracy': 10.0,
-      't': 0.0,
+      't': tms.toDouble(),
     });
     await tester.pump();
   }

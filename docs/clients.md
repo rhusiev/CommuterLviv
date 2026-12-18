@@ -99,8 +99,9 @@ left (`underWay` in `lib/legs`): the legs already done are dropped once you
 wait or ride, and while you walk, the walk under way is drawn from the dot
 along what is left of its line, so the start moves with you; off the line
 the walk is left as planned, which the card says. Off the way, the card offers
-Rebuild the way: one tap searches from where you are and follows the result
-when it still catches the same route, and opens the planner when it does not.
+Show other journeys: one tap opens the planner searched from where you are,
+and the rider picks the journey to follow; the followed journey is kept
+until another is picked.
 
 The card's times are not the plan's frozen ones. Every step still to come is
 worked out on the device from the live predictions at the stops each ride is
@@ -111,15 +112,17 @@ its boarding time and takes its arrival from the vehicle's prediction, and the
 walk and the arrival after it move with it. With a prediction for its stop, a
 step therefore never claims to end at a time already gone by.
 
-The plan itself is searched again when you ask, and, with "Keep the route
+The plan itself is searched again when you ask, and, with "Keep the journey
 updated" on under the account, at once when a ride is missed and every 30 s as
 well. That search starts from the fix, or from on board the vehicle ridden when
 one is known, and is what sends a position; while it is off, the follower sends
 nothing and a fix leaves the device only when you ask for a search. The result
 is followed when the plan broke (a ride missed, the stop carried past, or a
-fix off the walked way) or reaches the door `BETTER_S` (120 s, chosen) sooner
-than the live plan does; otherwise the plan stays, so a jumping prediction does
-not move the rider. The card says "Route updated" for 15 s after it changes.
+fix off the walked way) and is still broken when the search returns - a jump
+of the GPS that has cleared by then moves nobody - or reaches the door
+`BETTER_S` (120 s, chosen) sooner than the live plan does; otherwise the plan
+stays, so a jumping prediction does not move the rider. The card says
+"Journey updated" for 15 s after it changes.
 `betterPlan` and `samePlan` in both ports hold that rule.
 
 `Follower` in `web/src/lib/follow.ts`, ported line for line to
@@ -146,6 +149,19 @@ is past the last stop before yours, from the stops the server sends with each
 ride (docs/service.md), and right from boarding on a ride of one stop. A ride
 without them - from a reported journey, say, or an older server - gets ready
 `SOON_M` (400 m) before the stop instead.
+
+Fixes are not all told true. After the screen locks the GPS reacquires by
+wandering hundreds of metres for some seconds, and both position sources
+interleave and hand over a last-known fix on a resumed listen. A fix no
+travel explains - further from the last kept fix than `MAX_PLAUSIBLE_MPS`
+(25 m/s) over the time between them, beyond what both reported errors
+explain - is dropped; the last-known a resumed listen hands over is fresh
+(60 s) and in taken order on Android and iOS, and the phone holds nothing
+older than the fix it holds. What is left is medianed over the last three
+fixes before metres left or off the line is said, a past-stop word needs
+three fixes in a row past the stop, and a walk arrives at its end on two
+fixes in a row within `ARRIVE_M`. On a ride whose vehicle keeps pace with
+the fixes the rider is where it is, however far a straying fix lands.
 
 A tap on the card lists every step of the journey with its start and end:
 each walk, each wait of a minute or more (`WAIT_MIN_S`) at a stop, and each
@@ -266,8 +282,8 @@ docs/service.md); they are listed among the others, by arrival. Beside it,
 left out for one search in the order menu (`&timetable=0`): off, no ride rests
 on the timetable alone, only on vehicles being tracked. A ride on timetable
 times is said in amber ("Timetable", "Next trip"), a line nothing has been
-seen on in red ("Line unseen"), and a way on tracked vehicles is always
-listed beside a faster timetable one. "Keep the route
+seen on in red ("Line unseen"), and a journey on tracked vehicles is always
+listed beside a faster timetable one. "Keep the journey
 updated", off until turned on and kept on the device too, searches a followed
 journey again every 30 s (the follow card above). In the
 app that is a sheet; on the web it takes the lists' place until it is pressed

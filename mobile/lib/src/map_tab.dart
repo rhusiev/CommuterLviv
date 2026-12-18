@@ -244,7 +244,7 @@ class MapTab extends StatelessWidget {
             child: Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: Text(txt.pickARoute),
+                child: Text(txt.pickALine),
               ),
             ),
           ),

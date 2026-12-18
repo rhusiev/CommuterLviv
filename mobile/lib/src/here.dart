@@ -108,8 +108,15 @@ class Here extends ChangeNotifier {
 
   void _arrived(dynamic event) {
     final f = (event as Map).cast<String, double>();
+    final t = f['t']!.toInt();
+    // Older than the fix held: the two providers interleave out of order,
+    // and a last-known fix handed over on a resumed listen must not
+    // overwrite a fresher one. How fresh a last-known may be to be handed
+    // over at all is the platform halves' call (a minute, on Android and
+    // iOS alike)
+    if (fix != null && t <= fix!.t) return;
     final at = LatLng(f['lat']!, f['lon']!);
-    fix = Fix(at, f['accuracy']!, f['t']!.toInt());
+    fix = Fix(at, f['accuracy']!, t);
     state = Locating.on;
     if (_first) {
       _first = false;

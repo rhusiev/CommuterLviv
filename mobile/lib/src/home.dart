@@ -18,7 +18,7 @@ import 'api.dart';
 import 'eta.dart' show clockTime;
 import 'basemap_style.dart';
 import 'follow.dart'
-    show Catch, CatchKind, Progress, Stage, StageKind, replacing;
+    show Catch, CatchKind, Progress, Stage, StageKind;
 import 'legs.dart' show LivePlan, betterPlan, liveRows, samePlan, underWay;
 import 'offline.dart' show OfflineStore, ensureOfflineBundle;
 import 'plan/local.dart';
@@ -64,10 +64,6 @@ const _panelShare = 0.6;
 
 /// The margin a framed line or option keeps from each edge of the map
 const _framePad = 40.0;
-
-/// s between searching again from a fix that is off the walked line, so a fix
-/// every second does not search every second. Chosen, not derived
-const _repathEveryS = 20;
 
 /// A dot in the planner's A/B ring: a place, but neither end of a journey
 const _placeMark = '•';
@@ -142,10 +138,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// written again.
   List<String>? _kept;
 
-  /// When the walked way was last searched again from a stray fix, unix
-  /// seconds (`_repathEveryS`).
-  var _repathedAt = 0;
-
   /// The line open in the Lines tab. It outlives the tab, so leaving and
   /// coming back keeps it.
   int? _route;
@@ -167,6 +159,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// The follower's last progress, and the journey it is of.
   (Journey, Progress)? _reached;
+
+  /// The follower's current progress on every fix, and the last fix it kept.
+  /// `_reached` only moves on a stage change (or a walk fix, which is drawn
+  /// each time), so its astray/passed would read stale through a wait or a
+  /// ride - the refresh recheck reads these instead.
+  Progress? _progressNow;
+  LatLng? _acceptedAt;
   Shapes? _shapes;
   List<int> _drawn = const [];
 
@@ -405,7 +404,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final catalog = await widget.api.catalog();
       // A guest and private mode keep everything on this device: no /api/me,
       // no /api/sets, no pins or places sync.
-      final Sets sets;
+      Sets sets;
       final bool passwordChange;
       if (_local) {
         sets = widget.api.localSets(user: widget.username);
@@ -414,6 +413,57 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final me = await widget.api.me();
         sets = me.sets;
         passwordChange = me.passwordChange;
+        // Guest lists kept on this device are adopted into the account, so
+        // signing in does not make them vanish: uploaded once, then the
+        // guest copy is dropped. A failed adoption keeps the guest copy and
+        // the account's lists, and the next load tries again
+        final guest = widget.api.localSets();
+        final adopt = guestAdoption(sets, guest);
+        if (adopt != null) {
+          try {
+            if (adopt.pins.length != sets.pins.length) {
+              await widget.api.setPins(adopt.pins);
+            }
+            if (adopt.places.length != sets.places.length) {
+              await widget.api.setPlaces(adopt.places);
+            }
+            for (final s in adopt.create) {
+              await widget.api.createSet(s.name, s.routes);
+            }
+            sets = await widget.api.sets();
+            // The guest copy is dropped only once its active set is resolved
+            // too: an uploaded set we cannot find again keeps the copy for
+            // the next load, whose adoption recognizes it by name and routes
+            var resolved = true;
+            if (sets.active == null && guest.active != null) {
+              final held = guest.sets.where((s) => s.id == guest.active).firstOrNull;
+              final uploaded = held == null
+                  ? null
+                  : sets.sets
+                        .where(
+                          (s) =>
+                              isSetVariant(s.name, held.name) &&
+                              s.routes.length == held.routes.length &&
+                              s.routes.every(held.routes.contains),
+                        )
+                        .firstOrNull;
+              if (uploaded != null) {
+                await widget.api.activateSet(uploaded.id);
+                sets = Sets(
+                  sets: sets.sets,
+                  active: uploaded.id,
+                  pins: sets.pins,
+                  places: sets.places,
+                );
+              } else if (held != null) {
+                resolved = false;
+              }
+            }
+            if (resolved) await widget.api.clearLocalSets();
+          } on Object {
+            sets = me.sets;
+          }
+        }
       }
       final active = sets.sets.where((s) => s.id == sets.active).firstOrNull;
       final live = Live(widget.api, onRenewed: _renew)..open();
@@ -838,60 +888,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     setState(() {
       _followed = followed;
       _updatedAt = null;
+      _progressNow = null;
+      _acceptedAt = null;
+      // Following takes the screen: a stop card left open from before would
+      // stack stale over the follow card
+      _stop = null;
+      _place = null;
       _tab = _mapTab;
       _leavePlanner();
     });
     _push();
     unawaited(_here.start(gpsOnly: widget.api.gpsOnly));
     _tracking.start();
-  }
-
-  /// Off the walked line, the journey is searched again from where the device
-  /// is, so the walk to the bus is drawn from here rather than from where it
-  /// began. Asked for by a tap, as every search is: the fix goes to the
-  /// service only when the rider asks. A search that no longer catches the
-  /// same route is not forced on them.
-  Future<void> _repath(int leg) async {
-    final followed = _followed;
-    final here = _here.fix?.point;
-    if (followed == null || here == null) return;
-    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    if (now - _repathedAt < _repathEveryS) return;
-    _repathedAt = now;
-    // Shadow: what the reroute decider says about a tap, before acting on it
-    // exactly as before.
-    replanShadow(
-      ReplanDecider.decide(const ReplanInput(userTap: true)),
-      'repath tap',
-    );
-    if (_live?.connection == Connection.offline) {
-      // Offline the request would fail, so the stored fallback is the
-      // journey: the next departures the plan already carries, if the first
-      // has not left. Silent when the followed way carries no way still
-      // ahead, as a failed search is.
-      final next = offlineFallback(followed.journey, leg, now: now);
-      if (next == null) return;
-      _to = followed.to;
-      _follow(next);
-      return;
-    }
-    final PlanAnswer answer;
-    try {
-      answer = await _finder.plan(
-        here,
-        followed.to,
-        speed: widget.api.walkSpeed,
-        hurry: widget.api.hurrySpeed,
-        timetable: widget.api.useTimetable,
-      );
-    } on Object {
-      return;
-    }
-    if (!mounted || !identical(_followed?.journey, followed.journey)) return;
-    final next = replacing(followed.journey, leg, answer.options);
-    if (next == null) return;
-    _to = followed.to;
-    _follow(next);
   }
 
   /// Follows [next] in place of the journey followed now: the destination and
@@ -904,7 +912,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     unawaited(widget.api.setFollowed(jsonEncode(updated)));
     _forgetCaught();
-    setState(() => _followed = updated);
+    setState(() {
+      _followed = updated;
+      _progressNow = null;
+      _acceptedAt = null;
+    });
     _push();
   }
 
@@ -915,7 +927,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _refreshRoute() async {
     final followed = _followed;
     final reached = _reached;
-    final here = _here.fix;
+    // From the last fix the follower kept, not the latest raw one: a turned-
+    // away jump must not become the origin this search plans from
+    final here = _acceptedAt;
     if (followed == null ||
         reached == null ||
         !_routeRefresh ||
@@ -923,7 +937,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       return;
     }
     if (!identical(reached.$1, followed.journey)) return;
-    final progress = reached.$2;
+    final progress = _progressNow ?? reached.$2;
     final stage = progress.stage;
     if (stage.kind == StageKind.arrived) return;
     // A fix on a vehicle whose id is not known reads as a point on the street
@@ -943,11 +957,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ).lastOrNull?.arr ??
         followed.journey.arr;
+    // Broken as the search starts: off the way, past the stop, or a ride
+    // missed. The searched answer is adopted outright only while the plan
+    // is still broken when the search returns - a jump of the GPS that has
+    // cleared by then must not move the rider to another vehicle
+    final broken =
+        _caught.kind == CatchKind.missed || progress.passed || progress.astray;
     _refreshing = true;
     final PlanAnswer answer;
     try {
       answer = await _finder.plan(
-        veh == null ? here!.point : null,
+        veh == null ? here : null,
         followed.to,
         aboard: veh == null
             ? null
@@ -963,20 +983,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     _refreshing = false;
     if (!mounted || !identical(_followed?.journey, followed.journey)) return;
-    if (_reached?.$2.stage != stage) return;
-    final next = betterPlan(
-      arrive,
-      answer.options,
-      _caught.kind == CatchKind.missed || progress.passed || progress.astray,
-    );
+    if (_progressNow?.stage != stage) return;
+    if (broken &&
+        _caught.kind != CatchKind.missed &&
+        !(_progressNow?.passed ?? false) &&
+        !(_progressNow?.astray ?? false)) {
+      return;
+    }
+    final next = betterPlan(arrive, answer.options, broken);
     // Shadow: what the decider says about the searched answer, before acting
     // on it exactly as before.
     replanShadow(
       ReplanDecider.adopt(
-        broken:
-            _caught.kind == CatchKind.missed ||
-            progress.passed ||
-            progress.astray,
+        broken: broken,
         bestArr: next?.arr,
         currentArr: arrive,
         same: next == null || samePlan(next, followed.journey),
@@ -993,6 +1012,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     setState(() {
       _followed = null;
       _updatedAt = null;
+      _progressNow = null;
+      _acceptedAt = null;
     });
     unawaited(widget.api.setFollowed(null));
     _tracking.stop();
@@ -1025,6 +1046,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _searchAgain(Stage stage) {
     final followed = _followed;
     if (followed == null) return;
+    // Shadow: what the reroute decider says about a tap asking for other ways
+    replanShadow(
+      ReplanDecider.decide(const ReplanInput(userTap: true)),
+      'search tap',
+    );
     final veh = stage.kind == StageKind.ride ? stage.veh : null;
     setState(() {
       _to = followed.to;
@@ -1404,6 +1430,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _place = at;
     });
     _fly(at);
+    final stop =
+        _catalog?.stops.indexWhere(
+          (s) =>
+              (s.lat - at.latitude).abs() < 0.0001 &&
+              (s.lon - at.longitude).abs() < 0.0001,
+        ) ??
+        -1;
     showFloatingSheet<void>(
       context,
       (_) => PlaceCard(
@@ -1415,6 +1448,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           Navigator.pop(context);
           _planTo(name, at);
         },
+        onStop: stop < 0
+            ? null
+            : () {
+                Navigator.pop(context);
+                _openStop(stop, fly: true);
+              },
       ),
     ).whenComplete(() {
       if (mounted) setState(() => _place = null);
@@ -1484,6 +1523,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         setState(() => _blur = on);
         unawaited(widget.api.setBlur(on));
       },
+      privateMode: widget.api.searchMode == SearchMode.private,
     ),
     scrollControlled: true,
   );
@@ -1825,7 +1865,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 stage: _followed!.stage,
                 away: _followAway,
                 onMoved: _moved,
-                onProgress: (progress) {
+                onProgress: (progress, acceptedAt) {
+                  _progressNow = progress;
+                  if (acceptedAt != null) _acceptedAt = acceptedAt;
                   final was = _reached?.$1 == _following
                       ? _reached?.$2.stage
                       : null;
@@ -1840,7 +1882,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   }
                 },
                 onSearch: _searchAgain,
-                onRebuild: (stage) => unawaited(_repath(stage.leg)),
+                onRebuild: _searchAgain,
                 onCaught: (caught) {
                   _caught = caught;
                   if (caught.kind == CatchKind.missed) _refreshMissed = true;

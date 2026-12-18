@@ -182,6 +182,10 @@ const _maxAccuracyM = 50.0;
 /// Close enough to a stop or the door to be at it
 const _arriveM = 40.0;
 
+/// Fixes in a row within [_arriveM] of a walk's end before the walk counts as
+/// arrived there, so one jump onto the stop is not arriving
+const _arriveFixes = 2;
+
 /// How far from a leg's line a fix on it can still land
 const _onLineM = 50.0;
 
@@ -190,6 +194,12 @@ const _astrayM = 100.0;
 
 /// A brisk walk or a jog, but no vehicle in motion
 const _walkMaxMps = 2.5;
+
+/// Faster than any vehicle in the city moves: two fixes this far apart in the
+/// time between them, beyond what their reported errors explain, are a jump
+/// of the GPS, not travel. Chosen, not derived: the fastest vehicles run
+/// near 19 m/s, and the errors of both fixes are added on top
+const _maxPlausibleMps = 25.0;
 
 /// Ridden this far along the line, faster than walking, is boarded
 const _boardM = 100.0;
@@ -219,6 +229,10 @@ const _alightS = 15;
 
 /// This far beyond the stop, faster than walking, is carried past it
 const _passedM = 150.0;
+
+/// Fixes in a row past the stop before it is said, so one jump beyond it is
+/// not being carried past
+const _passedFixes = 3;
 
 /// Where a ride does not say which stops it calls at, this close to the stop
 /// to get off at is getting ready for it. Chosen, not derived: about a stop's
@@ -281,45 +295,18 @@ class _Line {
 }
 
 class _Sample {
-  _Sample(this.t, this.at, this.seen);
+  _Sample(this.t, this.at, this.acc, this.seen);
 
   final int t;
   final _XY at;
+
+  /// The fix's reported error, metres
+  final double acc;
   final List<({int id, int route, _XY at})> seen;
 }
 
 /// Every leg must carry its line; an older service sends none
 bool followable(Journey j) => j.legs.every((l) => l.pts.isNotEmpty);
-
-/// The option of [options] to follow in place of [journey] after a fix off the
-/// walked line put the device somewhere else: the one still catching the route
-/// [journey] was going to ride from [leg] on, so the way to that bus is rebuilt
-/// while the bus itself is kept. A journey with no ride left is replaced by one
-/// that rides nothing. Null when none does - another bus is the rider's choice,
-/// not a repair.
-Journey? replacing(Journey journey, int leg, List<Journey> options) {
-  final route = _ridingNext(journey.legs, leg);
-  for (final option in options) {
-    final first = _firstRide(option.legs);
-    if (route == null ? first == null : first?.route == route) return option;
-  }
-  return null;
-}
-
-/// The route the first ride from [leg] on runs, or null walking all the way
-int? _ridingNext(List<Leg> legs, int leg) {
-  for (final l in legs.skip(leg)) {
-    if (l.kind == 'ride') return l.route;
-  }
-  return null;
-}
-
-Leg? _firstRide(List<Leg> legs) {
-  for (final l in legs) {
-    if (l.kind == 'ride') return l;
-  }
-  return null;
-}
 
 /// A journey begun on board starts on its ride, the rest walking or waiting
 Stage start(Journey j) {
@@ -373,11 +360,23 @@ class Follower {
   /// Fixes in a row the ridden vehicle has been out of step
   var _misses = 0;
 
+  /// Fixes in a row past the stop, and within [_arriveM] of a walk's end
+  var _passedRun = 0;
+  var _arriveRun = 0;
+
+  /// The ridden vehicle kept pace with the latest fix
+  var _inStep = false;
+
   /// Got within [_arriveM] of the ride's last stop
   var _reached = false;
   late Progress _last;
 
   Progress get progress => _last;
+
+  /// When the last kept fix was taken, ms; -1 before any. A fix turned away
+  /// (vague, older, or no travel explains it) does not move this, so callers
+  /// handing fixes on to a search can tell the kept ones from the rest.
+  int get lastT => _history.isEmpty ? -1 : _now.t;
 
   _Sample get _now => _history.last;
 
@@ -433,15 +432,27 @@ class Follower {
 
   /// Takes a fix and the vehicles drawn at its time, and says where on the
   /// journey that puts the device. A vague fix changes nothing, and nor does
-  /// one older than the last: a phone's two sources of fixes interleave.
+  /// one older than the last: a phone's two sources of fixes interleave. Nor
+  /// does one no travel explains: after the screen locks the GPS reacquires
+  /// by wandering, and a fix hundreds of metres from the last in a couple of
+  /// seconds is that wander, not the rider moving.
   Progress update(Fix fix, List<Seen> vehicles) {
     if (fix.accuracy > _maxAccuracyM ||
         _stage.kind == StageKind.arrived ||
         (_history.isNotEmpty && fix.t <= _now.t)) {
       return _last;
     }
+    final at = _at(fix.lat, fix.lon);
+    if (_history.isNotEmpty) {
+      final last = _now;
+      final took = (fix.t - last.t) / 1000;
+      if (_dist(at, last.at) >
+          _maxPlausibleMps * took + fix.accuracy + last.acc) {
+        return _last;
+      }
+    }
     _history.add(
-      _Sample(fix.t, _at(fix.lat, fix.lon), [
+      _Sample(fix.t, at, fix.accuracy, [
         for (final v in vehicles)
           if (_routes.contains(v.route))
             (id: v.id, route: v.route, at: _at(v.lat, v.lon)),
@@ -451,16 +462,25 @@ class Follower {
       for (final h in _history)
         if (fix.t - h.t <= _historyMs) h,
     ];
-    var passed = false;
+    // Nothing kept but this fix: an older one proves nothing about what the
+    // fixes say now, across a lock or a closed app
+    if (_history.length == 1) {
+      _misses = 0;
+      _passedRun = 0;
+      _arriveRun = 0;
+      _inStep = false;
+    }
+    var rawPassed = false;
     switch (_stage.kind) {
       case StageKind.walk:
-        passed = _walk(_stage.leg);
+        rawPassed = _walk(_stage.leg);
       case StageKind.wait:
         _board(_stage.leg);
       case StageKind.ride || StageKind.arrived:
-        passed = _ride(_stage.leg, _stage.veh);
+        rawPassed = _ride(_stage.leg, _stage.veh);
     }
-    return _last = _report(passed);
+    _passedRun = rawPassed ? _passedRun + 1 : 0;
+    return _last = _report(_passedRun >= _passedFixes);
   }
 
   Progress _report(bool passed) {
@@ -474,13 +494,42 @@ class Follower {
       );
     }
     final line = _lines[_stage.leg];
-    final p = line.project(_now.at);
+    // The last three fixes, medianed: one jump among them moves neither how
+    // far is left nor whether the device is off the line; two in a row do.
+    // Waiting, off the line is off the boarding stop itself: walking away
+    // along the ride's line keeps the projection on it while leaving the
+    // vehicle behind
+    final recent = _history.skip(math.max(0, _history.length - 3));
+    final near = [for (final h in recent) line.project(h.at)];
+    final s = _median([for (final p in near) p.s]);
+    final off = _stage.kind == StageKind.wait && line.xy.isNotEmpty
+        ? _median([for (final h in recent) _dist(h.at, line.xy.first)])
+        : _median([for (final p in near) p.off]);
+    // On a vehicle keeping pace with the fixes the rider is where it is,
+    // however far a straying fix lands from the line. A walk of no length -
+    // planned from the boarding stop itself - cannot be strayed from: the
+    // rider is simply not at the stop yet, however far off that point is
+    final degenerate =
+        _stage.kind == StageKind.walk && line.length <= _arriveM;
+    final astray =
+        off > _astrayM &&
+        !(_stage.kind == StageKind.ride && _inStep) &&
+        !degenerate;
     return Progress(
       stage: _stage,
-      left: math.max(0, line.length - p.s),
-      astray: p.off > _astrayM,
+      // Off the line the metres left on the planned line say nothing about
+      // the way from here: left is to the leg's end from the latest fix.
+      // The same on a walk of no length, whose planned metres left are 0
+      // however far the stop still is
+      left:
+          (astray || degenerate) &&
+              _stage.kind != StageKind.wait &&
+              line.xy.isNotEmpty
+          ? _dist(_now.at, line.end)
+          : math.max(0, line.length - s),
+      astray: astray,
       passed: passed,
-      soon: _stage.kind == StageKind.ride && p.s >= _ready[_stage.leg],
+      soon: _stage.kind == StageKind.ride && s >= _ready[_stage.leg],
     );
   }
 
@@ -490,6 +539,9 @@ class Follower {
     // walk to a stop may already be the ride from it
     if (stage.kind != StageKind.wait) _history = [_now];
     _misses = 0;
+    _passedRun = 0;
+    _arriveRun = 0;
+    _inStep = false;
     _reached = false;
   }
 
@@ -507,9 +559,15 @@ class Follower {
     // came within [_arriveM] of it
     if (ride && _board(i + 1)) return false;
     if (_dist(_now.at, _lines[i].end) <= _arriveM) {
-      _go(_next(i));
+      // A walk of no length arrives on one fix: the plausibility gate has
+      // already turned away a jump onto the stop, and waiting for a second
+      // fix that a stationary phone may not send would strand the card on
+      // "walk 0 m" at the stop it is already at
+      final needed = _lines[i].length <= _arriveM ? 1 : _arriveFixes;
+      if (++_arriveRun >= needed) _go(_next(i));
       return false;
     }
+    _arriveRun = 0;
     return i > 0 && _legs[i - 1].kind == 'ride' && _brisk(i);
   }
 
@@ -587,6 +645,7 @@ class Follower {
         v != null &&
         v.route == _legs[i].route &&
         (line.project(v.at).s - here).abs() <= _matchM;
+    _inStep = inStep;
     _misses = inStep ? 0 : _misses + 1;
     if (_misses >= _lostFixes) {
       _stage = Stage(StageKind.ride, i, _pace(line, _legs[i], _history));
@@ -697,6 +756,11 @@ class Watch {
   /// A worse word than the one said, and since when it has held
   ({CatchKind kind, int leg, double since})? _coming;
 
+  /// A better word than a said missed, and since when it has held: a missed
+  /// word clears only once the better one has held, or a jumpy prediction
+  /// would flicker it in and out with no change in the journey
+  ({CatchKind kind, int leg, double since})? _better;
+
   /// [reach] is the follower's answer at [stage], [now] unix seconds
   Catch update(Reach? reach, Stage stage, double now) {
     final said = _said;
@@ -709,9 +773,13 @@ class Watch {
           stage.leg == said.leg;
       _said = missed ? said : _ok;
       _coming = null;
+      _better = null;
       return _said;
     }
-    if (said.kind != CatchKind.ok && said.leg != reach.leg) _said = _ok;
+    if (said.kind != CatchKind.ok && said.leg != reach.leg) {
+      _said = _ok;
+      _better = null;
+    }
     final kind = judge(reach);
     final kmh = kind == CatchKind.hurry
         ? needKmh(reach.walk, reach.from, reach.dep, now)
@@ -719,9 +787,20 @@ class Watch {
     final word = kind == CatchKind.ok
         ? _ok
         : Catch(kind, reach.leg, reach.dep, stage.kind == StageKind.ride, kmh);
+    if (_said.kind == CatchKind.missed &&
+        _said.leg == reach.leg &&
+        kind.index < CatchKind.missed.index) {
+      final better = _better;
+      if (better == null || better.kind != kind || better.leg != reach.leg) {
+        _better = (kind: kind, leg: reach.leg, since: now);
+      }
+      if (now - _better!.since < _holdS) return _said;
+      _better = null;
+    }
     if (kind.index <= _said.kind.index) {
       _said = word;
       _coming = null;
+      _better = null;
       return word;
     }
     final coming = _coming;
@@ -731,6 +810,7 @@ class Watch {
     if (now - _coming!.since >= _holdS || reach.dep - now <= _nearS) {
       _said = word;
       _coming = null;
+      _better = null;
     }
     return _said;
   }

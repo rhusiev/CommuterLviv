@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 
 /** A round button that opens a panel beneath it; a click anywhere else closes
@@ -21,6 +21,14 @@ export function Menu({
   onToggle: (open: boolean) => void;
   children: ReactNode;
 }) {
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onToggle(false);
+    };
+    document.addEventListener("keydown", off);
+    return () => document.removeEventListener("keydown", off);
+  }, [open, onToggle]);
   return (
     <>
       <button

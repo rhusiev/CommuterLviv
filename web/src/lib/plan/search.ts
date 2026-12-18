@@ -102,7 +102,16 @@ function walkThrough(
 ): { walked: number | null; seen: Float64Array; here: Spot | null } {
   const start = walk.attach(origin[0], origin[1]);
   const goal = walk.attach(dest[0], dest[1]);
-  const ends = goal ? goal.ends() : [];
+  if (!start || !goal) {
+    // An end off the footpath graph (nothing within attach reach - a GPS
+    // fix past the last mapped path, say): the only way on foot is the
+    // straight line there, which the drawn walk already is when no graph
+    // joins the ends. Offer just that, bounded as a walk through is,
+    // rather than no journey at all for a point a road's width away.
+    const straight = walk.flat(metres(origin[0], origin[1], dest[0], dest[1]));
+    return { walked: straight <= ceiling ? straight : null, seen: walk.reach([], 0), here: start };
+  }
+  const ends = goal.ends();
   const direct = start && goal ? start.along(goal) : Infinity;
   let limit = Math.max(walk.flat(metres(origin[0], origin[1], dest[0], dest[1])) * DETOUR, FIRST_WALK);
   for (;;) {

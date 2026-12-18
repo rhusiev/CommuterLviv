@@ -74,8 +74,9 @@ def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
         if trip is None:
             return []
         u, start = int(trip.stops[0]), float(trip.times[0])
-        walked, *_ = _walk_through(walk, (float(tt.lat[u]), float(tt.lon[u])),
+        raw_walked, *_ = _walk_through(walk, (float(tt.lat[u]), float(tt.lon[u])),
                                   dest)
+        walked = raw_walked
     else:
         trip, start = None, now
         walked, seen, here = _walk_through(walk, origin, dest)
@@ -88,6 +89,10 @@ def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
         walked = None if walked is None else walked + start - now
     there = walk.attach(*dest)
     egress = _at_stops(_reach(walk, there, limit), transfers.stands, limit, there)
+    if trip is not None and there is None and raw_walked is not None:
+        # The destination is off the footpaths: ride to the next stop and
+        # walk there straight, as `_off_first` egresses to any other stop
+        egress = {u: raw_walked}
     if not access or not egress:
         return [] if trip else _only_walking(walked, now)
 
@@ -140,6 +145,14 @@ def _walk_through(walk, origin, dest, ceiling=LONGEST_WALK):
     walk the whole city.
     """
     start, goal = walk.attach(*origin), walk.attach(*dest)
+    if start is None or goal is None:
+        # An end off the footpath graph (nothing within attach reach - a
+        # GPS fix past the last mapped path, say): the only way on foot is
+        # the straight line there, which `path` already draws when no graph
+        # joins the ends. Offer just that, bounded as a walk through is,
+        # rather than no journey at all for a point a road's width away.
+        straight = walk.flat(footpaths.metres(*origin, *dest))
+        return (straight if straight <= ceiling else None), _reach(walk, None, 0), start
     ends = goal.ends() if goal else []
     direct = start.along(goal) if start and goal else math.inf
     limit = max(walk.flat(footpaths.metres(*origin, *dest)) * DETOUR, FIRST_WALK)
