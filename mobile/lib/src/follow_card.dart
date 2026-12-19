@@ -44,7 +44,6 @@ const _clockWidth = 118.0;
 
 /// How long the card says the route was updated
 
-
 /// Follows [journey] from [here]'s fixes for as long as it is mounted. The
 /// fixes go nowhere but the follower.
 class FollowCard extends StatefulWidget {
@@ -334,6 +333,15 @@ class _FollowCardState extends State<FollowCard> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // The steps stand above the header row, so unfolding them does
+              // not push the End button up out of thumb reach
+              if (_steps)
+                _Steps(
+                  catalog: widget.catalog,
+                  journey: widget.journey,
+                  live: widget.live,
+                  progress: progress,
+                ),
               Row(
                 children: [
                   Expanded(
@@ -375,15 +383,11 @@ class _FollowCardState extends State<FollowCard> {
                           onPressed: widget.onEnd,
                           child: Text(txt.endFollow),
                         )
-                      : TextButton(
-                          onPressed: _end,
-                          child: Text(txt.endFollow),
-                        ),
+                      : TextButton(onPressed: _end, child: Text(txt.endFollow)),
                 ],
               ),
               if (!done &&
-                  ((progress?.astray ?? false) ||
-                      (progress?.passed ?? false)))
+                  ((progress?.astray ?? false) || (progress?.passed ?? false)))
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(
@@ -397,11 +401,32 @@ class _FollowCardState extends State<FollowCard> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: InkWell(
-                    onTap: () =>
-                        setState(() => _seenUpdate = widget.updatedAt),
-                    child: Text(
-                      txt.journeyUpdated,
-                      style: const TextStyle(color: Colors.green, fontSize: 12),
+                    onTap: () => setState(() => _seenUpdate = widget.updatedAt),
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.green.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.update,
+                            size: 16,
+                            color: Colors.green,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            txt.journeyUpdated,
+                            style: const TextStyle(color: Colors.green),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -416,13 +441,6 @@ class _FollowCardState extends State<FollowCard> {
                       ? txt.findAnother
                       : null,
                   onTap: () => widget.onSearch(_follower.progress.stage),
-                ),
-              if (_steps)
-                _Steps(
-                  catalog: widget.catalog,
-                  journey: widget.journey,
-                  live: widget.live,
-                  progress: progress,
                 ),
             ],
           ),
@@ -550,7 +568,7 @@ _Said _say(Catalog catalog, Journey journey, Live live, Progress progress) {
       ? (when == null ? null : txt.dueIn(countdown(when.t)))
       : [
           txt.toGo(_distance(progress.left)),
-          if (walkArr != null) clockTime(walkArr),
+          if (walkArr != null) stampTime(walkArr),
           if (when != null) countdown(when.t),
         ].join(' · ');
   return progress.passed

@@ -151,6 +151,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text(txt.unpin));
     await tester.pumpAndSettle();
+    // Deleting asks first, as on the web
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text(txt.delete),
+      ),
+    );
+    await tester.pumpAndSettle();
     expect(heard.pins, isEmpty);
   });
 

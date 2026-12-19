@@ -59,7 +59,7 @@ const TAG_H = 18;
 const TAG_LIFT = 10;
 /** Where the map comes in to on a place it is sent to, close enough to read the
  * streets around it */
-const NEAR_ZOOM = 16;
+const NEAR_ZOOM = 14;
 const FLY_SPEED = 1.6;
 
 const HIT = 14;

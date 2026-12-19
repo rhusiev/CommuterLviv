@@ -36,6 +36,27 @@ export function holdTimetable(on: boolean) {
   }
 }
 
+const leaveAtKey = "commuterlviv.leaveAt";
+
+/** The leave time held over a reload, unix seconds, or null for now */
+export function heldLeaveAt(): number | null {
+  try {
+    const kept = Number(localStorage.getItem(leaveAtKey));
+    return Number.isFinite(kept) && kept > 0 ? kept : null;
+  } catch {
+    return null;
+  }
+}
+
+export function holdLeaveAt(at: number | null) {
+  try {
+    if (at === null) localStorage.removeItem(leaveAtKey);
+    else localStorage.setItem(leaveAtKey, String(at));
+  } catch {
+    // the time simply will not survive a reload
+  }
+}
+
 /** Whether a search also offers ways another beats only narrowly */
 export const heldClose = () => loadFlag(closeKey);
 export const holdClose = (on: boolean) => saveFlag(closeKey, on);

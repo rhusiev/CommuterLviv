@@ -26,22 +26,35 @@ Future<T?> showFloatingSheet<T>(
   // A scroll-controlled sheet may grow to the full height, under the status bar
   useSafeArea: true,
   backgroundColor: Colors.transparent,
-  builder: (context) => Padding(
-    padding: const EdgeInsets.all(floatingGap),
-    child: Material(
-      color: panel,
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(panelRadius),
-        side: const BorderSide(color: hair),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const _Handle(),
-          Flexible(child: builder(context)),
-        ],
+  builder: (context) => GestureDetector(
+    // Taps on the sheet's own padding dismiss it: the barrier behind a
+    // full-height sheet never sees them, and Back alone is no discoverable way out
+    behavior: HitTestBehavior.translucent,
+    onTap: () => Navigator.pop(context),
+    child: Padding(
+      padding: const EdgeInsets.all(floatingGap),
+      // Never the full height: a strip of the dimmed barrier stays tappable
+      // to dismiss, which a full-height sheet would swallow
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+        ),
+        child: Material(
+          color: panel,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(panelRadius),
+            side: const BorderSide(color: hair),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const _Handle(),
+              Flexible(child: builder(context)),
+            ],
+          ),
+        ),
       ),
     ),
   ),
@@ -137,7 +150,26 @@ Future<void> manage(
     ),
   );
   if (what == 'rename') await onRename!();
-  if (what == 'delete') await onDelete();
+  if (what == 'delete') {
+    if (!context.mounted) return;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(deleteLabel ?? txt.delete),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(txt.cancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(txt.delete),
+          ),
+        ],
+      ),
+    );
+    if (yes ?? false) await onDelete();
+  }
 }
 
 class _Handle extends StatelessWidget {
@@ -372,6 +404,28 @@ class _AccountSheetState extends State<AccountSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (widget.guest)
+              ListTile(
+                leading: const Icon(Icons.person_outline),
+                title: Text(txt.guest),
+                subtitle: Text(txt.guestHint),
+              ),
+            const Divider(height: 1),
+            if (widget.guest)
+              ListTile(
+                leading: const Icon(Icons.login),
+                title: Text(txt.signIn),
+                onTap: widget.onSignIn,
+              )
+            else
+              ListTile(
+                leading: Icon(Icons.logout, color: colours.error),
+                title: Text(
+                  txt.signOut,
+                  style: TextStyle(color: colours.error),
+                ),
+                onTap: widget.onOut,
+              ),
             SwitchListTile(
               secondary: const Icon(Icons.privacy_tip_outlined),
               title: Text(txt.privateMode),
@@ -382,12 +436,6 @@ class _AccountSheetState extends State<AccountSheet> {
                 widget.onPrivateMode(on);
               },
             ),
-            if (widget.guest)
-              ListTile(
-                leading: const Icon(Icons.person_outline),
-                title: Text(txt.guest),
-                subtitle: Text(txt.guestHint),
-              ),
             // The pack the private map draws from: once held, said so; until
             // then, fetched here. Nowhere else draws from it.
             if (widget.privateMode)
@@ -501,22 +549,6 @@ class _AccountSheetState extends State<AccountSheet> {
                 leading: const Icon(Icons.password),
                 title: Text(txt.changePassword),
                 onTap: onPassword,
-              ),
-            const Divider(height: 1),
-            if (widget.guest)
-              ListTile(
-                leading: const Icon(Icons.login),
-                title: Text(txt.signIn),
-                onTap: widget.onSignIn,
-              )
-            else
-              ListTile(
-                leading: Icon(Icons.logout, color: colours.error),
-                title: Text(
-                  txt.signOut,
-                  style: TextStyle(color: colours.error),
-                ),
-                onTap: widget.onOut,
               ),
           ],
         ),

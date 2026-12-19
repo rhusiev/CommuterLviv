@@ -21,10 +21,14 @@ const _pans = {
 };
 
 class Tracking {
-  Tracking(this.map, this.here);
+  Tracking(this.map, this.here, {this.ready});
 
   final MapController map;
   final Here here;
+
+  /// Whether the map widget is rendered: moving its controller before that
+  /// throws, so a fix arriving early waits for the next one
+  final bool Function()? ready;
 
   StreamSubscription<MapEvent>? _events;
   bool _held = false;
@@ -58,7 +62,9 @@ class Tracking {
 
   void _centre() {
     final at = here.fix?.point;
-    if (_held && at != null) map.move(at, map.camera.zoom);
+    if (_held && at != null && (ready?.call() ?? true)) {
+      map.move(at, map.camera.zoom);
+    }
   }
 }
 
@@ -69,9 +75,12 @@ const _vehicleStep = Duration(milliseconds: 100);
 /// The camera keeping to one vehicle, from its card, until a pan lets go of it
 /// or [stop] is called.
 class VehicleTracking {
-  VehicleTracking(this.map, this.live);
+  VehicleTracking(this.map, this.live, {this.ready});
 
   final MapController map;
+
+  /// Whether the map widget is rendered, as in [Tracking.ready]
+  final bool Function()? ready;
 
   /// Read each step: a renewed city brings a new one
   final Live? Function() live;
@@ -102,6 +111,7 @@ class VehicleTracking {
   }
 
   void _centre() {
+    if (ready?.call() == false) return;
     final now = live();
     final v = now?.vehicles[_veh];
     if (now == null || v == null) return;

@@ -13,6 +13,7 @@ import type { Shapes } from "./types";
  * is called again on `styledata`. */
 
 const TRAFFIC = "commuterlviv-traffic";
+const TRAFFIC_CASE = "commuterlviv-traffic-case";
 const DIR = "commuterlviv-dir";
 const CHEVRON = "commuterlviv-chevron";
 
@@ -127,7 +128,23 @@ export function sync(map: MapLibre, state: State) {
     map.addImage(CHEVRON, chevron(ink(state.dark).nub), { pixelRatio: 2 });
   }
 
-  // Added in one pass, so traffic stays under the route it might be read with
+  // Added in one pass, so traffic stays under the route it might be read
+  // with. Its casing goes first: traffic reads as thick outlined ribbons
+  // beside the thinner route lines, whose colours the ramp shares
+  if (!map.getLayer(TRAFFIC_CASE)) {
+    map.addLayer({
+      id: TRAFFIC_CASE,
+      type: "line",
+      source: TRAFFIC,
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 6, 16, 11],
+        "line-offset": ["interpolate", ["linear"], ["zoom"], 11, 1.5, 16, 4],
+        "line-color": "#000000",
+        "line-opacity": 0.35,
+      },
+    });
+  }
   if (!map.getLayer(TRAFFIC)) {
     map.addLayer({
       id: TRAFFIC,

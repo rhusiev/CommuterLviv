@@ -10,10 +10,19 @@ import 'server_dialog.dart';
 import 'strings.dart';
 
 class SignInScreen extends StatefulWidget {
-  const SignInScreen({super.key, required this.api, required this.onIn});
+  const SignInScreen({
+    super.key,
+    required this.api,
+    required this.onIn,
+    this.pushed = false,
+  });
 
   final Api api;
   final void Function(String username) onIn;
+
+  /// Pushed over a home that stays beneath it, rather than the entry gate:
+  /// Back and the close button then return there instead of leaving the app
+  final bool pushed;
 
   @override
   State<SignInScreen> createState() => _SignInScreenState();
@@ -108,6 +117,15 @@ class _SignInScreenState extends State<SignInScreen> {
         if (!didPop) setState(() => _joining = false);
       },
       child: Scaffold(
+        appBar: widget.pushed
+            ? AppBar(
+                leading: IconButton(
+                  icon: const Icon(Icons.arrow_back),
+                  tooltip: MaterialLocalizations.of(context).closeButtonLabel,
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              )
+            : null,
         body: SafeArea(
           child: Center(
             child: SingleChildScrollView(

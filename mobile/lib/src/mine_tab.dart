@@ -385,9 +385,20 @@ class _Row extends StatelessWidget {
     subtitle: Text(under, overflow: TextOverflow.ellipsis),
     onTap: onTap,
     onLongPress: () => manage(context, onRename: onRename, onDelete: onDelete),
-    trailing: ReorderableDragStartListener(
-      index: index,
-      child: const Icon(Icons.drag_handle),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          icon: const Icon(Icons.more_vert),
+          tooltip: txt.moreActions,
+          onPressed: () =>
+              manage(context, onRename: onRename, onDelete: onDelete),
+        ),
+        ReorderableDragStartListener(
+          index: index,
+          child: const Icon(Icons.drag_handle),
+        ),
+      ],
     ),
   );
 }

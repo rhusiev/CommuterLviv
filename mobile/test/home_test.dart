@@ -747,7 +747,9 @@ void main() {
 
     await tester.tap(find.text(txt.lines));
     await tester.pump(_open);
-    await tester.tap(find.byIcon(Icons.chevron_right));
+    // Below the centre: the private note pill still covers the row's top
+    final chevron = tester.getCenter(find.byIcon(Icons.chevron_right));
+    await tester.tapAt(chevron + const Offset(0, 8));
     await pumpUntil(tester, () => tester.any(find.text(_lineStop(0))));
     await tester.tap(find.text(_lineStop(0)));
     await tester.pump();

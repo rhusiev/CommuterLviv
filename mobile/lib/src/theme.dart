@@ -23,8 +23,10 @@ const floatingGap = 12.0;
 const topBarHeight = 48.0;
 const tabBarHeight = 52.0;
 
+/// Clear of the top bar: the title pill and the search row it stacks over in
+/// the bar's own height, plus the gap under it
 double floatingTop(BuildContext context) =>
-    MediaQuery.paddingOf(context).top + topBarHeight + floatingGap * 2;
+    MediaQuery.paddingOf(context).top + topBarHeight + 44 + floatingGap * 2;
 
 double floatingBottom(BuildContext context) =>
     MediaQuery.paddingOf(context).bottom + tabBarHeight + floatingGap * 2;

@@ -288,6 +288,9 @@ void main() {
     tester,
   ) async {
     await pump(tester, prefs: {'commuterlviv.walk': 7.5});
+    // The pace lives in the Filters card now, with the other kept settings
+    await tester.tap(find.byIcon(Icons.tune));
+    await tester.pump();
     expect(find.text(txt.kmh(7.5)), findsOneWidget);
 
     await tester.tap(find.byTooltip(txt.faster));
@@ -306,6 +309,8 @@ void main() {
     tester,
   ) async {
     await pump(tester, prefs: {'commuterlviv.walk': 30.0});
+    await tester.tap(find.byIcon(Icons.tune));
+    await tester.pump();
     expect(find.text(txt.kmh(walkKmh.usual)), findsOneWidget);
   });
 
@@ -353,10 +358,8 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.tune));
     await tester.pumpAndSettle();
-    // The menu item takes the tap as a whole, not through its label
-    await tester.tap(
-      find.widgetWithText(CheckedPopupMenuItem<Object>, txt.kinds['tram']!),
-    );
+    // The chip takes the tap as a whole, not through its label
+    await tester.tap(find.widgetWithText(FilterChip, txt.kinds['tram']!));
     await pumpUntil(tester, () => asked.length == 2);
 
     expect(asked.last.queryParameters['avoid'], 'tram');

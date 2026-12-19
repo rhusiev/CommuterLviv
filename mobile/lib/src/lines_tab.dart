@@ -184,37 +184,53 @@ class _LinesTabState extends State<LinesTab> {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.here,
-    builder: (context, _) => ListView(
-      // The bar and the tab pill float over this list, so the ends need
-      // clearance
-      padding: EdgeInsets.fromLTRB(
-        16,
-        floatingTop(context),
-        16,
-        floatingBottom(context),
-      ),
+    builder: (context, _) => Column(
       children: [
-        _toolbar(context),
-        if (_failed case final failed?)
-          Text(
-            failed,
-            style: material.Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: material.Theme.of(context).colorScheme.error),
-          ),
-        const SizedBox(height: 6),
-        TextField(
-          onChanged: (v) => setState(() => _query = v),
-          decoration: InputDecoration(
-            prefixIcon: const Icon(Icons.search),
-            hintText: txt.filterRoutes,
+        Padding(
+          padding: EdgeInsets.fromLTRB(16, floatingTop(context), 16, 0),
+          child: Column(
+            children: [
+              _toolbar(context),
+              if (_failed case final failed?)
+                Text(
+                  failed,
+                  style: material.Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(
+                        color: material.Theme.of(context).colorScheme.error,
+                      ),
+                ),
+            ],
           ),
         ),
-        const SizedBox(height: 6),
-        _narrowing(),
-        ..._recent(context),
-        const SizedBox(height: 12),
-        if (_why() case final why?) _Note(why),
-        _grid(),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              ..._recent(context),
+              const SizedBox(height: 12),
+              if (_why() case final why?) _Note(why),
+              _grid(),
+            ],
+          ),
+        ),
+        // The filter sits just above the tab bar, where the thumb is; the
+        // toolbar it narrows stays at the top with the rare actions
+        Padding(
+          padding: EdgeInsets.fromLTRB(16, 6, 16, floatingBottom(context)),
+          child: Column(
+            children: [
+              TextField(
+                onChanged: (v) => setState(() => _query = v),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: txt.filterRoutes,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Align(alignment: Alignment.centerLeft, child: _narrowing()),
+            ],
+          ),
+        ),
       ],
     ),
   );
@@ -281,25 +297,28 @@ class _LinesTabState extends State<LinesTab> {
     final total = widget.catalog.routes.length;
     final n = widget.picked.length;
     final sets = widget.sets?.sets ?? const <RouteSet>[];
-    return Row(
-      children: [
-        Tooltip(
-          message: n == 0 ? txt.watchAll : txt.watchNone,
-          child: Checkbox(
-            tristate: true,
-            value: n == 0 ? false : (n == total ? true : null),
-            onChanged: (_) => _guard(() => _pick(n == 0)),
+    return InkWell(
+      onTap: () => _guard(() => _pick(n == 0)),
+      child: Row(
+        children: [
+          Tooltip(
+            message: n == 0 ? txt.watchAll : txt.watchNone,
+            child: Checkbox(
+              tristate: true,
+              value: n == 0 ? false : (n == total ? true : null),
+              onChanged: (_) => _guard(() => _pick(n == 0)),
+            ),
           ),
-        ),
-        Expanded(
-          child: Text(
-            txt.onMapOf(n, total),
-            style: material.Theme.of(context).textTheme.labelLarge,
+          Expanded(
+            child: Text(
+              txt.onMapOf(n, total),
+              style: material.Theme.of(context).textTheme.labelLarge,
+            ),
           ),
-        ),
-        if (sets.isNotEmpty) _setPicker(sets),
-        _setMenu(),
-      ],
+          if (sets.isNotEmpty) _setPicker(sets),
+          _setMenu(),
+        ],
+      ),
     );
   }
 

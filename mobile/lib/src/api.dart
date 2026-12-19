@@ -621,6 +621,39 @@ class Api {
 
   Future<void> setUseTimetable(bool on) => _keep('timetable', on);
 
+  /// The planner ends held over a restart, as the web holds them: a language
+  /// switch or a closed app must not empty a journey being planned
+  LatLng? get plannerFrom => _endPair('endFrom');
+
+  LatLng? get plannerTo => _endPair('endTo');
+
+  LatLng? _endPair(String name) {
+    final lat = _prefs.getDouble('commuterlviv.$name.lat');
+    final lon = _prefs.getDouble('commuterlviv.$name.lon');
+    return lat == null || lon == null ? null : LatLng(lat, lon);
+  }
+
+  Future<void> setPlannerEnds(LatLng? from, LatLng? to) =>
+      Future.wait([_endPairSet('endFrom', from), _endPairSet('endTo', to)]);
+
+  Future<void> _endPairSet(String name, LatLng? at) {
+    final latKey = 'commuterlviv.$name.lat';
+    final lonKey = 'commuterlviv.$name.lon';
+    return at == null
+        ? Future.wait([_prefs.remove(latKey), _prefs.remove(lonKey)])
+        : Future.wait([
+            _prefs.setDouble(latKey, at.latitude),
+            _prefs.setDouble(lonKey, at.longitude),
+          ]);
+  }
+
+  /// The leave time held over a restart, unix seconds; null is now
+  int? get leaveAt => _prefs.getInt('commuterlviv.leaveAt');
+
+  Future<void> setLeaveAt(int? at) => at == null
+      ? _prefs.remove('commuterlviv.leaveAt')
+      : _prefs.setInt('commuterlviv.leaveAt', at);
+
   /// Whether a search also offers ways another beats only narrowly.
   bool get closeOptions => _setting('close', false);
 
@@ -910,14 +943,17 @@ const _maxSetName = 40;
 /// one character shorter and never be recognized again on a retry
 String _fitSetName(String name, [String suffix = '']) {
   final keep = _maxSetName - suffix.length;
-  return (name.substring(0, name.length < keep ? name.length : keep) + suffix).trim();
+  return (name.substring(0, name.length < keep ? name.length : keep) + suffix)
+      .trim();
 }
 
 /// Whether [serverName] is [guestName] or a renamed copy of it the way
 /// [guestAdoption] uploads one: fitted to the limit, suffixed on a clash
 bool isSetVariant(String serverName, String guestName) {
   for (var n = 1; n <= 99; n++) {
-    if (serverName == _fitSetName(guestName, n == 1 ? '' : ' ($n)')) return true;
+    if (serverName == _fitSetName(guestName, n == 1 ? '' : ' ($n)')) {
+      return true;
+    }
   }
   return false;
 }
@@ -961,7 +997,9 @@ bool isSetVariant(String serverName, String guestName) {
     create.add(RouteSet(id: g.id, name: name, routes: g.routes, ord: g.ord));
   }
   return (
-    pins: [...{...server.pins, ...guest.pins}],
+    pins: [
+      ...{...server.pins, ...guest.pins},
+    ],
     places: [
       ...server.places,
       for (final g in guest.places)
