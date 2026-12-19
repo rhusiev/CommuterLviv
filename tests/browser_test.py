@@ -196,8 +196,8 @@ def test_a_new_user_finds_a_stop_and_sees_the_bus_coming(page):
     expect(page.get_by_text("Stop code 104", exact=True)).to_be_visible()
     # a row per route: its badge, which shows the number without the bus's
     # letter, and a countdown
-    expect(page.get_by_role("button", name=re.compile(r"^1 \d+ min$"))).to_be_visible(
-        timeout=SEE_MS)
+    expect(page.get_by_role("button", name="Line А1")).to_be_visible(timeout=SEE_MS)
+    expect(page.get_by_text(re.compile(r"^\d+ min$"))).to_be_visible()
 
 
 def test_a_pinned_stop_is_listed_once_in_the_mine_tab(page):
@@ -232,33 +232,40 @@ def test_a_route_that_calls_at_a_stop_is_watched_from_its_card(page):
     page.get_by_placeholder("Find a stop or a place").fill("Stop 4")
     page.get_by_role("button", name="Stop 4").first.click()
     expect(page.get_by_text("Every line here")).to_be_visible()
-    chip = page.get_by_role("button", name="1", exact=True)
+    # watching is the eye beside the badge; the body opens the line
+    row = page.get_by_role("listitem")
+    eye = row.get_by_role(
+        "button", name=re.compile(r"^(Watch on the map|Stop watching)$"))
+    chip = row.get_by_role("button", name="Line А1")
 
-    chip.click()
+    eye.click()
     expect(page.get_by_text("1 vehicle")).to_be_visible(timeout=SEE_MS)
-    chip.click()
+    eye.click()
     expect(page.get_by_text("0 vehicles")).to_be_visible()
 
-    # a right click is no longer a way to the line: the chip's `›` is
+    # a right click is no way to the line either: the body takes a left click
     chip.click(button="right")
     expect(page.get_by_text("Stop 0 - Stop 4")).not_to_be_visible()
-    page.get_by_role("button", name="Line А1").last.click()
+    chip.click()
     expect(page.get_by_text("Stop 0 - Stop 4")).to_be_visible()
     page.get_by_role("button", name="Back").click()
     expect(page.get_by_text("0 of 1 on the map")).to_be_visible()
 
 
-def test_a_route_due_at_a_stop_is_watched_from_its_countdown(page):
+def test_a_route_due_at_a_stop_is_watched_from_the_eye_beside_its_countdown(page):
     _register(page, "due")
     expect = playwright.expect
     expect(page.get_by_text("0 vehicles")).to_be_visible()
     page.get_by_placeholder("Find a stop or a place").fill("Stop 4")
     page.get_by_role("button", name="Stop 4").first.click()
-    due = page.get_by_role("button", name=re.compile(r"^1 \d+ min$"))
+    expect(page.get_by_text(re.compile(r"^\d+ min$"))).to_be_visible(timeout=SEE_MS)
+    # watching is the eye beside the countdown, not the countdown itself
+    eye = page.get_by_role("listitem").get_by_role(
+        "button", name=re.compile(r"^(Watch on the map|Stop watching)$"))
 
-    due.click(timeout=SEE_MS)
+    eye.click(timeout=SEE_MS)
     expect(page.get_by_text("1 vehicle")).to_be_visible(timeout=SEE_MS)
-    expect(due).to_have_attribute("aria-pressed", "true")
+    expect(eye).to_have_attribute("aria-pressed", "true")
 
 
 def _zoom_to(page, zoom):
@@ -836,9 +843,9 @@ def test_an_option_says_its_length_on_one_line_on_a_phone(page):
 
 
 def _pick_route(page):
-    """Picks the city's one route from the Lines tab."""
+    """Watches the city's one route from the Lines tab, by its eye."""
     page.get_by_role("button", name="Lines", exact=True).click()
-    page.get_by_role("button", name="1", exact=True).click()
+    page.get_by_role("button", name="Watch on the map", exact=True).click()
 
 
 def test_picking_the_route_puts_its_bus_on_the_map(page):

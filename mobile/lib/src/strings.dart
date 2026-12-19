@@ -673,7 +673,7 @@ const _en = Strings(
   setsMenu: 'Sets',
   nearLines: 'Near me',
   nothingNearLines: _enNothingNearLines,
-  noneWatched: 'Nothing watched yet. Tap a line to watch it.',
+  noneWatched: 'Nothing watched yet. Tap the eye beside a line to watch it.',
   noLinesMatch: 'No lines match that filter',
   noMoreToday: 'No more vehicles today',
   recentLines: 'Opened lately',
@@ -1034,7 +1034,7 @@ const _uk = Strings(
   nearLines: 'Поруч',
   nothingNearLines: _ukNothingNearLines,
   noneWatched:
-      'Поки нічого не відстежується. Торкніться лінії, щоб відстежувати її.',
+      'Поки нічого не відстежується. Торкніться ока біля лінії, щоб стежити за нею.',
   noLinesMatch: 'Жодна лінія не відповідає цьому фільтру',
   noMoreToday: 'Сьогодні більше немає транспорту',
   recentLines: 'Нещодавно відкриті',

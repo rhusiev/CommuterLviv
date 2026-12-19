@@ -38,15 +38,15 @@ Future<({List<String> taps})> _pump(
 }
 
 void main() {
-  testWidgets('the body watches the route and the chevron opens its line', (
+  testWidgets('the body opens the line and the eye watches the route', (
     tester,
   ) async {
     final (:taps) = await _pump(tester);
 
     await tester.tap(find.byType(RouteBadge));
-    expect(taps, ['watch']);
-    await tester.tap(find.byIcon(Icons.chevron_right));
-    expect(taps, ['watch', 'line']);
+    expect(taps, ['line']);
+    await tester.tap(find.byIcon(Icons.visibility_off_outlined));
+    expect(taps, ['line', 'watch']);
   });
 
   testWidgets(
@@ -65,11 +65,13 @@ void main() {
     },
   );
 
-  testWidgets('a long press is a tap, not a way to the line', (tester) async {
+  testWidgets('a long press on the body is still just a tap there', (
+    tester,
+  ) async {
     final (:taps) = await _pump(tester);
 
     await tester.longPress(find.byType(RouteBadge));
-    expect(taps, ['watch']);
+    expect(taps, ['line']);
   });
 
   testWidgets('says whether the route is watched and names the line part', (
@@ -79,16 +81,13 @@ void main() {
     await _pump(tester, watched: true);
 
     expect(
-      tester.getSemantics(find.byType(RouteBadge)),
-      isSemantics(
-        isButton: true,
-        isToggled: true,
-        hasTapAction: true,
-        hint: txt.unwatchRoute,
-        label: '48',
-      ),
+      tester.getSemantics(find.byIcon(Icons.visibility)),
+      isSemantics(isButton: true, isToggled: true, hasTapAction: true),
     );
-    expect(find.bySemanticsLabel(txt.lineOf('48')), findsOneWidget);
+    expect(
+      tester.getSemantics(find.byType(RouteBadge)).label,
+      contains(txt.lineOf('48')),
+    );
     semantics.dispose();
   });
 

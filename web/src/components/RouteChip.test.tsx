@@ -30,14 +30,14 @@ const chip = (watched: boolean) => {
 };
 
 describe("RouteChip", () => {
-  test("watches the route from its body and opens the line from its other part", () => {
+  test("opens the line from its body and watches from its other part", () => {
     const { on, buttons } = chip(false);
 
-    const [body, line] = buttons;
+    const [body, watch] = buttons;
     body!.props.onClick!();
-    expect(on.watch).toHaveBeenCalledOnce();
-    expect(on.line).not.toHaveBeenCalled();
-    line!.props.onClick!();
+    expect(on.line).toHaveBeenCalledOnce();
+    expect(on.watch).not.toHaveBeenCalled();
+    watch!.props.onClick!();
     expect(on.line).toHaveBeenCalledOnce();
     expect(on.watch).toHaveBeenCalledOnce();
   });
@@ -45,12 +45,12 @@ describe("RouteChip", () => {
   test("names the line part after the route, so either part can be found", () => {
     const { buttons } = chip(false);
 
-    expect(buttons[1]!.props["aria-label"]).toBe(t.lineOf(ROUTE.short));
+    expect(buttons[0]!.props["aria-label"]).toBe(t.lineOf(ROUTE.short));
   });
 
   test("says whether the route is watched", () => {
-    expect(chip(true).buttons[0]!.props["aria-pressed"]).toBe(true);
-    expect(chip(false).buttons[0]!.props["aria-pressed"]).toBe(false);
+    expect(chip(true).buttons[1]!.props["aria-pressed"]).toBe(true);
+    expect(chip(false).buttons[1]!.props["aria-pressed"]).toBe(false);
     expect(chip(true).html).toContain(t.unwatchRoute);
     expect(chip(false).html).toContain(t.watchRoute);
   });

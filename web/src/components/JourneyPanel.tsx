@@ -304,9 +304,7 @@ export function JourneyPanel({
     return (
       <div className="flex items-center gap-2 text-sm">
         <Label text={END[picking].label} icon={END[picking].icon} />
-        <span className="flex-1">
-          {END[picking].label}: {t.tapMap}
-        </span>
+        <span className="flex-1">{t.tapMap}</span>
         <button onClick={() => onPick(null)} className="btn-quiet px-2">
           <Icon name="clear" className="size-4" />
         </button>

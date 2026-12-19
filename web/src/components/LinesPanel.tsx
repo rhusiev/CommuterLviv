@@ -291,7 +291,7 @@ function RouteGrid({
         <div key={type}>
           <h3 className="mb-1 text-xs text-slate-500">{t.kinds[type] ?? type}</h3>
           {/* Columns, so a chip wider than the rest does not shift the ones after it */}
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-1">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-1">
             {routes.map(([r, i]) => (
               <RouteChip
                 key={r.id}

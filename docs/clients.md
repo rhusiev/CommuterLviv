@@ -33,8 +33,8 @@ up without watching a route first. The routes to pick are in the Lines tab,
 grouped under buses, trams and trolleybuses, because tram 1 and bus 1 are
 different lines. A route is drawn as the same split chip wherever it shows -
 the Lines tab, a stop's card, the Mine tab's pinned stops, a vehicle's card: a
-click on its body watches it or stops watching it, and the `›` beside it opens
-its line. A chip hides nothing behind a right click or a long press. On the map
+click on its body opens its line, and the eye beside it watches it or stops
+watching it. A chip hides nothing behind a right click or a long press. On the map
 itself a right click, or a long press on a phone, opens a menu for that point:
 save it under a name typed into the menu, plan the way there or from there, or
 list the stops within 2 km of it in the search, as ◎ does for where you are.
@@ -318,7 +318,7 @@ narrow only the list, each keeping its icon whether on or off - Near me (the
 routes of the stops within 500 m of the device's fix, asked for only when
 turned on; 500 m is chosen, not derived) and Watched only - then the last five
 lines opened (kept on the device) as a row of the same route chips, then the
-grid of route chips, whose body ticks a route and whose `›` opens its line.
+grid of route chips, whose body opens its line and whose eye ticks a route.
 Renaming and deleting a set is in Mine. An open line uncovers the map and draws
 only that route, over a followed or planned journey, beside a panel with a back
 button, a toggle between its two ways named by the last stop, and its stops

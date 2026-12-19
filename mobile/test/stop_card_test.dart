@@ -55,27 +55,46 @@ void main() {
     expect(_picked(tester, '1'), isTrue);
     expect(_picked(tester, '9'), isFalse);
     expect(find.byIcon(Icons.check), findsNothing);
+    // The body opens the line; watching is its own button beside it
     await tester.tap(find.text('9'));
+    await tester.pump();
+    expect(lines, [1]);
+    expect(watching, {0});
+    await tester.tap(
+      find.descendant(
+        of: _chip('9'),
+        matching: find.byIcon(Icons.visibility_off_outlined),
+      ),
+    );
     await tester.pump();
     expect(watching, {0, 1});
     // the card stays open and shows the route watched
     expect(_picked(tester, '9'), isTrue);
-    expect(lines, isEmpty);
   });
 
-  testWidgets('a chip opens its line from its chevron, not from a long press', (
+  testWidgets('a long press on a chip does only what its tap does', (
     tester,
   ) async {
-    final (:lines) = await _pump(tester, watching: {}, onRoute: (_) {});
+    final watching = <int>{};
+    final (:lines) = await _pump(
+      tester,
+      watching: watching,
+      onRoute: (r) =>
+          watching.contains(r) ? watching.remove(r) : watching.add(r),
+    );
 
     await tester.longPress(find.text('9'));
-    expect(lines, isEmpty);
-    await tester.tap(
+    await tester.pump();
+    expect(lines, [1]);
+    expect(watching, isEmpty);
+    await tester.longPress(
       find.descendant(
         of: _chip('9'),
-        matching: find.byIcon(Icons.chevron_right),
+        matching: find.byIcon(Icons.visibility_off_outlined),
       ),
     );
+    await tester.pump();
+    expect(watching, {1});
     expect(lines, [1]);
   });
 }

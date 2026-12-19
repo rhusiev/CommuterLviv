@@ -86,10 +86,10 @@ export function Timetable({
                           watched={watching.has(r.id)}
                           onWatch={() => onToggle(r.id)}
                           onLine={() => onRoute(a.route)}
-                          className="w-24 shrink-0"
+                          className="w-[7.5rem] shrink-0"
                         />
                       ) : (
-                        <span className="w-24 text-center text-sm text-slate-500">?</span>
+                        <span className="w-[7.5rem] text-center text-sm text-slate-500">?</span>
                       )}
                       <span className="flex-1 truncate text-sm text-slate-400">{r?.long}</span>
                       <span

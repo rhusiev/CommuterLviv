@@ -585,7 +585,8 @@ void main() {
 
     await tester.tap(find.text(txt.lines));
     await tester.pump(_open);
-    await tester.tap(find.text('1').last);
+    // watching is the eye beside the badge; the badge itself opens the line
+    await tester.tap(find.byIcon(Icons.visibility_off_outlined));
     await tester.pump();
 
     expect(prefs.getStringList('commuterlviv.watched'), ['r1']);
