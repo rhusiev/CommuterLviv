@@ -18,6 +18,7 @@ import 'eta.dart';
 import 'journey_option.dart';
 import 'models.dart';
 import 'planner.dart';
+import 'point_label.dart';
 import 'route_badge.dart';
 import 'sheets.dart';
 import 'strings.dart';
@@ -129,6 +130,18 @@ class _JourneyPanelState extends State<JourneyPanel> {
   final _names = <LatLng, String>{};
 
   String? _nameOf(LatLng? at) => _names[at] ?? widget.named[at];
+
+  /// What an end is called in the folded summary, resolved as the field
+  /// resolves it: a saved place's name, then the name it was given, then
+  /// the point's own label - a name held only in [_names] is lost on
+  /// reopen, while the end itself is kept
+  String _endName(LatLng? at) {
+    if (at == null) return txt.findStop;
+    for (final p in widget.places) {
+      if (p.isAt(at)) return p.name;
+    }
+    return _nameOf(at) ?? pointLabel(widget.catalog, at);
+  }
 
   /// Unix seconds to leave at; null is now, which is what the server assumes.
   late int? _at = widget.api.leaveAt;
@@ -534,10 +547,8 @@ class _JourneyPanelState extends State<JourneyPanel> {
   /// The ends in one row once results stand: the options get the
   /// panel's height, and a tap brings the fields back
   Widget _endsSummary(BuildContext context) {
-    final from = widget.aboard != null
-        ? txt.aboard
-        : _nameOf(widget.from) ?? txt.findStop;
-    final to = _nameOf(widget.to) ?? txt.findStop;
+    final from = widget.aboard != null ? txt.aboard : _endName(widget.from);
+    final to = _endName(widget.to);
     return Row(
       children: [
         Expanded(
