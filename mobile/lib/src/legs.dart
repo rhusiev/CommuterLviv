@@ -51,7 +51,7 @@ int waitBefore(Journey j, int i) =>
 typedef Part = ({int leg, PlanRowKind kind, int minutes});
 
 /// The minutes shown for each part of [j], apportioned so the parts sum to
-/// the headline [spanMinutes] of the whole: each part rounded on its own
+/// the headline [shownSpanMinutes] of the whole: each part rounded on its own
 /// would add up past it (1 + 14 + 7 + 1 under a 20 min headline), which
 /// reads as a journey that cannot be added up. Largest remainders take the
 /// minutes the floors leave, and no part with seconds shows 0.
@@ -67,20 +67,25 @@ List<Part> partMinutes(Journey j) {
       segs.add((leg: i, kind: PlanRowKind.wait, seconds: wait));
       segs.add((leg: i, kind: PlanRowKind.ride, seconds: leg.arr - leg.dep));
     } else {
-      segs.add((leg: i, kind: PlanRowKind.ride, seconds: leg.arr - leg.dep + wait));
+      segs.add((
+        leg: i,
+        kind: PlanRowKind.ride,
+        seconds: leg.arr - leg.dep + wait,
+      ));
     }
   }
-  final total = spanMinutes(j.arr - j.dep);
+  final total = shownSpanMinutes(j.dep, j.arr);
   final exact = [for (final s in segs) math.max(0, s.seconds) / 60];
   final shown = [
     for (var i = 0; i < segs.length; i++)
       segs[i].seconds > 0 ? math.max(1, exact[i].floor()) : 0,
   ];
   var rest = total - shown.fold<int>(0, (a, b) => a + b);
-  final order = [for (var i = 0; i < segs.length; i++) i]..sort(
-    (a, b) =>
-        (exact[b] - exact[b].floor()).compareTo(exact[a] - exact[a].floor()),
-  );
+  final order = [for (var i = 0; i < segs.length; i++) i]
+    ..sort(
+      (a, b) =>
+          (exact[b] - exact[b].floor()).compareTo(exact[a] - exact[a].floor()),
+    );
   for (var k = 0; rest > 0 && order.isNotEmpty; k++) {
     shown[order[k % order.length]]++;
     rest--;

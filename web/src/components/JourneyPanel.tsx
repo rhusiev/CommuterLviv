@@ -564,9 +564,10 @@ function OrderButton({
       aria-expanded={open}
       aria-label={`${t.preferBy}: ${t.prefer[prefer]}`}
       title={`${t.preferBy}: ${t.prefer[prefer]}`}
-      className={`btn-quiet relative h-full px-2 ${open ? "text-accent" : ""}`}
+      className={`btn-quiet relative flex h-full items-center px-2 ${open ? "text-accent" : ""}`}
     >
       <Icon name="sort" />
+      <span className="ml-1 max-w-24 truncate text-xs">{t.prefer[prefer]}</span>
       {/* A dot while ordered other than fastest: the active order must read
           without a hover, not only in the tooltip */}
       {prefer !== "fastest" && (

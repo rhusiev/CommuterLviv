@@ -255,6 +255,8 @@ class _LinesTabState extends State<LinesTab> {
       ? txt.noLinesMatch
       : _watchedOnly && widget.picked.isEmpty
       ? txt.noneWatched
+      : _watchedOnly && !_anyKept()
+      ? txt.noLinesMatch
       : null;
 
   /// Whether any route passes the filters, for the empty-filter note
@@ -638,6 +640,14 @@ class LinePanel extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
             child: Text(
               txt.nextAtStop,
+              style: material.Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        if (rows.isNotEmpty && rows.every((r) => r.next == null))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+            child: Text(
+              txt.noMoreToday,
               style: material.Theme.of(context).textTheme.bodySmall,
             ),
           ),

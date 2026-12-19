@@ -34,7 +34,7 @@ class RowLabel extends StatelessWidget {
     children: [
       Icon(icon, size: 20),
       const SizedBox(width: 6),
-      Text(text),
+      Flexible(child: Text(text, overflow: TextOverflow.ellipsis)),
     ],
   );
 }
@@ -184,7 +184,10 @@ class EndField extends StatelessWidget {
         (at == null ? txt.findStop : pointLabel(catalog, at!));
     return Row(
       children: [
-        RowLabel(text: endLabel(end), icon: endIcon(end)),
+        SizedBox(
+          width: 76,
+          child: RowLabel(text: endLabel(end), icon: endIcon(end)),
+        ),
         Expanded(
           child: OutlinedButton.icon(
             onPressed: () => _find(context),

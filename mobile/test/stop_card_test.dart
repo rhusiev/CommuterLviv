@@ -48,7 +48,7 @@ void main() {
     );
 
     expect(
-      find.text('Square ${txt.stopCode} 482', findRichText: true),
+      find.text('Square · ${txt.stopCode} 482', findRichText: true),
       findsOneWidget,
     );
     expect(find.textContaining('482'), findsOneWidget);

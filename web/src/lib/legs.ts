@@ -1,4 +1,4 @@
-import { mins } from "./eta";
+import { spanMins } from "./eta";
 import { along, GRACE_S, type Progress, type Stage } from "./follow";
 import { metres } from "./geo";
 import type { Arrival, Journey, Leg } from "./types";
@@ -25,7 +25,7 @@ export function waitBefore(j: Journey, i: number): number {
 export type Part = { leg: number; kind: "walk" | "wait" | "ride"; minutes: number };
 
 /** The minutes shown for each part of `journey`, apportioned so the parts
- *  sum to the headline `mins(arr - dep)`: each part rounded on its own
+ *  sum to the headline `spanMins(dep, arr)`: each part rounded on its own
  *  would add up past it (1 + 14 + 7 + 1 under a 20 min headline), which
  *  reads as a journey that cannot be added up. Largest remainders take the
  *  minutes the floors leave, and no part with seconds shows 0. */
@@ -44,7 +44,7 @@ export function partMinutes(j: Journey): Part[] {
       segs.push({ leg: i, kind: "ride", seconds: leg.arr - leg.dep + wait });
     }
   });
-  const total = mins(j.arr - j.dep);
+  const total = spanMins(j.dep, j.arr);
   const exact = segs.map((s) => Math.max(0, s.seconds) / 60);
   const shown = exact.map((x, i) => (segs[i]!.seconds > 0 ? Math.max(1, Math.floor(x)) : 0));
   let rest = total - shown.reduce((a, b) => a + b, 0);

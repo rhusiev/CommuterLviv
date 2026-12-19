@@ -231,7 +231,10 @@ class _Strip extends StatelessWidget {
                   color: small?.color,
                 ),
                 Text(
-                  '${_partAt(parts, i, PlanRowKind.walk) ?? spanMinutes(leg.arr - leg.dep)}',
+                  txt.minutes(
+                    _partAt(parts, i, PlanRowKind.walk) ??
+                        spanMinutes(leg.arr - leg.dep),
+                  ),
                   style: small,
                 ),
               ],
@@ -296,7 +299,7 @@ class _StripRide extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(Icons.schedule, size: _smallIconSize, color: small?.color),
-                Text('$w', style: small),
+                Text(txt.minutes(w), style: small),
               ],
             ),
           ),
@@ -304,7 +307,7 @@ class _StripRide extends StatelessWidget {
           RouteBadge(route: route, fontSize: 11),
         Tooltip(
           message: txt.rideLeg(ride),
-          child: Text('$ride', style: small),
+          child: Text(txt.minutes(ride), style: small),
         ),
       ],
     );

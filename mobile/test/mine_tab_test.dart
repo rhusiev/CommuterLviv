@@ -244,7 +244,7 @@ void main() {
     await _open(tester, txt.minePlaces);
 
     expect(find.text(txt.nearStop('Opera')), findsOneWidget);
-    expect(find.text('49.8000, 24.0000'), findsOneWidget);
+    expect(find.text(txt.pointOnMap), findsOneWidget);
   });
 
   testWidgets('a tap shows the place', (tester) async {

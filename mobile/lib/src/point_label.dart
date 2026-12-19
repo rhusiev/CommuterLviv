@@ -15,9 +15,6 @@ const namesNearM = 300.0;
 /// Within this, a point is that stop, not merely near it.
 const atStopM = 50.0;
 
-/// Decimals of a degree shown: 1e-4 is about 11 m.
-const _degreeDecimals = 4;
-
 /// The stop within [namesNearM] nearest [at], by its name without its code,
 /// else the coordinates of [at].
 String pointLabel(Catalog catalog, LatLng at) {
@@ -29,6 +26,5 @@ String pointLabel(Catalog catalog, LatLng at) {
       when m <= namesNearM) {
     return txt.nearStop(catalog.stops[stop].title.name);
   }
-  return '${at.latitude.toStringAsFixed(_degreeDecimals)}, '
-      '${at.longitude.toStringAsFixed(_degreeDecimals)}';
+  return txt.pointOnMap;
 }

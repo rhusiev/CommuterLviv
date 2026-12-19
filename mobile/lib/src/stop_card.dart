@@ -89,7 +89,7 @@ class _StopCardState extends State<StopCard> {
                         children: [
                           if (title.code.isNotEmpty)
                             TextSpan(
-                              text: ' ${txt.stopCode} ${title.code}',
+                              text: ' · ${txt.stopCode} ${title.code}',
                               style: TextStyle(
                                 color: material.Theme.of(context)
                                     .colorScheme
@@ -111,6 +111,11 @@ class _StopCardState extends State<StopCard> {
                     _pinned ? Icons.push_pin : Icons.push_pin_outlined,
                   ),
                   tooltip: _pinned ? txt.unpin : txt.pin,
+                ),
+                IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close),
+                  tooltip: MaterialLocalizations.of(context).closeButtonLabel,
                 ),
               ],
             ),

@@ -485,7 +485,8 @@ class _ResultsState extends State<_Results> {
         // it: the failure alone would read as "no such stop" when it is only
         // the places service that is down. Only once the place search has
         // answered or failed, as places may yet come
-        if (_asked && !_busy && rows.isEmpty) _Said(txt.nothingFound),
+        if (_asked && !_busy && rows.isEmpty)
+          _Said(_failed ? txt.noStopFound : txt.nothingFound),
         if (!_asked && !_busy && rows.isEmpty) _Said(txt.searchHint),
         if (_failed) _Said(txt.noSearch),
         Expanded(
@@ -621,7 +622,7 @@ class _Row extends StatelessWidget {
     trailing: onPin != null
         ? IconButton(
             icon: Icon(
-              pinned ? Icons.star : Icons.star_outline,
+              pinned ? Icons.push_pin : Icons.push_pin_outlined,
               color: pinned ? Theme.of(context).colorScheme.primary : null,
             ),
             tooltip: pinned ? txt.unpin : txt.pin,
@@ -630,10 +631,7 @@ class _Row extends StatelessWidget {
         : onSave == null
         ? null
         : saved
-        ? Icon(
-            Icons.star,
-            color: Theme.of(context).colorScheme.primary,
-          )
+        ? Icon(Icons.star, color: Theme.of(context).colorScheme.primary)
         : IconButton(
             icon: const Icon(Icons.star_outline),
             tooltip: txt.savePlace,

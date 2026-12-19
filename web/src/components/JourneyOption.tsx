@@ -139,7 +139,7 @@ function Strip({ journey, catalog }: { journey: Journey; catalog: Catalog }) {
             {leg.kind === "walk" ? (
               <span title={t.walkLeg(walk)} aria-label={t.walkLeg(walk)} className="flex items-center">
                 <Icon name="walk" className="size-3.5" />
-                {walk}
+                {t.minutes(walk)}
               </span>
             ) : (
               <StripRide
@@ -179,11 +179,11 @@ function StripRide({
       {wait >= WAIT_MIN_S && waitMinutes !== undefined && (
         <span title={t.waitLeg(waitMinutes)} aria-label={t.waitLeg(waitMinutes)} className="flex items-center whitespace-nowrap">
           <Icon name="clock" className="size-3.5" />
-          {waitMinutes}
+          {t.minutes(waitMinutes)}
         </span>
       )}
       {route && <RouteBadge route={route} className="px-1.5 text-xs" />}
-      <span title={t.rideLeg(rideMinutes)} aria-label={t.rideLeg(rideMinutes)} className="whitespace-nowrap">{rideMinutes}</span>
+      <span title={t.rideLeg(rideMinutes)} aria-label={t.rideLeg(rideMinutes)} className="whitespace-nowrap">{t.minutes(rideMinutes)}</span>
     </>
   );
 }

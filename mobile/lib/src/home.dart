@@ -17,8 +17,7 @@ import 'package:vector_map_tiles/vector_map_tiles.dart';
 import 'api.dart';
 import 'eta.dart' show clockTime;
 import 'basemap_style.dart';
-import 'follow.dart'
-    show Catch, CatchKind, Progress, Stage, StageKind;
+import 'follow.dart' show Catch, CatchKind, Progress, Stage, StageKind;
 import 'legs.dart' show LivePlan, betterPlan, liveRows, samePlan, underWay;
 import 'offline.dart' show OfflineStore, ensureOfflineBundle;
 import 'plan/local.dart';
@@ -436,7 +435,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             // the next load, whose adoption recognizes it by name and routes
             var resolved = true;
             if (sets.active == null && guest.active != null) {
-              final held = guest.sets.where((s) => s.id == guest.active).firstOrNull;
+              final held = guest.sets
+                  .where((s) => s.id == guest.active)
+                  .firstOrNull;
               final uploaded = held == null
                   ? null
                   : sets.sets
@@ -2124,8 +2125,8 @@ class _Tabs extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         height: tabBarHeight,
-        // Four labelled tabs are wider than a phone, so only the picked one
-        // keeps its label
+        // All four keep their labels, at a tighter padding: an icon line of
+        // bare glyphs leaves a first-time rider guessing which is which
         child: Row(
           mainAxisSize: MainAxisSize.min,
           // Stretch: a fill only as tall as its label reads as a highlight
@@ -2133,12 +2134,14 @@ class _Tabs extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final (i, (icon, label)) in tabs.indexed)
-              _Tab(
-                icon: icon,
-                label: label,
-                bare: i != selected,
-                on: i == selected,
-                onTap: () => onPick(i),
+              Expanded(
+                child: _Tab(
+                  icon: icon,
+                  label: label,
+                  bare: false,
+                  on: i == selected,
+                  onTap: () => onPick(i),
+                ),
               ),
           ],
         ),
@@ -2166,35 +2169,41 @@ class _Tab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tab = InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 5),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: on ? accent.withValues(alpha: 0.15) : null,
-            borderRadius: BorderRadius.circular(tabBarHeight),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 20, color: on ? accent : Colors.white70),
-                if (!bare) ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    // One weight either way: a heavier label is wider and would
-                    // shift the other tabs
-                    style: TextStyle(
-                      color: on ? accent : Colors.white70,
-                      fontWeight: FontWeight.w600,
+    final tab = Align(
+      alignment: Alignment.center,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 5),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: on ? accent.withValues(alpha: 0.15) : null,
+              borderRadius: BorderRadius.circular(tabBarHeight),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 18, color: on ? accent : Colors.white70),
+                  if (!bare) ...[
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        label,
+                        overflow: TextOverflow.ellipsis,
+                        // One weight either way: a heavier label is wider and would
+                        // shift the other tabs
+                        style: TextStyle(
+                          color: on ? accent : Colors.white70,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),

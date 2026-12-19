@@ -80,67 +80,76 @@ class _WalkSpeedSheetState extends State<WalkSpeedSheet> {
   Widget build(BuildContext context) => SafeArea(
     child: Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            txt.walkSpeed,
-            style: material.Theme.of(context).textTheme.titleMedium,
-          ),
-          SpeedStepper(
-            kmh: _kmh,
-            onChanged: (v) {
-              setState(() => _kmh = v);
-              unawaited(widget.api.setWalkSpeed(v));
-            },
-          ),
-          Text(
-            txt.walkSpeedHint,
-            textAlign: TextAlign.center,
-            style: material.Theme.of(context).textTheme.bodySmall,
-          ),
-          SwitchListTile(
-            title: Text(txt.hurrySpeed),
-            value: _hurry != null,
-            // Hurrying starts a step above walking, or turning it on would
-            // change nothing until it is raised by hand
-            onChanged: (on) =>
-                _keepHurry(on ? (_kmh + 1 > hurryKmh.max ? hurryKmh.max : _kmh + 1) : null),
-          ),
-          if (_hurry case final hurry?)
-            SpeedStepper(kmh: hurry, max: hurryKmh.max, onChanged: _keepHurry),
-          Text(
-            txt.hurrySpeedHint,
-            textAlign: TextAlign.center,
-            style: material.Theme.of(context).textTheme.bodySmall,
-          ),
-          SwitchListTile(
-            title: Text(txt.closeOptions),
-            value: _close,
-            onChanged: (on) {
-              setState(() => _close = on);
-              unawaited(widget.api.setCloseOptions(on));
-            },
-          ),
-          Text(
-            txt.closeOptionsHint,
-            textAlign: TextAlign.center,
-            style: material.Theme.of(context).textTheme.bodySmall,
-          ),
-          SwitchListTile(
-            title: Text(txt.useTimetable),
-            value: _timetable,
-            onChanged: (on) {
-              setState(() => _timetable = on);
-              unawaited(widget.api.setUseTimetable(on));
-            },
-          ),
-          Text(
-            txt.useTimetableHint,
-            textAlign: TextAlign.center,
-            style: material.Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
+      // Scrollable: with hurrying on, the sheet is taller than a small screen
+      // and the timetable switch must stay reachable, not overflowed away
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              txt.walkSpeed,
+              style: material.Theme.of(context).textTheme.titleMedium,
+            ),
+            SpeedStepper(
+              kmh: _kmh,
+              onChanged: (v) {
+                setState(() => _kmh = v);
+                unawaited(widget.api.setWalkSpeed(v));
+              },
+            ),
+            Text(
+              txt.walkSpeedHint,
+              textAlign: TextAlign.center,
+              style: material.Theme.of(context).textTheme.bodySmall,
+            ),
+            SwitchListTile(
+              title: Text(txt.hurrySpeed),
+              value: _hurry != null,
+              // Hurrying starts a step above walking, or turning it on would
+              // change nothing until it is raised by hand
+              onChanged: (on) => _keepHurry(
+                on ? (_kmh + 1 > hurryKmh.max ? hurryKmh.max : _kmh + 1) : null,
+              ),
+            ),
+            if (_hurry case final hurry?)
+              SpeedStepper(
+                kmh: hurry,
+                max: hurryKmh.max,
+                onChanged: _keepHurry,
+              ),
+            Text(
+              txt.hurrySpeedHint,
+              textAlign: TextAlign.center,
+              style: material.Theme.of(context).textTheme.bodySmall,
+            ),
+            SwitchListTile(
+              title: Text(txt.closeOptions),
+              value: _close,
+              onChanged: (on) {
+                setState(() => _close = on);
+                unawaited(widget.api.setCloseOptions(on));
+              },
+            ),
+            Text(
+              txt.closeOptionsHint,
+              textAlign: TextAlign.center,
+              style: material.Theme.of(context).textTheme.bodySmall,
+            ),
+            SwitchListTile(
+              title: Text(txt.useTimetable),
+              value: _timetable,
+              onChanged: (on) {
+                setState(() => _timetable = on);
+                unawaited(widget.api.setUseTimetable(on));
+              },
+            ),
+            Text(
+              txt.useTimetableHint,
+              textAlign: TextAlign.center,
+              style: material.Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
       ),
     ),
   );

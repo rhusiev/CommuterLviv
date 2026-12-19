@@ -214,7 +214,13 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, pinned = []
   // service that is down
   const short =
     near === null && query.trim().length > 0 && words(query).join("").length < MIN_TYPED;
-  const said = unmatched ? t.nothingFound : short ? t.searchHint : why;
+  const said = unmatched
+    ? why
+      ? t.noStopFound
+      : t.nothingFound
+    : short
+      ? t.searchHint
+      : why;
   const saidWhy = unmatched ? why : "";
   // Named only once the list holds more than one kind of thing, except the
   // recent picks, which are named even alone: unlabelled, they read as

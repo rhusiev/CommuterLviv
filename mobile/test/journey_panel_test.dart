@@ -588,7 +588,7 @@ void main() {
   ) async {
     await pump(tester, picking: End.from);
     expect(find.text(txt.findJourney), findsNothing);
-    expect(find.text('${txt.from}: ${txt.tapMap}'), findsOneWidget);
+    expect(find.text(txt.tapMap), findsOneWidget);
   });
 
   test('a leg reads the line it is drawn along', () {
@@ -800,7 +800,8 @@ void main() {
 
     await toggle(tester);
     expect(onCard(find.text(txt.wait)), findsOneWidget);
-    expect(onCard(find.text(txt.minutes(3))), findsOneWidget);
+    // The strip and the opened breakdown both say the wait, in minutes
+    expect(onCard(find.text(txt.minutes(3))), findsNWidgets(2));
     expect(onCard(find.text(txt.rideLeg(7))), findsOneWidget);
   });
 

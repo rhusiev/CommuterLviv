@@ -49,7 +49,7 @@ void main() {
   ) async {
     await _pump(tester);
 
-    expect(find.text('49.8419, 24.0314'), findsOneWidget);
+    expect(find.text(txt.pointOnMap), findsOneWidget);
     for (final (label, done) in [
       (txt.toHere, 'to'),
       (txt.fromHere, 'from'),

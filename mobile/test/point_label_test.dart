@@ -42,10 +42,10 @@ void main() {
     );
   });
 
-  test('a point no stop is near gives its coordinates', () {
+  test('a point no stop is near is a point on the map', () {
     expect(
       pointLabel(_catalog, const LatLng(49.836, 24.03)),
-      '49.8360, 24.0300',
+      txt.pointOnMap,
     );
   });
 

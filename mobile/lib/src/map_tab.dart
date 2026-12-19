@@ -235,16 +235,18 @@ class MapTab extends StatelessWidget {
             ],
           ),
         ),
-        if (style == null &&
-            !hasNoBasemap &&
-            api.searchMode != SearchMode.private)
-          const LinearProgressIndicator(minHeight: 2),
         if (empty)
-          Center(
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(txt.pickALine),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(context).bottom + 84,
+              ),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(txt.pickALine),
+                ),
               ),
             ),
           ),

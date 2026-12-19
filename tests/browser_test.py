@@ -609,7 +609,7 @@ def test_a_start_where_i_am_says_when_it_was_taken_rather_than_its_coordinates(p
 
     panel = page.locator("aside")
     expect = playwright.expect
-    expect(panel.get_by_text(re.compile(r"^Where I was at \d\d:\d\d$"))).to_be_visible()
+    expect(panel.get_by_text(re.compile(r"^My location at \d\d:\d\d$"))).to_be_visible()
     expect(panel.get_by_text(re.compile(r"^[\d.]+, [\d.]+$"))).to_have_count(0)
 
 

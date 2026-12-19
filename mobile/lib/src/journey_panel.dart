@@ -539,80 +539,96 @@ class _JourneyPanelState extends State<JourneyPanel> {
   /// (the timetable, the vehicle types) lives in the menu beside it: mixing
   /// the two made the sort button a grab-bag nobody could predict.
   Widget _orderMenu() => PopupMenuButton<Prefer>(
-        // A dot while ordered other than fastest: the active order must read
-        // without a long press, not only in the tooltip
-        icon: Badge(
+    // The active order as words beside the icon, and a dot while it is
+    // other than fastest: it must read without opening the menu
+    icon: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Badge(
           isLabelVisible: _prefer != Prefer.fastest,
           smallSize: 6,
           backgroundColor: Colors.amber,
           child: const Icon(Icons.sort),
         ),
-        tooltip: '${txt.preferBy}: ${txt.prefer(_prefer)}',
-        initialValue: _prefer,
-        onSelected: _orderBy,
-        itemBuilder: (_) => [
-          PopupMenuItem<Prefer>(
-            enabled: false,
-            child: Text(
-              txt.preferBy,
-              style: material.Theme.of(context).textTheme.labelMedium,
-            ),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            txt.prefer(_prefer),
+            overflow: TextOverflow.ellipsis,
+            style: material.Theme.of(context).textTheme.labelMedium,
           ),
-          for (final p in Prefer.values)
-            PopupMenuItem(value: p, child: Text(txt.prefer(p))),
-        ],
-      );
+        ),
+      ],
+    ),
+    tooltip: '${txt.preferBy}: ${txt.prefer(_prefer)}',
+    initialValue: _prefer,
+    onSelected: _orderBy,
+    itemBuilder: (_) => [
+      PopupMenuItem<Prefer>(
+        enabled: false,
+        child: Text(
+          txt.preferBy,
+          style: material.Theme.of(context).textTheme.labelMedium,
+        ),
+      ),
+      for (final p in Prefer.values)
+        PopupMenuItem(value: p, child: Text(txt.prefer(p))),
+    ],
+  );
 
   /// What may be ridden: the timetable (a data source, under the setting's
   /// own name, not a vehicle type) and the vehicle types, with a dot on the
   /// button while anything is left out or the timetable is off.
   Widget _filtersMenu() => PopupMenuButton<Object>(
-        icon: Badge(
-          isLabelVisible: _avoid.isNotEmpty || !_timetable,
-          smallSize: 6,
-          backgroundColor: Colors.amber,
-          child: const Icon(Icons.tune),
+    icon: Badge(
+      isLabelVisible: _avoid.isNotEmpty || !_timetable,
+      smallSize: 6,
+      backgroundColor: Colors.amber,
+      child: const Icon(Icons.tune),
+    ),
+    tooltip: [
+      txt.modesHeading,
+      if (_avoid.isNotEmpty)
+        txt.leftOut([for (final m in _avoid) txt.kinds[m] ?? m].join(', ')),
+      if (!_timetable) '${txt.useTimetable}: ${txt.off}',
+    ].join('. '),
+    onSelected: (picked) => switch (picked) {
+      final bool on => _toggleTimetable(on),
+      final String mode => _toggleMode(mode),
+      _ => null,
+    },
+    itemBuilder: (_) => [
+      PopupMenuItem<Object>(
+        value: !_timetable,
+        child: Row(
+          children: [
+            SizedBox(
+              width: 24,
+              child: _timetable ? const Icon(Icons.check, size: 18) : null,
+            ),
+            Flexible(
+              child: Text(txt.useTimetable, overflow: TextOverflow.ellipsis),
+            ),
+          ],
         ),
-        tooltip: [
-          if (_avoid.isNotEmpty)
-            txt.leftOut([for (final m in _avoid) txt.kinds[m] ?? m].join(', ')),
-          if (!_timetable) '${txt.useTimetable}: ${txt.off}',
-        ].join('. '),
-        onSelected: (picked) => switch (picked) {
-          final bool on => _toggleTimetable(on),
-          final String mode => _toggleMode(mode),
-          _ => null,
-        },
-        itemBuilder: (_) => [
-          PopupMenuItem<Object>(
-            value: !_timetable,
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 24,
-                  child: _timetable ? const Icon(Icons.check, size: 18) : null,
-                ),
-                Flexible(child: Text(txt.useTimetable, overflow: TextOverflow.ellipsis)),
-              ],
-            ),
-          ),
-          PopupMenuItem<Object>(
-            enabled: false,
-            child: Text(
-              txt.modesHeading,
-              style: material.Theme.of(context).textTheme.labelMedium,
-            ),
-          ),
-          for (final m in modes)
-            CheckedPopupMenuItem(
-              value: m,
-              checked: !_avoid.contains(m),
-              // The last type left cannot go: there would be nothing to ride
-              enabled: _avoid.contains(m) || _avoid.length < modes.length - 1,
-              child: Text(txt.kinds[m] ?? m),
-            ),
-        ],
-      );
+      ),
+      PopupMenuItem<Object>(
+        enabled: false,
+        child: Text(
+          txt.modesHeading,
+          style: material.Theme.of(context).textTheme.labelMedium,
+        ),
+      ),
+      for (final m in modes)
+        CheckedPopupMenuItem(
+          value: m,
+          checked: !_avoid.contains(m),
+          // The last type left cannot go: there would be nothing to ride
+          enabled: _avoid.contains(m) || _avoid.length < modes.length - 1,
+          child: Text(txt.kinds[m] ?? m),
+        ),
+    ],
+  );
 
   Widget _results() {
     final options = _options!;
@@ -663,8 +679,11 @@ class _Picking extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
     child: Row(
       children: [
-        RowLabel(text: endLabel(end), icon: endIcon(end)),
-        Expanded(child: Text('${endLabel(end)}: ${txt.tapMap}')),
+        SizedBox(
+          width: 76,
+          child: RowLabel(text: endLabel(end), icon: endIcon(end)),
+        ),
+        Expanded(child: Text(txt.tapMap)),
         IconButton(
           onPressed: onCancel,
           icon: const Icon(Icons.close),
