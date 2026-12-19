@@ -1940,7 +1940,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       onLocate: _following != null ? _tracking.start : null,
       card: _followCard(catalog, live),
       covered: _buttonsCovered,
-      empty: _shown.isEmpty && _place == null,
+      empty: _shown.isEmpty && _place == null && _following == null,
       marks: [
         if (_planning && _from != null) (at: _from!, label: 'A'),
         if (_planning && _to != null) (at: _to!, label: 'B'),

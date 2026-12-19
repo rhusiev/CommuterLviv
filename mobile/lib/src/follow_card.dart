@@ -137,7 +137,11 @@ class _FollowCardState extends State<FollowCard> {
     widget.here.addListener(_fixArrived);
     widget.live.addListener(_redraw);
     _tick = Timer.periodic(_judgeEvery, (_) => _redraw());
-    _fixArrived();
+    // A fix may already be in hand, but reporting it now would call the
+    // parent's setState during its build: judge it after this frame instead
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fixArrived();
+    });
     if (widget.away) _goAway(true);
   }
 
