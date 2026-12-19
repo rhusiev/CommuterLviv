@@ -162,6 +162,8 @@ export function App() {
   const [journey, setJourney] = useState<Journey | null>(null);
   /** Being travelled: it keeps the map, whichever tab is open, and a reload */
   const [followed, setFollowed] = useState<Followed | null>(null);
+  /** A journey starting hours out, held until the rider confirms starting now */
+  const [pendingLater, setPendingLater] = useState<Followed | null>(null);
   const following = followed?.journey ?? null;
   const [folded, setFolded] = useState(false);
   /** The planner's or the lines' panel, whichever tab has it open over the map */
@@ -644,6 +646,18 @@ export function App() {
           onClose={() => setHeld(null)}
         />
       )}
+      {pendingLater && (
+        <Confirm
+          text={`${t.followLaterTitle}. ${t.followLaterBody}`}
+          action={t.follow}
+          onConfirm={() => {
+            follow(pendingLater);
+            setPendingLater(null);
+            openTab("map");
+          }}
+          onCancel={() => setPendingLater(null)}
+        />
+      )}
       {replacing && (
         <Confirm
           text={t.placeTaken}
@@ -796,8 +810,18 @@ export function App() {
             onHere={planner.hereFor}
             onShow={setJourney}
             onFollow={(j) => {
-              follow({ journey: j, to: planner.to!, tag: catalogTag() ?? "" });
-              openTab("map");
+              const next = {
+                journey: j,
+                to: planner.to!,
+                tag: catalogTag() ?? "",
+              };
+              // A journey starting hours from now would start walking
+              // today: say so before it starts, as the phone does
+              if (j.dep - Date.now() / 1000 > 7200) setPendingLater(next);
+              else {
+                follow(next);
+                openTab("map");
+              }
             }}
             ask={planner.ask}
             onAsked={() => planner.setAsk(false)}

@@ -56,6 +56,7 @@ class MapTab extends StatelessWidget {
     required this.arrowed,
     required this.onTap,
     required this.onHold,
+    this.onMapReady,
   });
 
   final Api api;
@@ -115,6 +116,9 @@ class MapTab extends StatelessWidget {
   final void Function(LatLng point) onTap;
   final void Function(LatLng point) onHold;
 
+  /// The map widget has rendered and its controller may be used
+  final VoidCallback? onMapReady;
+
   @override
   Widget build(BuildContext context) {
     final style = this.style;
@@ -124,6 +128,7 @@ class MapTab extends StatelessWidget {
         FlutterMap(
           mapController: map,
           options: MapOptions(
+            onMapReady: onMapReady,
             initialCenter: lviv,
             initialZoom: 13,
             minZoom: minZoom,
@@ -240,7 +245,9 @@ class MapTab extends StatelessWidget {
             alignment: Alignment.bottomCenter,
             child: Padding(
               padding: EdgeInsets.only(
-                bottom: MediaQuery.paddingOf(context).bottom + 84,
+                // Clear of the search pill, which spans floatingBottom up
+                // by its own height when the map tab shows it
+                bottom: floatingBottom(context) + topBarHeight + floatingGap,
               ),
               child: Card(
                 child: Padding(

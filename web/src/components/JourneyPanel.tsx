@@ -8,7 +8,9 @@ import { samePlace } from "../lib/places";
 import {
   heldAvoid,
   heldClose,
+  heldLeaveAt,
   heldTimetable,
+  holdLeaveAt,
   heldPrefer,
   holdAvoid,
   holdPrefer,
@@ -138,7 +140,7 @@ export function JourneyPanel({
    * turning the timetable off mid-search cannot be overwritten by it */
   const askSeq = useRef(0);
   /** Unix seconds, or null for now - which is what the service assumes */
-  const [at, setAt] = useState<number | null>(null);
+  const [at, setAt] = useState<number | null>(heldLeaveAt);
   const [prefer, setPrefer] = useState<Prefer>(heldPrefer);
   /** Whether this search may rest rides on the timetable alone */
   const [timetable, setTimetable] = useState(heldTimetable);
@@ -302,9 +304,7 @@ export function JourneyPanel({
     return (
       <div className="flex items-center gap-2 text-sm">
         <Label text={END[picking].label} icon={END[picking].icon} />
-        <span className="flex-1">
-          {END[picking].label}: {t.tapMap}
-        </span>
+        <span className="flex-1">{t.tapMap}</span>
         <button onClick={() => onPick(null)} className="btn-quiet px-2">
           <Icon name="clear" className="size-4" />
         </button>
@@ -395,24 +395,11 @@ export function JourneyPanel({
           at={at}
           onAt={(v) => {
             setAt(v);
+            holdLeaveAt(v);
             forget();
           }}
         />
       )}
-
-      <div className="flex items-center gap-2">
-        <Label text={t.walkSpeed} icon="walk" />
-        <Speed
-          kmh={speed}
-          onKmh={(v) => {
-            setSpeed(v);
-            // The planner's pace is the setting's pace: kept, not per search
-            holdSpeed(v);
-            // At another pace the shown options are another search's
-            forget();
-          }}
-        />
-      </div>
 
       <div className="flex flex-col gap-2">
         <div className="flex gap-2">
@@ -468,6 +455,14 @@ export function JourneyPanel({
           <FiltersPanel
             avoid={avoid}
             timetable={timetable}
+            speed={speed}
+            onSpeed={(v) => {
+              setSpeed(v);
+              // The planner's pace is the setting's pace: kept, not per search
+              holdSpeed(v);
+              // At another pace the shown options are another search's
+              forget();
+            }}
             onTimetable={(next) => {
               setTimetable(next);
               // The same switch as in Settings: one state, kept in both
@@ -591,15 +586,25 @@ function FiltersButton({
   open: boolean;
   onToggle: () => void;
 }) {
+  // One word for what is left out, so the state reads without opening the
+  // panel; the full sentence stays in the tooltip and aria-label
+  const word = !timetable
+    ? t.noTimetable
+    : avoid.length === 0
+      ? t.filtersAll
+      : avoid.length === 1
+        ? t.kinds[avoid[0]!]
+        : t.leftOutCount(avoid.length);
   return (
     <button
       onClick={onToggle}
       aria-expanded={open}
       aria-label={`${t.modesHeading}: ${t.useTimetable}: ${timetable ? t.on : t.off}${avoid.length ? `. ${t.leftOut(avoid.map((m) => t.kinds[m]!).join(", "))}` : ""}`}
       title={`${t.useTimetable}: ${timetable ? t.on : t.off}${avoid.length ? `. ${t.leftOut(avoid.map((m) => t.kinds[m]!).join(", "))}` : ""}`}
-      className={`btn-quiet relative h-full px-2 ${open ? "text-accent" : ""}`}
+      className={`btn-quiet relative flex h-full items-center px-2 ${open ? "text-accent" : ""}`}
     >
       <Icon name="tune" />
+      <span className="ml-1 max-w-24 truncate text-xs">{word}</span>
       {(avoid.length > 0 || !timetable) && (
         <span className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-400" />
       )}
@@ -638,16 +643,25 @@ function FiltersPanel({
   onAvoid,
   timetable,
   onTimetable,
+  speed,
+  onSpeed,
 }: {
   avoid: Mode[];
   onAvoid: (avoid: Mode[]) => void;
   timetable: boolean;
   onTimetable: (on: boolean) => void;
+  speed: number;
+  onSpeed: (kmh: number) => void;
 }) {
   const toggle = (m: Mode) =>
     onAvoid(avoid.includes(m) ? avoid.filter((x) => x !== m) : [...avoid, m]);
   return (
     <div className="panel ml-auto w-52 p-1 text-sm">
+      <div className="flex items-center gap-2 px-2 py-1">
+        <Label text={t.walkSpeed} icon="walk" />
+        <Speed kmh={speed} onKmh={onSpeed} />
+      </div>
+      <div className="my-1 border-t border-hair" />
       <button
         role="menuitemcheckbox"
         aria-checked={timetable}
@@ -679,6 +693,7 @@ function FiltersPanel({
           </button>
         );
       })}
+      <p className="px-2 pb-1 pt-1 text-xs text-slate-500">{t.savedForNextTime}</p>
     </div>
   );
 }

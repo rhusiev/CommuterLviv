@@ -256,6 +256,7 @@ class _MineTabState extends State<MineTab> {
                 context,
                 onRename: () => _renameSet(s),
                 onDelete: () => widget.onDelete(s),
+                name: s.name,
               ),
             ),
         ],
@@ -354,6 +355,7 @@ class _StopTile extends StatelessWidget {
       context,
       onDelete: () async => onUnpin(),
       deleteLabel: txt.unpin,
+      name: catalog.stopName(stop),
     ),
   );
 }
@@ -384,10 +386,26 @@ class _Row extends StatelessWidget {
     title: Text(title, overflow: TextOverflow.ellipsis),
     subtitle: Text(under, overflow: TextOverflow.ellipsis),
     onTap: onTap,
-    onLongPress: () => manage(context, onRename: onRename, onDelete: onDelete),
-    trailing: ReorderableDragStartListener(
-      index: index,
-      child: const Icon(Icons.drag_handle),
+    onLongPress: () =>
+        manage(context, onRename: onRename, onDelete: onDelete, name: title),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          icon: const Icon(Icons.more_vert),
+          tooltip: txt.moreActions,
+          onPressed: () => manage(
+            context,
+            onRename: onRename,
+            onDelete: onDelete,
+            name: title,
+          ),
+        ),
+        ReorderableDragStartListener(
+          index: index,
+          child: const Icon(Icons.drag_handle),
+        ),
+      ],
     ),
   );
 }

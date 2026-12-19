@@ -127,11 +127,16 @@ class _JourneyPanelState extends State<JourneyPanel> {
   String? _nameOf(LatLng? at) => _names[at] ?? widget.named[at];
 
   /// Unix seconds to leave at; null is now, which is what the server assumes.
-  int? _at;
+  late int? _at = widget.api.leaveAt;
 
   late Prefer _prefer = widget.api.prefer;
   late Set<String> _avoid = widget.api.avoid;
   late bool _timetable = widget.api.useTimetable;
+
+  /// The order and filters cards in the panel, open one at a time: they stand
+  /// above the Find row in the panel's flow instead of closing per tap
+  bool _orderOpen = false;
+  bool _filtersOpen = false;
 
   /// km/h on the level, starting from the one kept as the usual.
   late double _speed = widget.api.walkSpeed;
@@ -201,6 +206,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
 
   void _leave(DateTime? at) => setState(() {
     _at = at == null ? null : at.millisecondsSinceEpoch ~/ 1000;
+    unawaited(widget.api.setLeaveAt(_at));
     _forget();
   });
 
@@ -412,55 +418,44 @@ class _JourneyPanelState extends State<JourneyPanel> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _header(context),
-          for (final end in End.values)
-            EndField(
-              end: end,
-              at: end == End.from ? widget.from : widget.to,
-              aboard: end == End.from ? aboard : null,
-              api: widget.api,
-              catalog: widget.catalog,
-              onPick: () => widget.onPick(end),
-              onHere: () => widget.onHere(end),
-              name: _nameOf(end == End.from ? widget.from : widget.to),
-              places: widget.places,
-              pinned: widget.pinned,
-              onPinStop: widget.onPinStop,
-              onPlace: (at, name) {
-                if (name != null) _names[at] = name;
-                widget.onPlace(end, at);
-              },
-              onSave: widget.onSave,
-            ),
-          _when(),
           Row(
-            children: [
-              RowLabel(text: txt.walkSpeed, icon: Icons.directions_walk),
-              SpeedStepper(
-                kmh: _speed,
-                onChanged: (v) {
-                  setState(() {
-                    _speed = v;
-                    _forget();
-                  });
-                  // The planner's pace is the setting's pace: kept, not per search
-                  unawaited(widget.api.setWalkSpeed(v));
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
-                child: FilledButton(
-                  onPressed: ready && !_busy ? _search : null,
-                  child: Text(_busy ? txt.searching : txt.findJourney),
+                child: Column(
+                  children: [
+                    for (final end in End.values)
+                      EndField(
+                        end: end,
+                        at: end == End.from ? widget.from : widget.to,
+                        aboard: end == End.from ? aboard : null,
+                        api: widget.api,
+                        catalog: widget.catalog,
+                        onPick: () => widget.onPick(end),
+                        onHere: () => widget.onHere(end),
+                        name: _nameOf(
+                          end == End.from ? widget.from : widget.to,
+                        ),
+                        places: widget.places,
+                        pinned: widget.pinned,
+                        onPinStop: widget.onPinStop,
+                        onPlace: (at, name) {
+                          if (name != null) _names[at] = name;
+                          widget.onPlace(end, at);
+                        },
+                        onSave: widget.onSave,
+                      ),
+                  ],
                 ),
               ),
-              _filtersMenu(),
-              _orderMenu(),
+              IconButton(
+                onPressed: aboard == null ? widget.onSwap : null,
+                icon: const Icon(Icons.swap_vert),
+                tooltip: txt.swap,
+              ),
             ],
           ),
+          _when(),
           if (_failed != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -472,6 +467,22 @@ class _JourneyPanelState extends State<JourneyPanel> {
               ),
             ),
           if (_options != null) Flexible(child: _results()),
+          if (_orderOpen) _orderCard(),
+          if (_filtersOpen) _filtersCard(),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: ready && !_busy ? _search : null,
+                  child: Text(_busy ? txt.searching : txt.findJourney),
+                ),
+              ),
+              Flexible(fit: FlexFit.loose, child: _filtersTrigger()),
+              Flexible(fit: FlexFit.loose, child: _orderTrigger()),
+            ],
+          ),
+
           if (_options != null && _reportSaid != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -493,13 +504,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
 
   Widget _header(BuildContext context) => Row(
     children: [
-      Text(txt.plan, style: material.Theme.of(context).textTheme.titleMedium),
       const Spacer(),
-      IconButton(
-        onPressed: widget.aboard == null ? widget.onSwap : null,
-        icon: const Icon(Icons.swap_vert),
-        tooltip: txt.swap,
-      ),
       IconButton(
         onPressed: () => widget.onFold(true),
         icon: const Icon(Icons.expand_more),
@@ -529,105 +534,180 @@ class _JourneyPanelState extends State<JourneyPanel> {
           label: Text(_at == null ? txt.now : clockTime(_at!)),
           shape: _pill,
           onPressed: _pickTime,
-          onDeleted: _at == null ? null : () => _leave(null),
+          // The ✕ clears the time only: the day it was set for stays picked
+          onDeleted: _at == null
+              ? null
+              : () {
+                  final now = DateTime.now();
+                  final day = _leaving;
+                  final kept = DateTime(
+                    day.year,
+                    day.month,
+                    day.day,
+                    now.hour,
+                    now.minute,
+                  );
+                  _leave(kept.isAfter(now) ? kept : null);
+                },
         ),
       ],
     ],
   );
 
   /// How the options are ordered - and nothing else. What may be ridden
-  /// (the timetable, the vehicle types) lives in the menu beside it: mixing
-  /// the two made the sort button a grab-bag nobody could predict.
-  Widget _orderMenu() => PopupMenuButton<Prefer>(
-    // The active order as words beside the icon, and a dot while it is
-    // other than fastest: it must read without opening the menu
-    icon: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Badge(
-          isLabelVisible: _prefer != Prefer.fastest,
-          smallSize: 6,
-          backgroundColor: Colors.amber,
-          child: const Icon(Icons.sort),
-        ),
-        const SizedBox(width: 4),
-        Flexible(
-          child: Text(
-            txt.prefer(_prefer),
-            overflow: TextOverflow.ellipsis,
-            style: material.Theme.of(context).textTheme.labelMedium,
-          ),
-        ),
-      ],
-    ),
-    tooltip: '${txt.preferBy}: ${txt.prefer(_prefer)}',
-    initialValue: _prefer,
-    onSelected: _orderBy,
-    itemBuilder: (_) => [
-      PopupMenuItem<Prefer>(
-        enabled: false,
-        child: Text(
-          txt.preferBy,
-          style: material.Theme.of(context).textTheme.labelMedium,
-        ),
+  /// (the timetable, the vehicle types, the walking pace) lives in the card
+  /// beside it, open at a time in the panel's flow rather than a popup that
+  /// closes on every tap: mixing the two made the sort button a grab-bag
+  /// nobody could predict.
+  void _toggleOrderCard() => setState(() {
+    _orderOpen = !_orderOpen;
+    if (_orderOpen) _filtersOpen = false;
+  });
+
+  void _toggleFiltersCard() => setState(() {
+    _filtersOpen = !_filtersOpen;
+    if (_filtersOpen) _orderOpen = false;
+  });
+
+  /// The filters trigger's one word for what is left out, so the state reads
+  /// without opening the card; the full sentence stays in its tooltip
+  String _filtersWord() {
+    if (!_timetable) return txt.noTimetable;
+    if (_avoid.isEmpty) return txt.filtersAll;
+    if (_avoid.length == 1) return txt.kinds[_avoid.first] ?? _avoid.first;
+    return txt.leftOutCount(_avoid.length);
+  }
+
+  void _setSpeed(double v) {
+    setState(() {
+      _speed = v;
+      _forget();
+    });
+    // The planner's pace is the setting's pace: kept, not per search
+    unawaited(widget.api.setWalkSpeed(v));
+  }
+
+  Widget _card(Widget child) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: material.Theme.of(context).colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
       ),
-      for (final p in Prefer.values)
-        PopupMenuItem(value: p, child: Text(txt.prefer(p))),
-    ],
+      child: Material(type: MaterialType.transparency, child: child),
+    ),
   );
 
-  /// What may be ridden: the timetable (a data source, under the setting's
-  /// own name, not a vehicle type) and the vehicle types, with a dot on the
-  /// button while anything is left out or the timetable is off.
-  Widget _filtersMenu() => PopupMenuButton<Object>(
-    icon: Badge(
-      isLabelVisible: _avoid.isNotEmpty || !_timetable,
-      smallSize: 6,
-      backgroundColor: Colors.amber,
-      child: const Icon(Icons.tune),
+  Widget _orderTrigger() => Tooltip(
+    message: '${txt.preferBy}: ${txt.prefer(_prefer)}',
+    child: TextButton.icon(
+      onPressed: _toggleOrderCard,
+      icon: Badge(
+        isLabelVisible: _prefer != Prefer.fastest,
+        smallSize: 6,
+        backgroundColor: Colors.amber,
+        child: const Icon(Icons.sort),
+      ),
+      label: Text(txt.prefer(_prefer), overflow: TextOverflow.ellipsis),
     ),
-    tooltip: [
+  );
+
+  Widget _filtersTrigger() => Tooltip(
+    message: [
       txt.modesHeading,
       if (_avoid.isNotEmpty)
         txt.leftOut([for (final m in _avoid) txt.kinds[m] ?? m].join(', ')),
       if (!_timetable) '${txt.useTimetable}: ${txt.off}',
     ].join('. '),
-    onSelected: (picked) => switch (picked) {
-      final bool on => _toggleTimetable(on),
-      final String mode => _toggleMode(mode),
-      _ => null,
-    },
-    itemBuilder: (_) => [
-      PopupMenuItem<Object>(
-        value: !_timetable,
-        child: Row(
-          children: [
-            SizedBox(
-              width: 24,
-              child: _timetable ? const Icon(Icons.check, size: 18) : null,
-            ),
-            Flexible(
-              child: Text(txt.useTimetable, overflow: TextOverflow.ellipsis),
-            ),
-          ],
-        ),
+    child: TextButton.icon(
+      onPressed: _toggleFiltersCard,
+      icon: Badge(
+        isLabelVisible: _avoid.isNotEmpty || !_timetable,
+        smallSize: 6,
+        backgroundColor: Colors.amber,
+        child: const Icon(Icons.tune),
       ),
-      PopupMenuItem<Object>(
-        enabled: false,
-        child: Text(
-          txt.modesHeading,
-          style: material.Theme.of(context).textTheme.labelMedium,
+      label: Text(_filtersWord(), overflow: TextOverflow.ellipsis),
+    ),
+  );
+
+  Widget _orderCard() => _card(
+    Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final p in Prefer.values)
+          ListTile(
+            dense: true,
+            title: Text(txt.prefer(p)),
+            trailing: p == _prefer ? const Icon(Icons.check) : null,
+            selected: p == _prefer,
+            onTap: () {
+              _orderBy(p);
+              setState(() => _orderOpen = false);
+            },
+          ),
+      ],
+    ),
+  );
+
+  Widget _filtersCard() => _card(
+    Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          dense: true,
+          title: Text(txt.useTimetable),
+          value: _timetable,
+          onChanged: _toggleTimetable,
         ),
-      ),
-      for (final m in modes)
-        CheckedPopupMenuItem(
-          value: m,
-          checked: !_avoid.contains(m),
-          // The last type left cannot go: there would be nothing to ride
-          enabled: _avoid.contains(m) || _avoid.length < modes.length - 1,
-          child: Text(txt.kinds[m] ?? m),
+        const Divider(height: 1),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Text(
+            txt.modesHeading,
+            style: material.Theme.of(context).textTheme.labelMedium,
+          ),
         ),
-    ],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final m in modes)
+                FilterChip(
+                  label: Text(txt.kinds[m] ?? m),
+                  selected: !_avoid.contains(m),
+                  // The last type left cannot go: there would be nothing to ride
+                  onSelected:
+                      (_avoid.contains(m) || _avoid.length < modes.length - 1)
+                      ? (_) => _toggleMode(m)
+                      : null,
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+          child: Row(
+            children: [
+              RowLabel(text: txt.walkSpeed, icon: Icons.directions_walk),
+              SpeedStepper(kmh: _speed, onChanged: _setSpeed),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          child: Text(
+            txt.savedForNextTime,
+            style: material.Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: material.Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    ),
   );
 
   Widget _results() {

@@ -7,6 +7,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -166,6 +167,19 @@ class MainActivity : FlutterActivity(), LocationListener {
     /** True if anything is now feeding the stream */
     private fun listen(): Boolean {
         if (listening) return true
+        // Location switched off entirely: no provider will ever answer, so
+        // fail at once instead of leaving the caller waiting on a spinner
+        val enabled =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                locations.isLocationEnabled
+            } else {
+                Settings.Secure.getInt(
+                    contentResolver,
+                    Settings.Secure.LOCATION_MODE,
+                    Settings.Secure.LOCATION_MODE_OFF,
+                ) != Settings.Secure.LOCATION_MODE_OFF
+            }
+        if (!enabled) return false
         // Both providers, because the one that answers first differs indoors
         // and out, and a fix from either is better than a blank map - unless
         // GPS-only was asked for, which listens to GPS alone

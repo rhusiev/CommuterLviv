@@ -42,10 +42,10 @@ class StopCard extends StatefulWidget {
   final Set<int> watching;
   final VoidCallback onPin;
 
-  /// Watches the route or stops watching it, from a chip's body.
+  /// Watches the route or stops watching it, from a chip's eye.
   final void Function(int route) onRoute;
 
-  /// The line, from a chip's `›`.
+  /// The line, from a chip's body.
   final void Function(int route) onLine;
 
   /// Plan from this stop, or to it
@@ -103,26 +103,34 @@ class _StopCardState extends State<StopCard> {
                   ),
                 ),
                 IconButton(
-                  onPressed: () {
-                    setState(() => _pinned = !_pinned);
-                    widget.onPin();
-                  },
-                  icon: Icon(
-                    _pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                  ),
-                  tooltip: _pinned ? txt.unpin : txt.pin,
-                ),
-                IconButton(
                   onPressed: () => Navigator.pop(context),
                   icon: const Icon(Icons.close),
                   tooltip: MaterialLocalizations.of(context).closeButtonLabel,
                 ),
               ],
             ),
-            if (widget.onFromHere != null || widget.onToHere != null) ...[
+            ...[
               const SizedBox(height: 8),
-              Row(
+              // Pin sits with the directions, as a labeled action: beside the
+              // close button a near-miss pin would dismiss the card instead
+              Wrap(
+                spacing: 4,
+                runSpacing: 4,
                 children: [
+                  Tooltip(
+                    message: _pinned ? txt.unpin : txt.pin,
+                    child: TextButton.icon(
+                      onPressed: () {
+                        setState(() => _pinned = !_pinned);
+                        widget.onPin();
+                      },
+                      icon: Icon(
+                        _pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                        size: 18,
+                      ),
+                      label: Text(_pinned ? txt.unpin : txt.pin),
+                    ),
+                  ),
                   if (widget.onFromHere != null)
                     TextButton.icon(
                       onPressed: widget.onFromHere,

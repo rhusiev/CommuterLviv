@@ -32,7 +32,7 @@ export function StopCard({
   /** The routes picked, by id */
   watching: Set<string>;
   onToggle: (id: string) => void;
-  /** The line, from a chip's `›` */
+  /** The line, from a chip's body */
   onRoute: (i: number) => void;
   /** Plan from this stop, or to it */
   onFromHere?: () => void;
@@ -59,7 +59,6 @@ export function StopCard({
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-500">{t.routeCount(s.routes.length)}</p>
         </div>
         {/* An icon rather than a word, whose length would change on tap and
             shift the ✕ beside it */}

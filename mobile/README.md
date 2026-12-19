@@ -195,7 +195,7 @@ refused and the map stays empty while everything else works.
 | `lib/src/traffic.dart`       | how fast the streets are running, while that is on                      |
 | `lib/src/sheets.dart`        | the basemap and account sheets, and the dialogs they share              |
 | `lib/src/due.dart`           | a route chip with its countdown, drawn in two places                    |
-| `lib/src/route_chip.dart`    | a route: its body watches it, its `›` opens the line                    |
+| `lib/src/route_chip.dart`    | a route: its body opens the line, its eye watches it                    |
 | `lib/src/server_dialog.dart` | which server to talk to, asked from two places                          |
 | `lib/src/map_theme.dart`     | the eight basemap styles and the colours drawn over them                |
 | `lib/src/map_controls.dart`  | zoom, and the compass that shows up off north                           |
