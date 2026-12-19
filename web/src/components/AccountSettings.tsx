@@ -26,7 +26,7 @@ export function PrivateToggle() {
           location.reload();
         }}
       />
-      <p className="px-2 text-xs text-slate-500">{t.privateHint}</p>
+      <p className="px-2 text-xs text-slate-400">{t.privateHint}</p>
     </>
   );
 }
@@ -47,7 +47,7 @@ function MapPackState() {
   }, []);
   if (state === null) return null;
   return (
-    <p className="px-2 text-xs text-slate-500">
+    <p className="px-2 text-xs text-slate-400">
       {state === false ? t.mapNotDownloaded : `${t.mapDownloaded} · ${(state.size / 1e6).toFixed(1)} MB`}
     </p>
   );
@@ -78,7 +78,7 @@ export function AccountSettings(p: Props) {
     <div className="flex flex-col gap-1">
       {p.guest ? (
         <>
-          <p className="px-2 text-xs text-slate-500">{t.guestHint}</p>
+          <p className="px-2 text-xs text-slate-400">{t.guestHint}</p>
           {p.onSignIn && (
             <button
               onClick={p.onSignIn}
@@ -90,14 +90,14 @@ export function AccountSettings(p: Props) {
         </>
       ) : (
         searchMode() === "private" && (
-          <p className="px-2 text-xs text-slate-500">{t.syncOff}</p>
+          <p className="px-2 text-xs text-slate-400">{t.syncOff}</p>
         )
       )}
       {searchMode() === "private" && <MapPackState />}
-      <h2 className="mt-1 px-2 text-xs uppercase tracking-wide text-slate-500">
+      <h2 className="mt-1 px-2 text-xs uppercase tracking-wide text-slate-400">
         {t.settings}
       </h2>
-      <h2 className="mt-1 px-2 text-xs uppercase tracking-wide text-slate-500">
+      <h2 className="mt-1 px-2 text-xs uppercase tracking-wide text-slate-400">
         {t.language}
       </h2>
       {(["uk", "en"] as const).map((l) => (
@@ -111,7 +111,7 @@ export function AccountSettings(p: Props) {
           {l === "uk" ? "Українська" : "English"}
         </button>
       ))}
-      <h2 className="mt-1 px-2 text-xs uppercase tracking-wide text-slate-500">
+      <h2 className="mt-1 px-2 text-xs uppercase tracking-wide text-slate-400">
         {t.walkSpeed}
       </h2>
       <div className="px-1">
@@ -123,8 +123,8 @@ export function AccountSettings(p: Props) {
           }}
         />
       </div>
-      <p className="px-2 text-xs text-slate-500">{t.walkSpeedHint}</p>
-      <h2 className="mt-1 px-2 text-xs uppercase tracking-wide text-slate-500">
+      <p className="px-2 text-xs text-slate-400">{t.walkSpeedHint}</p>
+      <h2 className="mt-1 px-2 text-xs uppercase tracking-wide text-slate-400">
         {t.hurrySpeed}
       </h2>
       <div className="flex items-center gap-2 px-1">
@@ -144,7 +144,7 @@ export function AccountSettings(p: Props) {
           </>
         )}
       </div>
-      <p className="px-2 text-xs text-slate-500">{t.hurrySpeedHint}</p>
+      <p className="px-2 text-xs text-slate-400">{t.hurrySpeedHint}</p>
       <Toggle
         label={t.closeOptions}
         on={close}
@@ -153,7 +153,7 @@ export function AccountSettings(p: Props) {
           holdClose(on);
         }}
       />
-      <p className="px-2 text-xs text-slate-500">{t.closeOptionsHint}</p>
+      <p className="px-2 text-xs text-slate-400">{t.closeOptionsHint}</p>
       <Toggle
         label={t.useTimetable}
         on={timetable}
@@ -162,7 +162,7 @@ export function AccountSettings(p: Props) {
           holdTimetable(on);
         }}
       />
-      <p className="px-2 text-xs text-slate-500">{t.useTimetableHint}</p>
+      <p className="px-2 text-xs text-slate-400">{t.useTimetableHint}</p>
       <Toggle
         label={t.journeyRefresh}
         on={refresh}
@@ -171,10 +171,10 @@ export function AccountSettings(p: Props) {
           holdRefresh(on);
         }}
       />
-      <p className="px-2 text-xs text-slate-500">{t.journeyRefreshHint}</p>
+      <p className="px-2 text-xs text-slate-400">{t.journeyRefreshHint}</p>
       <PrivateToggle />
       {searchMode() === "private" && (
-        <p className="px-2 text-xs text-slate-500">{t.reportsOff}</p>
+        <p className="px-2 text-xs text-slate-400">{t.reportsOff}</p>
       )}
       {p.passwordChange && <PasswordForm />}
       {!p.guest && (

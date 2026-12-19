@@ -7,7 +7,7 @@ export function Close({ onClick }: { onClick: () => void }) {
       onClick={onClick}
       title={t.close}
       aria-label={t.close}
-      className="px-1 text-slate-500 hover:text-slate-200"
+      className="px-1 text-slate-400 hover:text-slate-200"
     >
       ✕
     </button>
@@ -22,7 +22,7 @@ export function Remove({ onClick, title }: { onClick: () => void; title: string 
       title={title}
       aria-label={title}
       onClick={onClick}
-      className="rounded-control px-2 py-1.5 text-xs text-slate-500 transition-colors hover:bg-raised/70 hover:text-rose-300"
+      className="rounded-control px-2 py-1.5 text-xs text-slate-400 transition-colors hover:bg-raised/70 hover:text-rose-300"
     >
       ✕
     </button>

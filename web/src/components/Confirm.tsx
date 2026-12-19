@@ -119,7 +119,7 @@ export function Prompt({
           <button type="button" onClick={onCancel} className="btn-quiet">
             {t.cancel}
           </button>
-          <button type="submit" disabled={!canAnswer} className="btn disabled:bg-raised/70 disabled:text-slate-500">
+          <button type="submit" disabled={!canAnswer} className="btn disabled:bg-raised/70 disabled:text-slate-400">
             {action}
           </button>
         </div>

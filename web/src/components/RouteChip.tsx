@@ -43,7 +43,7 @@ export function RouteChip({
         {/* The watch state as a mark, not only a colour and a hover title */}
         {watched && <Icon name="check" className="size-3.5 shrink-0 text-accent" />}
         {children}
-        <Icon name="right" className="size-3.5 shrink-0 text-slate-500" />
+        <Icon name="right" className="size-3.5 shrink-0 text-slate-400" />
       </button>
       <button
         onClick={onWatch}

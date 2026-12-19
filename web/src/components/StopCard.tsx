@@ -54,7 +54,7 @@ export function StopCard({
           <div className="flex items-baseline gap-1.5">
             <h3 className="truncate font-medium text-slate-100">{name}</h3>
             {code && (
-              <span className="shrink-0 text-sm text-slate-500">
+              <span className="shrink-0 text-sm text-slate-400">
                 {t.stopCode} {code}
               </span>
             )}
@@ -96,10 +96,10 @@ export function StopCard({
       )}
 
       {due.length === 0 ? (
-        <p className="mt-2 text-xs text-slate-500">{t.nothingDue}</p>
+        <p className="mt-2 text-xs text-slate-400">{t.nothingDue}</p>
       ) : (
         <>
-          <h4 className="mt-3 text-xs uppercase tracking-wide text-slate-500">{t.dueNext}</h4>
+          <h4 className="mt-3 text-xs uppercase tracking-wide text-slate-400">{t.dueNext}</h4>
           <ul className="mt-1 flex flex-wrap gap-1">
           {due.map((a) => {
             const r = catalog.routes[a.route]!;
@@ -121,7 +121,7 @@ export function StopCard({
       )}
       <Doubts catalog={catalog} due={due} />
 
-      <h4 className="mt-3 text-xs uppercase tracking-wide text-slate-500">{t.callsHere}</h4>
+      <h4 className="mt-3 text-xs uppercase tracking-wide text-slate-400">{t.callsHere}</h4>
       <div className="mt-1 flex flex-wrap gap-1">
         {s.routes.map((i) => {
           const r = catalog.routes[i];

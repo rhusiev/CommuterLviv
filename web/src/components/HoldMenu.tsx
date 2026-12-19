@@ -76,7 +76,7 @@ export function HoldMenu({
           if (e.key === "Escape") onClose();
         }}
       >
-        <p className="px-2.5 pb-1 pt-0.5 text-xs text-slate-500">
+        <p className="px-2.5 pb-1 pt-0.5 text-xs text-slate-400">
           {label}
         </p>
         {naming ? (
@@ -101,7 +101,7 @@ export function HoldMenu({
               <button type="button" onClick={onClose} className="btn-quiet px-2">
                 {t.cancel}
               </button>
-              <button type="submit" disabled={!name.trim()} className="btn px-3 disabled:bg-raised/70 disabled:text-slate-500">
+              <button type="submit" disabled={!name.trim()} className="btn px-3 disabled:bg-raised/70 disabled:text-slate-400">
                 {clash ? t.replace : t.save}
               </button>
             </div>

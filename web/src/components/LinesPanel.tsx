@@ -87,16 +87,16 @@ export function LinesBrowse(p: BrowseProps) {
           {t.onlyWatched}
         </Narrow>
       </div>
-      {why && <p className="text-xs text-slate-500">{why}</p>}
-      {onlyWatched && p.picked.size === 0 && <p className="text-xs text-slate-500">{t.noneWatchedFiltered}</p>}
+      {why && <p className="text-xs text-slate-400">{why}</p>}
+      {onlyWatched && p.picked.size === 0 && <p className="text-xs text-slate-400">{t.noneWatchedFiltered}</p>}
       {query.trim() !== "" &&
         recent.length === 0 &&
         groups.every(([, routes]) => routes.length === 0) && (
-          <p className="text-xs text-slate-500">{t.noLinesMatch}</p>
+          <p className="text-xs text-slate-400">{t.noLinesMatch}</p>
         )}
       {recent.length > 0 && (
         <section>
-          <h2 className="text-xs text-slate-500">{t.recentLines}</h2>
+          <h2 className="text-xs text-slate-400">{t.recentLines}</h2>
           <div className="mt-1 flex flex-wrap gap-1">
             {recent.map((i) => {
               const r = p.catalog.routes[i]!;
@@ -289,7 +289,7 @@ function RouteGrid({
     <div data-chips className="mt-2 min-h-0 space-y-2 overflow-y-auto">
       {groups.map(([type, routes]) => (
         <div key={type}>
-          <h3 className="mb-1 text-xs text-slate-500">{t.kinds[type] ?? type}</h3>
+          <h3 className="mb-1 text-xs text-slate-400">{t.kinds[type] ?? type}</h3>
           {/* Columns, so a chip wider than the rest does not shift the ones after it */}
           <div className="grid grid-cols-[repeat(auto-fill,minmax(8.25rem,1fr))] gap-1">
             {routes.map(([r, i]) => (
@@ -432,10 +432,10 @@ function LineBody(
           </button>
         )}
       </div>
-      {p.ways.length > 0 && rows.length === 0 && <p className="text-xs text-slate-500">{t.noLineStops}</p>}
-      {rows.length > 0 && <p className="px-1 text-xs text-slate-500">{t.nextAtStop}</p>}
+      {p.ways.length > 0 && rows.length === 0 && <p className="text-xs text-slate-400">{t.noLineStops}</p>}
+      {rows.length > 0 && <p className="px-1 text-xs text-slate-400">{t.nextAtStop}</p>}
       {rows.length > 0 && rows.every((r) => !r.next) && (
-        <p className="px-1 text-xs text-slate-500">{t.noMoreToday}</p>
+        <p className="px-1 text-xs text-slate-400">{t.noMoreToday}</p>
       )}
       <ol className="min-h-0 flex-1 overflow-y-auto">
         {rows.map(({ stop, next, vehs }) => (
@@ -455,7 +455,7 @@ function LineBody(
               {next && (
                 <span
                   title={next.planned ? t.planned : undefined}
-                  className={`text-xs tabular-nums ${next.planned ? "text-slate-500" : "text-slate-300"}`}
+                  className={`text-xs tabular-nums ${next.planned ? "text-slate-400" : "text-slate-300"}`}
                 >
                   {countdown(next.t, now)}
                 </span>

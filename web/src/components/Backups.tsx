@@ -62,7 +62,7 @@ export function Backups({
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
           {chain.map((r, i) => (
             <span key={i} className="flex items-center gap-1">
-              {i > 0 && <Icon name="right" className="size-3 text-slate-500" />}
+              {i > 0 && <Icon name="right" className="size-3 text-slate-400" />}
               {catalog.routes[r.route] && (
                 <RouteBadge route={catalog.routes[r.route]!} outline={r.planned} className="px-1.5 text-xs" />
               )}
@@ -80,7 +80,7 @@ export function Backups({
         </span>
       </span>
       {chain.length > 1 && (
-        <span className="block pl-12 text-xs text-slate-500">
+        <span className="block pl-12 text-xs text-slate-400">
           {t.changeAt(chain.slice(1).map((r) => stopName(catalog, r.a)).join(", "))}
         </span>
       )}
@@ -134,7 +134,7 @@ function Ways({
 }) {
   const [all, setAll] = useState(false);
   const backups = leg.backups ?? [];
-  if (!backups.length) return <p className="px-1 py-1 text-xs text-slate-500">{t.noBackup}</p>;
+  if (!backups.length) return <p className="px-1 py-1 text-xs text-slate-400">{t.noBackup}</p>;
   const shown = all ? backups : shortlist(backups, prefer);
   return (
     <>

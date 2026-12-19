@@ -305,7 +305,7 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, pinned = []
           {/* The recent picks head the field's own offers, as in the bar */}
           {near === null && recent.length > 0 && (
             <>
-              <p className="px-2.5 pb-0.5 pt-1.5 text-xs uppercase tracking-wide text-slate-500">
+              <p className="px-2.5 pb-0.5 pt-1.5 text-xs uppercase tracking-wide text-slate-400">
                 {t.recentSearches}
               </p>
               {recent.map((row, n) => (
@@ -371,7 +371,7 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, pinned = []
             return (
               <li key={n}>
                 {heading !== undefined && (
-                  <p className="px-2.5 pb-0.5 pt-1.5 text-xs uppercase tracking-wide text-slate-500">
+                  <p className="px-2.5 pb-0.5 pt-1.5 text-xs uppercase tracking-wide text-slate-400">
                     {heading}
                   </p>
                 )}
@@ -391,7 +391,7 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, pinned = []
                     }`}
                   >
                     <span className="min-w-0 break-words">{it.name}</span>
-                    <span className="text-xs text-slate-500">{it.where}</span>
+                    <span className="text-xs text-slate-400">{it.where}</span>
                     {routes.length > 0 && (
                       <span className="flex flex-wrap gap-1">
                         {routes.map((r) => (
@@ -405,7 +405,7 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, pinned = []
                       onClick={() => onPinStop(row.stop)}
                       aria-label={pinned.includes(row.stop) ? t.unpin : t.pin}
                       title={pinned.includes(row.stop) ? t.unpin : t.pin}
-                      className={`shrink-0 px-2 py-1.5 text-sm ${pinned.includes(row.stop) ? "text-accent" : "text-slate-500 hover:text-accent"}`}
+                      className={`shrink-0 px-2 py-1.5 text-sm ${pinned.includes(row.stop) ? "text-accent" : "text-slate-400 hover:text-accent"}`}
                     >
                       {pinned.includes(row.stop) ? "★" : "☆"}
                     </button>
@@ -416,7 +416,7 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, pinned = []
                       onClick={() => onSave(it.name, it.lat, it.lon)}
                       aria-label={t.savePlace}
                       title={t.savePlace}
-                      className="shrink-0 px-2 py-1.5 text-sm text-slate-500 hover:text-accent"
+                      className="shrink-0 px-2 py-1.5 text-sm text-slate-400 hover:text-accent"
                     >
                       ☆
                     </button>

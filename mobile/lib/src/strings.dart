@@ -154,6 +154,8 @@ class Strings {
     required this.onIt,
     required this.onItHint,
     required this.aboard,
+    required this.done,
+    required this.editEnds,
     required this.now,
     required this.oneMinute,
     required this.plan,
@@ -469,6 +471,8 @@ class Strings {
   final String onIt;
   final String onItHint;
   final String aboard;
+  final String done;
+  final String editEnds;
   final String now;
   final String oneMinute;
   final String plan;
@@ -937,6 +941,8 @@ const _en = Strings(
   onIt: "I'm on it",
   onItHint: 'Plan a journey starting on board this vehicle',
   aboard: 'On board',
+  done: 'Done',
+  editEnds: 'Edit',
   now: 'Now',
   oneMinute: '1 min',
   minutes: _enMinutes,
@@ -1299,6 +1305,8 @@ const _uk = Strings(
   onIt: 'Я в ньому',
   onItHint: 'Спланувати поїздку, починаючи в цьому транспорті',
   aboard: 'У транспорті',
+  done: 'Готово',
+  editEnds: 'Змінити',
   now: 'Зараз',
   oneMinute: '1 хв',
   minutes: _ukMinutes,
