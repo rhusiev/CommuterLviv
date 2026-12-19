@@ -88,7 +88,7 @@ export function LinesBrowse(p: BrowseProps) {
         </Narrow>
       </div>
       {why && <p className="text-xs text-slate-500">{why}</p>}
-      {onlyWatched && p.picked.size === 0 && <p className="text-xs text-slate-500">{t.noneWatched}</p>}
+      {onlyWatched && p.picked.size === 0 && <p className="text-xs text-slate-500">{t.noneWatchedFiltered}</p>}
       {query.trim() !== "" &&
         recent.length === 0 &&
         groups.every(([, routes]) => routes.length === 0) && (

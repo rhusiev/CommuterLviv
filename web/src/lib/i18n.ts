@@ -58,6 +58,8 @@ const en = {
   nearLines: "Near me",
   nothingNearLines: (m: number) => `No stop within ${m} m of where you are`,
   noneWatched: "Nothing watched yet. Tap the eye beside a line to watch it.",
+  noneWatchedFiltered:
+    "Nothing watched yet. Turn off Watched only to pick a line.",
   noLinesMatch: "No lines match that filter",
   noMoreToday: "No more vehicles today",
   noTimetable: "No timetable",
@@ -379,6 +381,8 @@ const uk: Strings = {
   nearLines: "Поруч",
   nothingNearLines: (m: number) => `Немає зупинки ближче ніж за ${m} м`,
   noneWatched: "Поки нічого не відстежується. Торкніться ока біля лінії, щоб стежити за нею.",
+  noneWatchedFiltered:
+    "Поки нічого не відстежується. Вимкніть «Лише відстежувані», щоб обрати лінію.",
   noLinesMatch: "Жодна лінія не відповідає цьому фільтру",
   noMoreToday: "Сьогодні більше немає транспорту",
   noTimetable: "Без розкладу",

@@ -45,6 +45,7 @@ class MapTab extends StatelessWidget {
     this.onLocate,
     this.card,
     this.covered = false,
+    this.searchPill = false,
     required this.empty,
     required this.marks,
     required this.journey,
@@ -94,6 +95,10 @@ class MapTab extends StatelessWidget {
   /// A panel is drawn over the map buttons, so the screen reader must not
   /// offer them.
   final bool covered;
+
+  /// The search pill is drawn across the bottom: the map buttons rise by
+  /// its height so the lowest of them is not under it
+  final bool searchPill;
 
   final bool empty;
 
@@ -219,7 +224,9 @@ class MapTab extends StatelessWidget {
         Positioned(
           left: floatingGap,
           right: floatingGap,
-          bottom: floatingBottom(context),
+          bottom:
+              floatingBottom(context) +
+              (searchPill ? topBarHeight + floatingGap : 0),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,

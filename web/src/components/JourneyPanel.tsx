@@ -657,9 +657,11 @@ function FiltersPanel({
     onAvoid(avoid.includes(m) ? avoid.filter((x) => x !== m) : [...avoid, m]);
   return (
     <div className="panel ml-auto w-52 p-1 text-sm">
-      <div className="flex items-center gap-2 px-2 py-1">
+      <div className="px-2 py-1">
         <Label text={t.walkSpeed} icon="walk" />
-        <Speed kmh={speed} onKmh={onSpeed} />
+        <div className="mt-1 flex justify-end">
+          <Speed kmh={speed} onKmh={onSpeed} />
+        </div>
       </div>
       <div className="my-1 border-t border-hair" />
       <button

@@ -308,7 +308,7 @@ void main() {
     await tester.tap(find.text(txt.onlyWatched));
     await tester.pumpAndSettle();
 
-    expect(find.text(txt.noneWatched), findsOneWidget);
+    expect(find.text(txt.noneWatchedFiltered), findsOneWidget);
     expect(find.byType(RouteChip), findsNothing);
   });
 

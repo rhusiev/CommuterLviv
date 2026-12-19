@@ -271,7 +271,7 @@ class _LinesTabState extends State<LinesTab> {
       : _query.trim().isNotEmpty && !_anyKept()
       ? txt.noLinesMatch
       : _watchedOnly && widget.picked.isEmpty
-      ? txt.noneWatched
+      ? txt.noneWatchedFiltered
       : _watchedOnly && !_anyKept()
       ? txt.noLinesMatch
       : null;
