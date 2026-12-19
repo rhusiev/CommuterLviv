@@ -41,6 +41,7 @@ class Strings {
     required this.nearLines,
     required this.nothingNearLines,
     required this.noneWatched,
+    required this.noneWatchedFiltered,
     required this.noLinesMatch,
     required this.noMoreToday,
     required this.recentLines,
@@ -320,6 +321,7 @@ class Strings {
   final String nearLines;
   final String Function(int metres) nothingNearLines;
   final String noneWatched;
+  final String noneWatchedFiltered;
   final String noLinesMatch;
   final String noMoreToday;
   final String recentLines;
@@ -674,6 +676,8 @@ const _en = Strings(
   nearLines: 'Near me',
   nothingNearLines: _enNothingNearLines,
   noneWatched: 'Nothing watched yet. Tap the eye beside a line to watch it.',
+  noneWatchedFiltered:
+      'Nothing watched yet. Turn off Watched only to pick a line.',
   noLinesMatch: 'No lines match that filter',
   noMoreToday: 'No more vehicles today',
   recentLines: 'Opened lately',
@@ -1036,6 +1040,7 @@ const _uk = Strings(
   nearLines: 'Поруч',
   nothingNearLines: _ukNothingNearLines,
   noneWatched: 'Поки нічого не відстежується. Торкніться ока біля лінії, щоб стежити за нею.',
+  noneWatchedFiltered: 'Поки нічого не відстежується. Вимкніть «Лише відстежувані», щоб обрати лінію.',
   noLinesMatch: 'Жодна лінія не відповідає цьому фільтру',
   noMoreToday: 'Сьогодні більше немає транспорту',
   recentLines: 'Нещодавно відкриті',

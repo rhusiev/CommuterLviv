@@ -475,7 +475,11 @@ class _JourneyPanelState extends State<JourneyPanel> {
               Expanded(
                 child: FilledButton(
                   onPressed: ready && !_busy ? _search : null,
-                  child: Text(_busy ? txt.searching : txt.findJourney),
+                  child: Text(
+                    _busy ? txt.searching : txt.findJourney,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
               Flexible(fit: FlexFit.loose, child: _filtersTrigger()),

@@ -196,8 +196,9 @@ def test_a_new_user_finds_a_stop_and_sees_the_bus_coming(page):
     expect(page.get_by_text("Stop code 104", exact=True)).to_be_visible()
     # a row per route: its badge, which shows the number without the bus's
     # letter, and a countdown
-    expect(page.get_by_role("button", name="Line А1")).to_be_visible(timeout=SEE_MS)
-    expect(page.get_by_text(re.compile(r"^\d+ min$"))).to_be_visible()
+    expect(page.get_by_role("button", name="Line А1").first).to_be_visible(
+        timeout=SEE_MS)
+    expect(page.get_by_text(re.compile(r"^\d+ min$")).first).to_be_visible()
 
 
 def test_a_pinned_stop_is_listed_once_in_the_mine_tab(page):
