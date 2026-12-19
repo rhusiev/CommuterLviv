@@ -17,8 +17,7 @@ import 'package:vector_map_tiles/vector_map_tiles.dart';
 import 'api.dart';
 import 'eta.dart' show clockTime;
 import 'basemap_style.dart';
-import 'follow.dart'
-    show Catch, CatchKind, Progress, Stage, StageKind;
+import 'follow.dart' show Catch, CatchKind, Progress, Stage, StageKind;
 import 'legs.dart' show LivePlan, betterPlan, liveRows, samePlan, underWay;
 import 'offline.dart' show OfflineStore, ensureOfflineBundle;
 import 'plan/local.dart';
@@ -436,7 +435,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             // the next load, whose adoption recognizes it by name and routes
             var resolved = true;
             if (sets.active == null && guest.active != null) {
-              final held = guest.sets.where((s) => s.id == guest.active).firstOrNull;
+              final held = guest.sets
+                  .where((s) => s.id == guest.active)
+                  .firstOrNull;
               final uploaded = held == null
                   ? null
                   : sets.sets
@@ -1052,17 +1053,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       'search tap',
     );
     final veh = stage.kind == StageKind.ride ? stage.veh : null;
+    // From the fix already held, at once: asking anew leaves the start empty
+    // while it answers, and empty for good when it cannot
+    final hereAt = veh == null ? _here.fix?.point : null;
     setState(() {
       _to = followed.to;
-      _from = null;
+      _from = hereAt;
       _aboard = veh == null
           ? null
           : Aboard(veh, followed.journey.legs[stage.leg].route);
+      if (hereAt != null) _atHere(End.from, hereAt);
       _ask = true;
       _tab = _journeyTab;
     });
     _push();
-    if (veh == null) unawaited(_hereFor(End.from));
+    if (veh == null && hereAt == null) unawaited(_hereFor(End.from));
   }
 
   Future<void> _loadStyle() async {
@@ -1253,6 +1258,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         pinned: _pins.contains(stop),
         watching: _routes,
         onPin: () => _pin(stop),
+        onFromHere: () {
+          Navigator.pop(context);
+          final s = _catalog!.stops[stop];
+          setState(() {
+            _from = LatLng(s.lat, s.lon);
+            _aboard = null;
+            _tab = _journeyTab;
+          });
+          _push();
+        },
+        onToHere: () {
+          Navigator.pop(context);
+          final s = _catalog!.stops[stop];
+          setState(() {
+            _to = LatLng(s.lat, s.lon);
+            _tab = _journeyTab;
+          });
+          _push();
+        },
         onRoute: _toggleRoute,
         onLine: (route) {
           Navigator.pop(context);
@@ -1410,6 +1434,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         catalog: catalog,
         places: _sets?.places ?? const [],
         onSave: _savePlace,
+        pinned: _pins,
+        onPinStop: (i) => unawaited(_pin(i)),
         here: _here,
         around: around,
       ),
@@ -1927,6 +1953,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onStop: (stop) => _openStop(stop, fly: true),
           onLine: _openRoute,
           places: _sets?.places ?? const [],
+          pinned: _pins,
+          onPinStop: (i) => unawaited(_pin(i)),
           named: _named,
           onPlace: (end, at) => setState(() => _at(end, at)),
           onSave: _savePlace,
@@ -2097,8 +2125,8 @@ class _Tabs extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         height: tabBarHeight,
-        // Four labelled tabs are wider than a phone, so only the picked one
-        // keeps its label
+        // All four keep their labels, at a tighter padding: an icon line of
+        // bare glyphs leaves a first-time rider guessing which is which
         child: Row(
           mainAxisSize: MainAxisSize.min,
           // Stretch: a fill only as tall as its label reads as a highlight
@@ -2106,12 +2134,14 @@ class _Tabs extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final (i, (icon, label)) in tabs.indexed)
-              _Tab(
-                icon: icon,
-                label: label,
-                bare: i != selected,
-                on: i == selected,
-                onTap: () => onPick(i),
+              Expanded(
+                child: _Tab(
+                  icon: icon,
+                  label: label,
+                  bare: false,
+                  on: i == selected,
+                  onTap: () => onPick(i),
+                ),
               ),
           ],
         ),
@@ -2139,35 +2169,41 @@ class _Tab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tab = InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 5),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: on ? accent.withValues(alpha: 0.15) : null,
-            borderRadius: BorderRadius.circular(tabBarHeight),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 20, color: on ? accent : Colors.white70),
-                if (!bare) ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    // One weight either way: a heavier label is wider and would
-                    // shift the other tabs
-                    style: TextStyle(
-                      color: on ? accent : Colors.white70,
-                      fontWeight: FontWeight.w600,
+    final tab = Align(
+      alignment: Alignment.center,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 5),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: on ? accent.withValues(alpha: 0.15) : null,
+              borderRadius: BorderRadius.circular(tabBarHeight),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 18, color: on ? accent : Colors.white70),
+                  if (!bare) ...[
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        label,
+                        overflow: TextOverflow.ellipsis,
+                        // One weight either way: a heavier label is wider and would
+                        // shift the other tabs
+                        style: TextStyle(
+                          color: on ? accent : Colors.white70,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),

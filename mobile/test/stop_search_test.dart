@@ -106,6 +106,8 @@ Future<void> open(
   Here? here,
   Api? service,
   LatLng? around,
+  List<int> pinned = const [],
+  void Function(int stop)? onPinStop,
 }) async {
   SharedPreferences.setMockInitialValues({});
   FlutterSecureStorage.setMockInitialValues({});
@@ -122,6 +124,8 @@ Future<void> open(
                 catalog: _catalog,
                 places: const [_work, _home],
                 onSave: (_, _) {},
+                pinned: pinned,
+                onPinStop: onPinStop,
                 here: here,
                 around: around,
               ),
@@ -137,6 +141,29 @@ Future<void> open(
 }
 
 void main() {
+  testWidgets('a stop row pin toggles its own icon twice in one search', (
+    tester,
+  ) async {
+    final pinned = <int>[];
+    await open(
+      tester,
+      (_) {},
+      pinned: pinned,
+      onPinStop: (i) => pinned.contains(i) ? pinned.remove(i) : pinned.add(i),
+    );
+    await tester.enterText(find.byType(TextField), 'mark');
+    await tester.pump(_settled);
+
+    expect(find.byTooltip(txt.pin), findsOneWidget);
+    await tester.tap(find.byTooltip(txt.pin));
+    await tester.pump();
+    expect(find.byTooltip(txt.unpin), findsOneWidget);
+    await tester.tap(find.byTooltip(txt.unpin));
+    await tester.pump();
+    expect(find.byTooltip(txt.pin), findsOneWidget);
+    expect(pinned, isEmpty);
+  });
+
   testWidgets('the clear and back buttons say what they do', (tester) async {
     Hit? picked;
     await open(tester, (hit) => picked = hit);

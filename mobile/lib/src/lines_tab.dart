@@ -219,8 +219,8 @@ class _LinesTabState extends State<LinesTab> {
     ),
   );
 
-  /// Filters on the list alone, each on or off. Each keeps its icon either
-  /// way; being on shows only in its colour.
+  /// Filters on the list alone, each on or off. The near chip keeps its icon
+  /// either way; the tick is the on state, so it is there only while on.
   Widget _narrowing() => Wrap(
     spacing: 6,
     children: [
@@ -232,7 +232,8 @@ class _LinesTabState extends State<LinesTab> {
         onSelected: _toggleNear,
       ),
       FilterChip(
-        avatar: const Icon(Icons.check),
+        // The tick is the on state, so it is there only while on
+        avatar: _watchedOnly ? const Icon(Icons.check) : null,
         label: Text(txt.onlyWatched),
         showCheckmark: false,
         selected: _watchedOnly,
@@ -250,9 +251,21 @@ class _LinesTabState extends State<LinesTab> {
   /// What stands in for routes the filters leave out, if anything does.
   String? _why() => _nearOnly
       ? _nearWhy()
+      : _query.trim().isNotEmpty && !_anyKept()
+      ? txt.noLinesMatch
       : _watchedOnly && widget.picked.isEmpty
       ? txt.noneWatched
+      : _watchedOnly && !_anyKept()
+      ? txt.noLinesMatch
       : null;
+
+  /// Whether any route passes the filters, for the empty-filter note
+  bool _anyKept() {
+    for (var i = 0; i < widget.catalog.routes.length; i++) {
+      if (_kept(i)) return true;
+    }
+    return false;
+  }
 
   String? _nearWhy() {
     if (widget.here.state == Locating.denied) return txt.noLocation;
@@ -627,6 +640,14 @@ class LinePanel extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
             child: Text(
               txt.nextAtStop,
+              style: material.Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        if (rows.isNotEmpty && rows.every((r) => r.next == null))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+            child: Text(
+              txt.noMoreToday,
               style: material.Theme.of(context).textTheme.bodySmall,
             ),
           ),

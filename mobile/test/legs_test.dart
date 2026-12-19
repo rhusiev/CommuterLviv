@@ -507,9 +507,10 @@ void main() {
         [for (final p in parts) p.kind],
         [PlanRowKind.walk, PlanRowKind.ride, PlanRowKind.walk],
       );
-      expect(parts.fold<int>(0, (a, p) => a + p.minutes), 21);
-      // The hidden 30 s wait is in the ride's minutes: 10.5 min takes the spare
-      expect(parts[1].minutes, 11);
+      expect(parts.fold<int>(0, (a, p) => a + p.minutes), 20);
+      // The hidden 30 s wait is in the ride's minutes: 10.5 min floors to 10,
+      // and the parts sum to the displayed span of 20, not the rounded 21
+      expect(parts[1].minutes, 10);
     });
   });
 }

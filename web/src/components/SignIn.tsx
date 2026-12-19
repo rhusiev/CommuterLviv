@@ -8,10 +8,13 @@ export function SignIn({
   code,
   onIn,
   onBack,
+  note,
 }: {
   code: string | null;
   onIn: () => void;
   onBack?: () => void;
+  /** Word carried over the sign-out into this screen */
+  note?: string | null;
 }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -106,6 +109,7 @@ export function SignIn({
           {t.stayIn}
         </label>
 
+        {note && <p className="text-center text-sm text-slate-300">{note}</p>}
         {error && <p className="text-sm text-rose-400">{error}</p>}
 
         <button
@@ -120,6 +124,8 @@ export function SignIn({
           <button
             type="button"
             onClick={() => {
+              // An error belonged to the other form: leave it behind there
+              setError("");
               if (!joining) {
                 setSigningUp(true);
                 return;

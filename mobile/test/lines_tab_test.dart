@@ -229,13 +229,13 @@ void main() {
     );
   });
 
-  testWidgets('each list filter keeps its icon, on or off', (tester) async {
+  testWidgets('the watched-only tick shows only while on', (tester) async {
     await _pump(tester, catalog: _mixed);
     FilterChip chip() => tester.widget<FilterChip>(
       find.widgetWithText(FilterChip, txt.onlyWatched),
     );
 
-    expect(chip().avatar, isNotNull);
+    expect(chip().avatar, isNull);
     await tester.tap(find.text(txt.onlyWatched));
     await tester.pumpAndSettle();
     expect(chip().selected, isTrue);

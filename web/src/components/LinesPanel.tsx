@@ -82,12 +82,18 @@ export function LinesBrowse(p: BrowseProps) {
         <Narrow on={near !== null} onClick={toggleNear} icon="locate">
           {t.nearLines}
         </Narrow>
-        <Narrow on={onlyWatched} onClick={() => setOnlyWatched((on) => !on)} icon="check">
+        {/* The tick is the on state, so it is there only while on */}
+        <Narrow on={onlyWatched} onClick={() => setOnlyWatched((on) => !on)} icon={onlyWatched ? "check" : null}>
           {t.onlyWatched}
         </Narrow>
       </div>
       {why && <p className="text-xs text-slate-500">{why}</p>}
       {onlyWatched && p.picked.size === 0 && <p className="text-xs text-slate-500">{t.noneWatched}</p>}
+      {query.trim() !== "" &&
+        recent.length === 0 &&
+        groups.every(([, routes]) => routes.length === 0) && (
+          <p className="text-xs text-slate-500">{t.noLinesMatch}</p>
+        )}
       {recent.length > 0 && (
         <section>
           <h2 className="text-xs text-slate-500">{t.recentLines}</h2>
@@ -134,7 +140,7 @@ function Narrow({
 }: {
   on: boolean;
   onClick: () => void;
-  icon: IconName;
+  icon: IconName | null;
   children: React.ReactNode;
 }) {
   return (
@@ -145,7 +151,7 @@ function Narrow({
         on ? "text-accent ring-accent/60" : "text-slate-400 ring-hair hover:text-slate-200"
       }`}
     >
-      <Icon name={icon} className="size-4" />
+      {icon && <Icon name={icon} className="size-4" />}
       {children}
     </button>
   );
@@ -188,7 +194,7 @@ function Toolbar(p: BrowseProps) {
         >
           {n > 0 && <Icon name={n === total ? "check" : "minus"} className="size-3.5" />}
         </button>
-        <span className="min-w-0 flex-1 truncate text-sm text-slate-200">{t.onMapOf(n, total)}</span>
+        <span className="min-w-0 flex-1 text-sm leading-tight text-slate-200">{t.onMapOf(n, total)}</span>
         {p.sets.length > 0 && (
           <select
             value={current?.id ?? ""}
@@ -197,7 +203,7 @@ function Toolbar(p: BrowseProps) {
               if (s) p.onActivate(s);
             }}
             aria-label={t.setsMenu}
-            className="field max-w-32 py-1 text-sm"
+            className="field max-w-28 shrink-0 py-1 text-sm"
           >
             {current === undefined && (
               <option value="" disabled>
@@ -417,14 +423,20 @@ function LineBody(
             onClick={() => p.onWay((p.way + 1) % p.ways.length)}
             disabled={p.ways.length < 2}
             title={t.otherWay}
+            aria-label={t.otherWay}
             className="min-w-0 flex-1 truncate rounded-full bg-raised/70 px-3 py-1 text-left text-sm text-slate-200 enabled:hover:bg-raised"
           >
-            → {p.catalog.stops[last]!.name}
+            <span className="flex items-center gap-1.5">
+              <Icon name="swap" className="size-4 shrink-0" />→ {p.catalog.stops[last]!.name}
+            </span>
           </button>
         )}
       </div>
       {p.ways.length > 0 && rows.length === 0 && <p className="text-xs text-slate-500">{t.noLineStops}</p>}
       {rows.length > 0 && <p className="px-1 text-xs text-slate-500">{t.nextAtStop}</p>}
+      {rows.length > 0 && rows.every((r) => !r.next) && (
+        <p className="px-1 text-xs text-slate-500">{t.noMoreToday}</p>
+      )}
       <ol className="min-h-0 flex-1 overflow-y-auto">
         {rows.map(({ stop, next, vehs }) => (
           <li key={stop}>

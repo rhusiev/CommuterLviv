@@ -14,9 +14,27 @@ String countdown(int t, {DateTime? now}) {
 /// Whole minutes a span takes, never less than one.
 int spanMinutes(int seconds) => seconds < 60 ? 1 : (seconds / 60).round();
 
+/// Whole minutes between the clock times as shown: the span a reader counts
+/// from the two times on the line, so a headline duration matches them.
+int shownSpanMinutes(int dep, int arr) {
+  final m = arr ~/ 60 - dep ~/ 60;
+  return m < 1 ? 1 : m;
+}
+
 /// `HH:MM`, local time.
 String clockTime(int t) {
   final at = DateTime.fromMillisecondsSinceEpoch(t * 1000);
   return '${at.hour.toString().padLeft(2, '0')}:'
       '${at.minute.toString().padLeft(2, '0')}';
+}
+
+/// A step's time as the clock shows it, with the day when it is not today's:
+/// a journey planned for tomorrow read at today's times runs backwards.
+String stampTime(int t) {
+  final at = DateTime.fromMillisecondsSinceEpoch(t * 1000);
+  final now = DateTime.now();
+  if (at.year == now.year && at.month == now.month && at.day == now.day) {
+    return clockTime(t);
+  }
+  return '${at.month}/${at.day} ${clockTime(t)}';
 }

@@ -30,3 +30,8 @@ export const clock = (t: number) =>
 
 /** Whole minutes a span takes, never less than one */
 export const mins = (s: number) => Math.max(1, Math.round(s / 60));
+
+/** Whole minutes between the clock times as shown: the span a reader counts
+ *  from the two times on the line, so a headline duration matches them */
+export const spanMins = (from: number, to: number) =>
+  Math.max(1, Math.floor(to / 60) - Math.floor(from / 60));

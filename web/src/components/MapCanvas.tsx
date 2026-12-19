@@ -805,8 +805,8 @@ export function MapCanvas(props: Props) {
       <div ref={under} className="absolute h-full w-full" />
       <canvas ref={canvas} className="pointer-events-none absolute inset-0" />
       {styleFailed && !priv && (
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2">
-          <p className="panel px-3 py-1.5 text-center text-sm text-slate-300">{t.mapFailed}</p>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 px-3">
+          <p className="panel max-w-sm px-3 py-1.5 text-center text-sm text-slate-300">{t.mapFailed}</p>
           <button onClick={() => location.reload()} className="btn-quiet pointer-events-auto">
             {t.tryAgain}
           </button>

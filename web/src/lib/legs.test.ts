@@ -294,9 +294,10 @@ describe("partMinutes", () => {
     const parts = partMinutes(j);
 
     expect(parts.map((p) => p.kind)).toEqual(["walk", "ride", "walk"]);
-    expect(parts.reduce((a, p) => a + p.minutes, 0)).toBe(21);
-    // The hidden 30 s wait is in the ride's minutes: 10.5 min takes the spare
-    expect(parts[1]!.minutes).toBe(11);
+    expect(parts.reduce((a, p) => a + p.minutes, 0)).toBe(20);
+    // The hidden 30 s wait is in the ride's minutes: 10.5 min floors to 10,
+    // and the parts sum to the displayed span of 20, not the rounded 21
+    expect(parts[1]!.minutes).toBe(10);
   });
 });
 

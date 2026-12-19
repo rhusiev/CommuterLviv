@@ -5,7 +5,6 @@ import { clock, countdown, nowS } from "../lib/eta";
 import type { Catch, Progress } from "../lib/follow";
 import { t } from "../lib/i18n";
 import { arrivalOf, current, leavingAt, liveRows, walkRest, type Row } from "../lib/legs";
-import { UPDATED_SAID_MS } from "../lib/refresh";
 import type { Live } from "../lib/live";
 import type { Arrival, Catalog, Journey } from "../lib/types";
 import { HurryPill } from "./HurryPill";
@@ -43,6 +42,9 @@ export function FollowCard({
   const [awake, setAwake] = useState(heldAwake);
   const [steps, setSteps] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
+  /** The route update already seen: the notice stays until tapped away, so
+   *  the bus changing under the rider is not missed in fifteen seconds */
+  const [seenUpdate, setSeenUpdate] = useState<number | null>(null);
   useAwake(awake && !done);
   return (
     <div className="panel pointer-events-auto p-3">
@@ -126,8 +128,13 @@ export function FollowCard({
           {t.showJourneys}
         </button>
       )}
-      {!done && updatedAt !== null && nowS() * 1000 - updatedAt < UPDATED_SAID_MS && (
-        <p className="mt-1 text-xs text-emerald-300">{t.journeyUpdated}</p>
+      {!done && updatedAt !== null && updatedAt !== seenUpdate && (
+        <button
+          onClick={() => setSeenUpdate(updatedAt)}
+          className="mt-1 block text-left text-xs text-emerald-300"
+        >
+          {t.journeyUpdated}
+        </button>
       )}
       {caught.kind !== "ok" && !done && (
         <CatchLine catalog={catalog} journey={journey} caught={caught} onSearch={onSearch} />
@@ -213,6 +220,7 @@ function Steps({
     arrivals: live.arrivals,
   });
   const now = stage === null ? -1 : current(list, stage);
+  const today = new Date(nowS() * 1000).toDateString();
   return (
     <ol className="mt-2 max-h-64 space-y-0.5 overflow-y-auto border-t border-raised pt-2">
       {list.map((row, i) => (
@@ -223,8 +231,8 @@ function Steps({
             i === now ? "bg-raised text-slate-100" : i < now ? "text-slate-500" : "text-slate-300"
           }`}
         >
-          <span className="w-24 shrink-0 text-xs tabular-nums text-slate-400">
-            {clock(row.dep)} - {clock(row.arr)}
+          <span className="w-36 shrink-0 text-xs tabular-nums text-slate-400">
+            {stamp(row.dep, today)} - {stamp(row.arr, today)}
           </span>
           <StepRow catalog={catalog} row={row} />
         </li>
@@ -313,6 +321,16 @@ function Step({
       )}
     </>
   );
+}
+
+/** A step's time as the clock shows it, with the day when it is not today's:
+ *  a journey planned for tomorrow read at today's times runs backwards */
+function stamp(tsec: number, today: string): string {
+  const at = new Date(tsec * 1000);
+  const time = clock(tsec);
+  return at.toDateString() === today
+    ? time
+    : `${at.toLocaleDateString([], { month: "numeric", day: "numeric" })} ${time}`;
 }
 
 const M_PER_KM = 1000;

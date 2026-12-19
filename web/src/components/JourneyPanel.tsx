@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { api, ApiError } from "../lib/api";
 import { PrivateRequest, searchMode } from "../lib/mode";
 import { pointLabel } from "../lib/catalog";
-import { mins } from "../lib/eta";
+import { spanMins } from "../lib/eta";
 import { t } from "../lib/i18n";
 import { samePlace } from "../lib/places";
 import {
@@ -12,6 +12,7 @@ import {
   heldPrefer,
   holdAvoid,
   holdPrefer,
+  holdTimetable,
   MODES,
   type Mode,
   PREFERS,
@@ -70,6 +71,8 @@ export function JourneyPanel({
   onPoint,
   onLine,
   places,
+  pinned,
+  onPinStop,
   onSavePlace,
   onShow,
   onFollow,
@@ -92,6 +95,9 @@ export function JourneyPanel({
   onPoint: (which: End, at: Point) => void;
   onLine: (i: number) => void;
   places: Place[];
+  /** Stops pinned already, for the fields' search rows */
+  pinned: number[];
+  onPinStop: (stop: number) => void;
   onSavePlace: (name: string, lat: number, lon: number) => void;
   /** The option picked to be drawn on the map, or null once none is */
   onShow: (j: Journey | null) => void;
@@ -142,26 +148,35 @@ export function JourneyPanel({
   /** The order panel, shown in the sheet under its row: an overlay below the
    * row is clipped by the sheet's own scroll, under the map on a phone */
   const [orderOpen, setOrderOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   useEffect(() => {
-    if (!orderOpen) return;
+    if (!orderOpen && !filtersOpen) return;
     const off = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOrderOpen(false);
+      if (e.key === "Escape") {
+        setOrderOpen(false);
+        setFiltersOpen(false);
+      }
     };
     document.addEventListener("keydown", off);
     return () => document.removeEventListener("keydown", off);
-  }, [orderOpen]);
+  }, [orderOpen, filtersOpen]);
   /** What the points picked by name were called, so they keep reading so */
   const [names, setNames] = useState(() => new Map<string, string>());
-  // Options found for other ends are not these ends' options
-  useEffect(() => {
-    // An answer for the old ends is dropped, and with it any search still
-    // running for them: nothing may stay "searching" for a search that can
-    // no longer land
+  /** Options found for other ends or settings are not these ones: an answer
+   *  for them is dropped, and with it any search still running, so nothing
+   *  may stay "searching" for a search that can no longer land */
+  const forget = () => {
     askSeq.current++;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setBusy(false);
+    setFound(null);
+    setSearched(null);
     held.current = fresh(null);
     onShow(null);
+  };
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    forget();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to, onShow]);
   const aboard = from && "veh" in from ? from : null;
   const start = from && !("veh" in from) ? from : null;
@@ -306,7 +321,7 @@ export function JourneyPanel({
         {shown ? (
           <>
             <span className="font-medium text-slate-100">
-              {t.minutes(mins(shown.arr - shown.dep))}
+              {t.minutes(spanMins(shown.dep, shown.arr))}
             </span>
             <span className="flex min-w-0 flex-1 gap-1 overflow-hidden">
               {shown.legs.map(
@@ -347,6 +362,8 @@ export function JourneyPanel({
       onPick={() => onPick(which)}
       onHere={() => onHere(which)}
       places={places}
+      pinned={pinned}
+      onPinStop={onPinStop}
       onPlace={(p, name) => {
         if (name) setNames((n) => new Map(n).set(key(p), name));
         onPoint(which, p);
@@ -371,7 +388,17 @@ export function JourneyPanel({
       {field("from", start, aboard)}
       {field("to", to)}
 
-      {!aboard && <Departure at={at} onAt={setAt} />}
+      {/* A new leave time makes the shown options another time's: drop them,
+          as a change of ends does */}
+      {!aboard && (
+        <Departure
+          at={at}
+          onAt={(v) => {
+            setAt(v);
+            forget();
+          }}
+        />
+      )}
 
       <div className="flex items-center gap-2">
         <Label text={t.walkSpeed} icon="walk" />
@@ -381,6 +408,8 @@ export function JourneyPanel({
             setSpeed(v);
             // The planner's pace is the setting's pace: kept, not per search
             holdSpeed(v);
+            // At another pace the shown options are another search's
+            forget();
           }}
         />
       </div>
@@ -388,18 +417,32 @@ export function JourneyPanel({
       <div className="flex flex-col gap-2">
         <div className="flex gap-2">
           <button
-            onClick={() => void search()}
+            onClick={() => {
+              setOrderOpen(false);
+              setFiltersOpen(false);
+              void search();
+            }}
             disabled={!from || !to || busy || sameEnd}
             className="btn flex-1 disabled:bg-raised/70 disabled:text-slate-500"
           >
             {busy ? t.searching : t.findJourney}
           </button>
-          <OrderButton
-            prefer={prefer}
+          <FiltersButton
             avoid={avoid}
             timetable={timetable}
+            open={filtersOpen}
+            onToggle={() => {
+              setFiltersOpen(!filtersOpen);
+              setOrderOpen(false);
+            }}
+          />
+          <OrderButton
+            prefer={prefer}
             open={orderOpen}
-            onToggle={() => setOrderOpen(!orderOpen)}
+            onToggle={() => {
+              setOrderOpen(!orderOpen);
+              setFiltersOpen(false);
+            }}
           />
           <button
             onClick={onSwap}
@@ -419,14 +462,21 @@ export function JourneyPanel({
               holdPrefer(p);
               setOrderOpen(false);
             }}
+          />
+        )}
+        {filtersOpen && (
+          <FiltersPanel
             avoid={avoid}
             timetable={timetable}
             onTimetable={(next) => {
               setTimetable(next);
+              // The same switch as in Settings: one state, kept in both
+              holdTimetable(next);
               // Shown options may rest on what is now left out: ask again, and
-              // supersede a search still in flight that was asked with it on
+              // supersede a search still in flight that was asked with it on.
+              // The panel stays open, as it does for a vehicle type, so the
+              // change can be taken back without reopening it
               if (found !== null || busy) void search(avoid, next);
-              setOrderOpen(false);
             }}
             onAvoid={(next) => {
               setAvoid(next);
@@ -494,19 +544,48 @@ const END: Record<End, { label: string; icon: IconName }> = {
   to: { label: t.to, icon: "destination" },
 };
 
-/** How the options are ordered, and below a rule the vehicle types they may
- *  ride: a type is rarely left out, so it lives here rather than in a row of
- *  its own, and the button carries a dot while one is. The panel is shown in
- *  the sheet under the row, not over it: an overlay below the row is clipped
- *  by the sheet's own scrollport, under the map on a phone. */
+/** How the options are ordered - and nothing else. What may be ridden (the
+ *  timetable, the vehicle types) lives in the filters menu beside it: mixing
+ *  the two made the sort button a grab-bag nobody could predict. The panels
+ *  are shown in the sheet under the row, not over it: an overlay below the
+ *  row is clipped by the sheet's own scrollport, under the map on a phone. */
 function OrderButton({
   prefer,
+  open,
+  onToggle,
+}: {
+  prefer: Prefer;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      onClick={onToggle}
+      aria-expanded={open}
+      aria-label={`${t.preferBy}: ${t.prefer[prefer]}`}
+      title={`${t.preferBy}: ${t.prefer[prefer]}`}
+      className={`btn-quiet relative flex h-full items-center px-2 ${open ? "text-accent" : ""}`}
+    >
+      <Icon name="sort" />
+      <span className="ml-1 max-w-24 truncate text-xs">{t.prefer[prefer]}</span>
+      {/* A dot while ordered other than fastest: the active order must read
+          without a hover, not only in the tooltip */}
+      {prefer !== "fastest" && (
+        <span className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-400" />
+      )}
+    </button>
+  );
+}
+
+/** What may be ridden: the timetable (a data source, under the setting's own
+ *  name, not a vehicle type) and the vehicle types, with a dot on the button
+ *  while anything is left out or the timetable is off. */
+function FiltersButton({
   avoid,
   timetable,
   open,
   onToggle,
 }: {
-  prefer: Prefer;
   avoid: Mode[];
   timetable: boolean;
   open: boolean;
@@ -516,11 +595,11 @@ function OrderButton({
     <button
       onClick={onToggle}
       aria-expanded={open}
-      aria-label={`${t.preferBy}: ${t.prefer[prefer]}`}
-      title={`${t.preferBy}: ${t.prefer[prefer]}${avoid.length ? `. ${t.leftOut(avoid.map((m) => t.kinds[m]!).join(", "))}` : ""}${timetable ? "" : `. ${t.useTimetable}: ${t.off}`}`}
+      aria-label={`${t.modesHeading}: ${t.useTimetable}: ${timetable ? t.on : t.off}${avoid.length ? `. ${t.leftOut(avoid.map((m) => t.kinds[m]!).join(", "))}` : ""}`}
+      title={`${t.useTimetable}: ${timetable ? t.on : t.off}${avoid.length ? `. ${t.leftOut(avoid.map((m) => t.kinds[m]!).join(", "))}` : ""}`}
       className={`btn-quiet relative h-full px-2 ${open ? "text-accent" : ""}`}
     >
-      <Icon name="sort" />
+      <Icon name="tune" />
       {(avoid.length > 0 || !timetable) && (
         <span className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-400" />
       )}
@@ -531,13 +610,35 @@ function OrderButton({
 function OrderPanel({
   prefer,
   onPrefer,
+}: {
+  prefer: Prefer;
+  onPrefer: (p: Prefer) => void;
+}) {
+  return (
+    <div className="panel ml-auto w-52 p-1 text-sm">
+      <p className="px-2 pb-0.5 pt-1.5 text-xs uppercase tracking-wide text-slate-500">
+        {t.preferBy}
+      </p>
+      {PREFERS.map((p) => (
+        <button
+          key={p}
+          onClick={() => onPrefer(p)}
+          title={p === "reliable" ? t.backupHint : undefined}
+          className={`w-full rounded-md px-2 py-1 text-left hover:bg-raised ${p === prefer ? "text-accent" : ""}`}
+        >
+          {t.prefer[p]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function FiltersPanel({
   avoid,
   onAvoid,
   timetable,
   onTimetable,
 }: {
-  prefer: Prefer;
-  onPrefer: (p: Prefer) => void;
   avoid: Mode[];
   onAvoid: (avoid: Mode[]) => void;
   timetable: boolean;
@@ -546,54 +647,39 @@ function OrderPanel({
   const toggle = (m: Mode) =>
     onAvoid(avoid.includes(m) ? avoid.filter((x) => x !== m) : [...avoid, m]);
   return (
-        <div className="panel ml-auto w-52 p-1 text-sm">
-          <p className="px-2 pb-0.5 pt-1.5 text-xs uppercase tracking-wide text-slate-500">
-            {t.preferBy}
-          </p>
-          {PREFERS.map((p) => (
-            <button
-              key={p}
-              onClick={() => onPrefer(p)}
-              title={p === "reliable" ? t.backupHint : undefined}
-              className={`w-full rounded-md px-2 py-1 text-left hover:bg-raised ${p === prefer ? "text-accent" : ""}`}
-            >
-              {t.prefer[p]}
-            </button>
-          ))}
-          <div className="my-1 border-t border-hair" />
-          {/* The timetable is a data source, not a vehicle type: it sits
-              above the types, under the same name as the setting */}
+    <div className="panel ml-auto w-52 p-1 text-sm">
+      <button
+        role="menuitemcheckbox"
+        aria-checked={timetable}
+        onClick={() => onTimetable(!timetable)}
+        className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-raised"
+      >
+        <span className="w-4">{timetable && <Icon name="check" className="size-4" />}</span>
+        {t.useTimetable}
+      </button>
+      <div className="my-1 border-t border-hair" />
+      <p className="px-2 pb-0.5 pt-1 text-xs uppercase tracking-wide text-slate-500">
+        {t.modesHeading}
+      </p>
+      {MODES.map((m) => {
+        const riding = !avoid.includes(m);
+        // The last type left cannot go: there would be nothing to ride
+        const last = riding && avoid.length === MODES.length - 1;
+        return (
           <button
+            key={m}
             role="menuitemcheckbox"
-            aria-checked={timetable}
-            onClick={() => onTimetable(!timetable)}
-            className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-raised"
+            aria-checked={riding}
+            disabled={last}
+            onClick={() => toggle(m)}
+            className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-raised disabled:opacity-50 ${riding ? "" : "text-slate-500"}`}
           >
-            <span className="w-4">{timetable && <Icon name="check" className="size-4" />}</span>
-            {t.useTimetable}
+            <span className="w-4">{riding && <Icon name="check" className="size-4" />}</span>
+            {t.kinds[m]}
           </button>
-          <p className="px-2 pb-0.5 pt-1 text-xs uppercase tracking-wide text-slate-500">
-            {t.modesHeading}
-          </p>
-          {MODES.map((m) => {
-            const riding = !avoid.includes(m);
-            // The last type left cannot go: there would be nothing to ride
-            const last = riding && avoid.length === MODES.length - 1;
-            return (
-              <button
-                key={m}
-                role="menuitemcheckbox"
-                aria-checked={riding}
-                disabled={last}
-                onClick={() => toggle(m)}
-                className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-raised disabled:opacity-50 ${riding ? "" : "text-slate-500"}`}
-              >
-                <span className="w-4">{riding && <Icon name="check" className="size-4" />}</span>
-                {t.kinds[m]}
-              </button>
-            );
-          })}
-        </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -622,6 +708,7 @@ function Departure({ at, onAt }: { at: number | null; onAt: (at: number | null) 
       <div className="relative min-w-0 flex-1">
         <input
           type="datetime-local"
+          aria-label={t.leaveAt}
           value={at === null ? "" : onClock(at)}
           min={onClock(now)}
           max={onClock(now + AHEAD_S)}
@@ -672,6 +759,8 @@ function Field({
   onPick,
   onHere,
   places,
+  pinned,
+  onPinStop,
   onPlace,
   onSave,
 }: {
@@ -685,6 +774,8 @@ function Field({
   onPick: () => void;
   onHere: () => void;
   places: Place[];
+  pinned: number[];
+  onPinStop: (stop: number) => void;
   onPlace: (at: Point, name?: string) => void;
   onSave: (name: string, at: Point) => void;
 }) {
@@ -711,8 +802,10 @@ function Field({
             onPlace={(p) => onPlace({ lat: p.lat, lon: p.lon }, p.name)}
             onSave={(n, lat, lon) => onSave(n, { lat, lon })}
             places={places}
+            pinned={pinned}
+            onPinStop={onPinStop}
             inline={{
-              placeholder: END[end].label,
+              placeholder: t.findStop,
               onDismiss: () => setOpen(false),
               idle: (
                 <>
@@ -770,7 +863,9 @@ function Field({
                 ? t.aboard
                 : (known?.name ??
                   name ??
-                  (point ? pointLabel(catalog, point) : END[end].label))}
+                  // The row's label already says which end this is: the
+                  // field says what tapping it does, not the same word twice
+                  (point ? pointLabel(catalog, point) : t.findStop))}
             </span>
           </button>
         )}
