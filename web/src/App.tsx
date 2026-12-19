@@ -459,7 +459,7 @@ export function App() {
     } else if (here) {
       // From the fix already held, at once: asking anew leaves the start
       // empty while it answers, and empty for good when it cannot
-      planner.setFrom({ lat: here.lat, lon: here.lon, name: t.hereAt(clock(Date.now() / 1000)) });
+      planner.setFrom({ lat: here.lat, lon: here.lon, name: t.hereAt(clock(here.t)) });
     } else {
       planner.setFrom(null);
       planner.hereFor("from");
@@ -541,7 +541,11 @@ export function App() {
     return (
       <SignIn
         code={null}
-        onIn={() => void load()}
+        note={notice}
+        onIn={() => {
+          setNotice(null);
+          void load();
+        }}
         onBack={
           priv || !accountsRequired()
             ? () => {
@@ -837,8 +841,8 @@ export function App() {
               <AccountSettings
                 passwordChange={me.password_change ?? false}
                 onOut={() => {
-                  session.signOut();
-                  setNotice(t.signedOutNote);
+                  // After the sign-out settles: it clears notices on its way
+                  void session.signOut().then(() => setNotice(t.signedOutNote));
                 }}
                 guest={session.guest}
                 onSignIn={session.signIn}

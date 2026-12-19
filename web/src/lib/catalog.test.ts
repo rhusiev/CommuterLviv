@@ -33,7 +33,7 @@ describe("pointLabel", () => {
     expect(pointLabel(CATALOG, { lat: 49.8441, lon: 24.03 })).toBe(t.nearStop("Підвальна"));
   });
 
-  test("gives the coordinates of a point no stop is near", () => {
-    expect(pointLabel(CATALOG, { lat: 49.836, lon: 24.03 })).toBe("49.8360, 24.0300");
+  test("calls a point no stop is near a point on the map", () => {
+    expect(pointLabel(CATALOG, { lat: 49.836, lon: 24.03 })).toBe(t.pointOnMap);
   });
 });

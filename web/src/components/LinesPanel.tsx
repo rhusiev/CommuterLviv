@@ -434,7 +434,7 @@ function LineBody(
       </div>
       {p.ways.length > 0 && rows.length === 0 && <p className="text-xs text-slate-500">{t.noLineStops}</p>}
       {rows.length > 0 && <p className="px-1 text-xs text-slate-500">{t.nextAtStop}</p>}
-      {rows.length > 0 && rows.every((r) => r.next === undefined) && (
+      {rows.length > 0 && rows.every((r) => !r.next) && (
         <p className="px-1 text-xs text-slate-500">{t.noMoreToday}</p>
       )}
       <ol className="min-h-0 flex-1 overflow-y-auto">

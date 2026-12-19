@@ -10,8 +10,7 @@ const NAMES_NEAR_M = 300;
 
 /** Within this, a point is that stop, not merely near it */
 const AT_STOP_M = 50;
-/** Decimals of a degree shown: 1e-4 is about 11 m */
-const DEGREE_DECIMALS = 4;
+
 
 /** Feed id to position in the catalog. Everything but storage addresses a route
  * or a stop by position; only what is stored is an id. */
@@ -67,10 +66,11 @@ function nearestStop(catalog: Catalog, at: { lat: number; lon: number }): Stop |
   return best;
 }
 
-/** What to call a point nothing named: the stop it is near, else where it is */
+/** What to call a point nothing named: the stop it is at, the stop it is
+ *  near, else a point on the map, as the phone calls it */
 export function pointLabel(catalog: Catalog, at: { lat: number; lon: number }): string {
   const stop = nearestStop(catalog, at);
   if (stop && metres(at, stop) <= AT_STOP_M) return stopTitle(stop).name;
   if (stop) return t.nearStop(stopTitle(stop).name);
-  return `${at.lat.toFixed(DEGREE_DECIMALS)}, ${at.lon.toFixed(DEGREE_DECIMALS)}`;
+  return t.pointOnMap;
 }

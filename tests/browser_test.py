@@ -625,6 +625,30 @@ def test_the_ends_are_the_same_shape_as_the_time_to_leave(page):
     assert end.evaluate(radius) == leave.evaluate(radius)
 
 
+def test_tapping_to_while_from_results_open_opens_the_to_field(page):
+    _register(page, "tapper")
+    page.get_by_role("button", name="Journey").click()
+    expect = playwright.expect
+    panel = page.locator("aside")
+    panel.get_by_role("button", name="Find a stop or a place").first.click()
+    panel.get_by_placeholder("Find a stop or a place").fill("Stop")
+    expect(panel.locator("li").first).to_be_visible()
+    page.wait_for_timeout(600)  # let the arriving results settle the layout
+
+    # The results stand in the sheet's flow: tapping To must open To, not
+    # merely collapse From and land on whatever moved up into its place
+    panel.get_by_role("button", name="Find a stop or a place").last.click()
+    expect(panel.get_by_placeholder("Find a stop or a place")).to_be_visible()
+    panel.get_by_placeholder("Find a stop or a place").fill("Stop 4")
+    expect(panel.locator("li", has_text="Stop 4").first).to_be_visible()
+
+    panel.get_by_placeholder("Find a stop or a place").press("Escape")
+    panel.get_by_role("button", name="Find a stop or a place").first.click()
+    panel.get_by_placeholder("Find a stop or a place").fill("Stop")
+    panel.get_by_role("button", name="Order: Fastest").click()
+    expect(panel.get_by_text("Less walking")).to_be_visible()
+
+
 def test_an_end_of_the_way_is_saved_under_a_name_asked_in_the_page(page):
     _register(page, "keeper")
     page.on("dialog", lambda dialog: pytest.fail(f"asked in a {dialog.type}"))

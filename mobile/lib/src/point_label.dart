@@ -1,5 +1,5 @@
-/// What a point nothing names is called: by the stop near it, else by where it
-/// is - as the web calls it.
+/// What a point nothing names is called: by the stop near it, else a point
+/// on the map - as the web calls it.
 library;
 
 import 'package:latlong2/latlong.dart';
@@ -16,7 +16,7 @@ const namesNearM = 300.0;
 const atStopM = 50.0;
 
 /// The stop within [namesNearM] nearest [at], by its name without its code,
-/// else the coordinates of [at].
+/// else a point on the map.
 String pointLabel(Catalog catalog, LatLng at) {
   if (nearest(catalog, at).firstOrNull case (final stop, final m)
       when m <= atStopM) {

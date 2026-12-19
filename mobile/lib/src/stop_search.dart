@@ -73,7 +73,9 @@ class StopSearch extends SearchDelegate<Hit?> {
     this.idle,
     this.here,
     this.around,
-  }) : super(searchFieldLabel: txt.findStop);
+  }) : super(searchFieldLabel: txt.findStop) {
+    _pinnedLive.value = List.of(pinned);
+  }
 
   final Api api;
   final Catalog catalog;
@@ -84,6 +86,18 @@ class StopSearch extends SearchDelegate<Hit?> {
   /// does, instead of saving the stop as a place without its departures
   final List<int> pinned;
   final void Function(int stop)? onPinStop;
+
+  /// The pins as this search route shows them, kept live: the route retains
+  /// the delegate, so a tap must rebuild its own rows rather than wait for
+  /// the caller's list to change underneath it
+  final _pinnedLive = ValueNotifier<List<int>>(const []);
+
+  void _togglePin(int stop) {
+    final next = List.of(_pinnedLive.value);
+    next.contains(stop) ? next.remove(stop) : next.add(stop);
+    _pinnedLive.value = next;
+    onPinStop?.call(stop);
+  }
 
   /// What an empty query shows, given a way to close the search with nothing
   final Widget Function(BuildContext context, VoidCallback done)? idle;
@@ -121,7 +135,13 @@ class StopSearch extends SearchDelegate<Hit?> {
   Widget buildResults(BuildContext context) => buildSuggestions(context);
 
   @override
-  Widget buildSuggestions(BuildContext context) {
+  Widget buildSuggestions(BuildContext context) =>
+      ValueListenableBuilder<List<int>>(
+        valueListenable: _pinnedLive,
+        builder: (context, pinnedNow, _) => _suggestions(context, pinnedNow),
+      );
+
+  Widget _suggestions(BuildContext context, List<int> pinnedNow) {
     void pick(Hit hit) {
       _remember(hit);
       close(context, hit);
@@ -135,8 +155,8 @@ class StopSearch extends SearchDelegate<Hit?> {
         query: query.trim(),
         onPick: pick,
         onSave: onSave,
-        pinned: pinned,
-        onPinStop: onPinStop,
+        pinned: pinnedNow,
+        onPinStop: _togglePin,
       );
     }
     if (around case final around?) {
@@ -145,8 +165,8 @@ class StopSearch extends SearchDelegate<Hit?> {
         catalog: catalog,
         onPick: pick,
         onSave: onSave,
-        pinned: pinned,
-        onPinStop: onPinStop,
+        pinned: pinnedNow,
+        onPinStop: _togglePin,
         places: places,
       );
     }
@@ -158,12 +178,12 @@ class StopSearch extends SearchDelegate<Hit?> {
         catalog: catalog,
         onPick: pick,
         onSave: onSave,
-        pinned: pinned,
-        onPinStop: onPinStop,
+        pinned: pinnedNow,
+        onPinStop: _togglePin,
       ),
       _ => const SizedBox.shrink(),
     };
-    final recent = _recent(context, pick);
+    final recent = _recent(context, pick, pinnedNow);
     if (recent.isEmpty) return below;
     // The recent picks head what an empty query offers, at most three rows
     return Column(
@@ -176,7 +196,11 @@ class StopSearch extends SearchDelegate<Hit?> {
     );
   }
 
-  List<Widget> _recent(BuildContext context, void Function(Hit hit) pick) => [
+  List<Widget> _recent(
+    BuildContext context,
+    void Function(Hit hit) pick,
+    List<int> pinnedNow,
+  ) => [
     for (final s in api.searched)
       if (s.stop == null)
         ListTile(
@@ -194,8 +218,8 @@ class StopSearch extends SearchDelegate<Hit?> {
           pick,
           onSave,
           places: places,
-          pinned: pinned.contains(i),
-          onPin: onPinStop == null ? null : () => onPinStop!(i),
+          pinned: pinnedNow.contains(i),
+          onPin: onPinStop == null ? null : () => _togglePin(i),
         ),
   ];
 

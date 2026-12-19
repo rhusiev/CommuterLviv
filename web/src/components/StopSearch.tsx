@@ -182,8 +182,14 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, pinned = []
       setFocused(false);
       dismiss();
     };
-    document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
+    // On click in the capture phase, not on the press: the results stand in
+    // the sheet's flow, so dismissing on the press would collapse the
+    // layout before the click lands and the tap would hit whatever moved
+    // into its place. By the click's capture the target is already fixed,
+    // and a field's own listener cannot exist yet for the click that opened
+    // it, so neither mistake can happen
+    document.addEventListener("click", away, true);
+    return () => document.removeEventListener("click", away, true);
   }, []);
 
   const idle = near === null && query.trim() === "";
