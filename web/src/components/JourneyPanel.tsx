@@ -721,7 +721,7 @@ function Departure({ at, onAt }: { at: number | null; onAt: (at: number | null) 
   const blank = at === null && !editing;
   return (
     <div className="flex items-center gap-2">
-      <Label text={t.leaveAt} icon="clock" />
+      <Label text={t.leaveAt} icon="clock" className="w-20" />
       <div className="relative min-w-0 flex-1">
         <input
           type="datetime-local"
@@ -756,9 +756,17 @@ function Departure({ at, onAt }: { at: number | null; onAt: (at: number | null) 
 
 /** A row's name beside its icon, said in words: an icon alone leaves the
  *  rider guessing which end is the start, or that the stepper is walking pace */
-function Label({ text, icon }: { text: string; icon: IconName }) {
+function Label({
+  text,
+  icon,
+  className = "",
+}: {
+  text: string;
+  icon: IconName;
+  className?: string;
+}) {
   return (
-    <span className="flex shrink-0 items-center gap-1.5 text-slate-400">
+    <span className={`flex shrink-0 items-center gap-1.5 text-slate-400 ${className}`}>
       <Icon name={icon} />
       <span className="text-sm">{text}</span>
     </span>
@@ -807,7 +815,7 @@ function Field({
     "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-raised";
   return (
     <div className="flex items-center gap-2">
-      <Label text={END[end].label} icon={END[end].icon} />
+      <Label text={END[end].label} icon={END[end].icon} className="w-20" />
       <div className="relative min-w-0 flex-1">
         {open ? (
           <StopSearch

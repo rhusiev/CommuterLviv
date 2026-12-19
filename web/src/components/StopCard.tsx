@@ -48,7 +48,7 @@ export function StopCard({
 
   return (
     <div className="panel pointer-events-auto p-3">
-      <div className="flex items-start gap-2">
+      <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
           {/* The code named as a code, as every other place names the stop */}
           <div className="flex items-baseline gap-1.5">
@@ -67,10 +67,10 @@ export function StopCard({
           aria-pressed={pinned}
           aria-label={pinned ? t.unpin : t.pin}
           title={pinned ? t.unpin : t.pin}
-          className={`rounded-control p-1.5 transition-colors ${
+          className={`flex size-11 shrink-0 items-center justify-center rounded-control transition-colors ${
             pinned
               ? "bg-accent/15 text-accent"
-              : "bg-raised/70 text-slate-400 hover:text-slate-200"
+              : "text-slate-400 hover:bg-raised/70 hover:text-slate-200"
           }`}
         >
           <Icon name="pin" filled={pinned} />
@@ -79,7 +79,7 @@ export function StopCard({
       </div>
 
       {(onFromHere || onToHere) && (
-        <div className="mt-2 flex gap-1">
+        <div className="mt-1 flex gap-1">
           {onFromHere && (
             <button onClick={onFromHere} className="btn-quiet flex items-center gap-1 px-2 text-xs">
               <Icon name="origin" className="size-3.5" />

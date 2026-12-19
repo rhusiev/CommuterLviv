@@ -659,9 +659,6 @@ class _Steps extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.only(top: 8),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: hair)),
-      ),
       constraints: const BoxConstraints(maxHeight: _stepsMaxHeight),
       child: ListView(
         shrinkWrap: true,

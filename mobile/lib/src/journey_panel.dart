@@ -520,8 +520,14 @@ class _JourneyPanelState extends State<JourneyPanel> {
                   ),
                 ),
               ),
-              Flexible(fit: FlexFit.loose, child: _filtersTrigger()),
-              Flexible(fit: FlexFit.loose, child: _orderTrigger()),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 150),
+                child: _filtersTrigger(),
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: 150),
+                child: _orderTrigger(),
+              ),
             ],
           ),
 
