@@ -824,7 +824,7 @@ export function MapCanvas(props: Props) {
         }}
         title={locating === "denied" ? t.noFix.refused : t.whereAmI}
         aria-label={locating === "denied" ? t.noFix.refused : t.whereAmI}
-        className={`fab absolute ${privateMode ? "right-16 top-31 lg:right-3 lg:top-19" : "right-3 top-19"} z-10 ${covered ? "max-sm:hidden" : ""} ${
+        className={`fab mapfab absolute ${privateMode ? "right-16 top-31 lg:right-3 lg:top-19" : "right-3 top-19"} z-10 ${covered ? "max-sm:hidden" : ""} ${
           locating === "denied"
             ? "text-slate-600"
             : locating === "on"

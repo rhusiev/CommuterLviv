@@ -7,7 +7,7 @@ export function Close({ onClick }: { onClick: () => void }) {
       onClick={onClick}
       title={t.close}
       aria-label={t.close}
-      className="px-1 text-slate-400 hover:text-slate-200"
+      className="flex size-11 shrink-0 items-center justify-center rounded-control text-slate-400 transition-colors hover:bg-raised/70 hover:text-slate-200"
     >
       ✕
     </button>

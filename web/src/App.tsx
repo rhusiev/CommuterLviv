@@ -576,12 +576,6 @@ export function App() {
   const tall = priv
     ? "max-h-[calc(100%-12.75rem)] lg:max-h-[calc(100%-9.75rem)]"
     : "max-h-[calc(100%-9.75rem)]";
-  // The journey panel is on the right, where the map buttons are: on a
-  // wide screen it starts below them instead of over them
-  const planTop = priv ? "top-31 lg:top-72" : "top-19 lg:top-72";
-  const planTall = priv
-    ? "max-h-[calc(100%-12.75rem)] lg:max-h-[calc(100%-19.5rem)]"
-    : "max-h-[calc(100%-9.75rem)] lg:max-h-[calc(100%-19.5rem)]";
   // On a phone the other tabs' panels span the width, so the map's corner
   // controls would only show blurred through them
   const mapOnly = tab === "map" ? "" : "max-sm:hidden";
@@ -589,7 +583,7 @@ export function App() {
   return (
     // Everything floats over the map, so `pointer-events-none` on the strips
     // that only position things keeps the gaps between them draggable map
-    <div className="relative h-dvh overflow-hidden bg-plate text-slate-100">
+    <div className={`relative h-dvh overflow-hidden bg-plate text-slate-100 ${tab === "plan" ? "plan-open" : ""}`}>
       {/* Mounted whatever the tab is: remounting the map re-downloads the style */}
       <MapCanvas
         catalog={cat}
@@ -725,7 +719,7 @@ export function App() {
         </span>
       </header>
 
-      <div className={`absolute right-3 top-31 z-20 ${mapOnly}`}>
+      <div className={`layersfab absolute right-3 top-31 z-20 ${mapOnly}`}>
         <Menu
           icon="layers"
           label={t.layers}
@@ -803,7 +797,7 @@ export function App() {
       {tab === "plan" && (
         <aside
           ref={panel}
-          className={`panel absolute right-3 ${planTop} z-20 w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto p-3 ${planTall}`}
+          className={`panel absolute right-3 ${panelTop} z-20 w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto p-3 ${tall}`}
         >
           <JourneyPanel
             catalog={cat}

@@ -147,7 +147,7 @@ function Narrow({
     <button
       aria-pressed={on}
       onClick={onClick}
-      className={`flex items-center gap-1 rounded-full px-3 py-1 text-sm ring-1 transition-colors ${
+      className={`flex h-11 items-center gap-1 rounded-full px-3 text-sm ring-1 transition-colors ${
         on ? "text-accent ring-accent/60" : "text-slate-400 ring-hair hover:text-slate-200"
       }`}
     >
@@ -188,11 +188,15 @@ function Toolbar(p: BrowseProps) {
           aria-checked={n === 0 ? false : n === total ? true : "mixed"}
           title={n === 0 ? t.watchAll : t.watchNone}
           onClick={() => p.onPick(n === 0)}
-          className={`flex size-5 shrink-0 items-center justify-center rounded border-2 ${
-            n === 0 ? "border-slate-500 hover:border-slate-300" : "border-accent bg-accent text-plate"
-          }`}
+          className="flex size-11 shrink-0 items-center justify-center"
         >
-          {n > 0 && <Icon name={n === total ? "check" : "minus"} className="size-3.5" />}
+          <span
+            className={`flex size-5 items-center justify-center rounded border-2 ${
+              n === 0 ? "border-slate-500 hover:border-slate-300" : "border-accent bg-accent text-plate"
+            }`}
+          >
+            {n > 0 && <Icon name={n === total ? "check" : "minus"} className="size-3.5" />}
+          </span>
         </button>
         <span className="min-w-0 flex-1 text-sm leading-tight text-slate-200">{t.onMapOf(n, total)}</span>
         {p.sets.length > 0 && (
@@ -339,8 +343,8 @@ export function LineView(p: LineProps) {
 
   return (
     <div className="flex h-full flex-col gap-2 overflow-hidden">
-      <div className="flex items-center gap-2">
-        <button onClick={p.onBack} title={t.back} aria-label={t.back} className="-m-2 p-2 text-slate-400 hover:text-slate-200">
+      <div className="flex items-center gap-0">
+        <button onClick={p.onBack} title={t.back} aria-label={t.back} className="-mx-2 flex size-11 shrink-0 items-center justify-center rounded-control text-slate-400 hover:bg-raised/70 hover:text-slate-200">
           <Icon name="left" />
         </button>
         {/* Folded, the title opens it again, as a folded journey's strip does */}
@@ -358,7 +362,7 @@ export function LineView(p: LineProps) {
           onClick={() => p.onFold(!p.folded)}
           title={p.folded ? t.showStops : t.hideStops}
           aria-expanded={!p.folded}
-          className="btn-quiet px-2"
+          className="flex size-11 shrink-0 items-center justify-center rounded-control text-slate-400 hover:bg-raised/70 hover:text-slate-200"
         >
           <Icon name={p.folded ? "down" : "up"} className="size-4" />
         </button>
@@ -424,10 +428,11 @@ function LineBody(
             disabled={p.ways.length < 2}
             title={t.otherWay}
             aria-label={t.otherWay}
-            className="min-w-0 flex-1 truncate rounded-full bg-raised/70 px-3 py-1 text-left text-sm text-slate-200 enabled:hover:bg-raised"
+            className="flex h-11 min-w-0 flex-1 items-center truncate rounded-full bg-raised/70 px-3 text-left text-sm text-slate-200 enabled:hover:bg-raised"
           >
-            <span className="flex items-center gap-1.5">
-              <Icon name="swap" className="size-4 shrink-0" />→ {p.catalog.stops[last]!.name}
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Icon name="swap" className="size-4 shrink-0" />
+              <span className="min-w-0 truncate">→ {p.catalog.stops[last]!.name}</span>
             </span>
           </button>
         )}
