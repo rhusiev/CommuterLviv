@@ -112,7 +112,7 @@ function Summary({ journey, catalog, shown }: { journey: Journey; catalog: Catal
         <span className="shrink-0 text-xs whitespace-nowrap text-slate-400">
           {clock(journey.dep)} - {clock(journey.arr)}
         </span>
-        <span className="ml-auto truncate text-xs text-slate-500">
+        <span className="ml-auto truncate text-xs text-slate-400">
           {journey.rides === 0 ? t.wholeWalk : changes === 0 ? t.noChange : t.changeCount(changes)}
         </span>
         <Icon name={shown ? "up" : "down"} className="size-4 shrink-0 self-center text-slate-400" />
@@ -336,7 +336,7 @@ function Wait({ minutes }: { minutes: number | undefined }) {
 /** A row's lead: minutes after an icon, said in full by its title */
 function MinutesLead({ icon, minutes, said }: { icon: IconName; minutes: number; said: (m: number) => string }) {
   return (
-    <span title={said(minutes)} className="flex w-12 shrink-0 items-center gap-0.5 text-xs text-slate-500">
+    <span title={said(minutes)} className="flex w-12 shrink-0 items-center gap-0.5 text-xs text-slate-400">
       <Icon name={icon} className="size-3.5" />
       {t.minutes(minutes)}
     </span>
@@ -379,7 +379,7 @@ function Ride({
       </div>
       {note && <div className="px-2 pb-1 pl-16"><Said>{note.why}</Said></div>}
       <StopRow
-        icon={<Icon name="destination" className="size-4 w-12 shrink-0 text-slate-500" />}
+        icon={<Icon name="destination" className="size-4 w-12 shrink-0 text-slate-400" />}
         onClick={() => onStop(leg.b)}
       >
         <span className="text-slate-200">{stopName(catalog, leg.b)}</span>
@@ -397,7 +397,7 @@ function StopRow({ icon, onClick, children }: { icon: ReactNode; onClick: () => 
     >
       {icon}
       <span className="min-w-0 flex-1 truncate">{children}</span>
-      <Icon name="right" className="size-4 shrink-0 text-slate-500" />
+      <Icon name="right" className="size-4 shrink-0 text-slate-400" />
     </button>
   );
 }

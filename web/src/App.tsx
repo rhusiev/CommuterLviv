@@ -576,6 +576,12 @@ export function App() {
   const tall = priv
     ? "max-h-[calc(100%-12.75rem)] lg:max-h-[calc(100%-9.75rem)]"
     : "max-h-[calc(100%-9.75rem)]";
+  // The journey panel is on the right, where the map buttons are: on a
+  // wide screen it starts below them instead of over them
+  const planTop = priv ? "top-31 lg:top-72" : "top-19 lg:top-72";
+  const planTall = priv
+    ? "max-h-[calc(100%-12.75rem)] lg:max-h-[calc(100%-19.5rem)]"
+    : "max-h-[calc(100%-9.75rem)] lg:max-h-[calc(100%-19.5rem)]";
   // On a phone the other tabs' panels span the width, so the map's corner
   // controls would only show blurred through them
   const mapOnly = tab === "map" ? "" : "max-sm:hidden";
@@ -701,7 +707,7 @@ export function App() {
           </span>
         )}
         {priv && arrivalsAt > 0 && (
-          <span className="pointer-events-auto flex h-10 items-center text-xs text-slate-500">
+          <span className="pointer-events-auto flex h-10 items-center text-xs text-slate-400">
             {t.liveAsOf(clock(arrivalsAt))}
           </span>
         )}
@@ -773,7 +779,7 @@ export function App() {
             <span>{t.trafficFree}</span>
             <span>{t.trafficSlow}</span>
           </p>
-          <p className="mt-1.5 text-slate-500">{t.trafficHint}</p>
+          <p className="mt-1.5 text-slate-400">{t.trafficHint}</p>
         </div>
       )}
 
@@ -797,7 +803,7 @@ export function App() {
       {tab === "plan" && (
         <aside
           ref={panel}
-          className={`panel absolute right-3 ${panelTop} z-20 w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto p-3 ${tall}`}
+          className={`panel absolute right-3 ${planTop} z-20 w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto p-3 ${planTall}`}
         >
           <JourneyPanel
             catalog={cat}
@@ -1035,7 +1041,7 @@ export function App() {
 
 function Splash({ text, onRetry }: { text: string; onRetry?: () => void }) {
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-plate text-slate-500">
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-plate text-slate-400">
       <p className="max-w-sm px-4 text-center">{text}</p>
       {onRetry && (
         <button onClick={onRetry} className="btn-quiet">

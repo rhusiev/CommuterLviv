@@ -44,7 +44,7 @@ export function Timetable({
   const pinned = useReorder(stops, onPins);
 
   if (!stops.length) {
-    return <p className="text-sm text-slate-500">{t.nothingPinned}</p>;
+    return <p className="text-sm text-slate-400">{t.nothingPinned}</p>;
   }
 
   return (
@@ -89,7 +89,7 @@ export function Timetable({
                           className="w-[8.25rem] shrink-0"
                         />
                       ) : (
-                        <span className="w-[8.25rem] text-center text-sm text-slate-500">?</span>
+                        <span className="w-[8.25rem] text-center text-sm text-slate-400">?</span>
                       )}
                       <span className="flex-1 truncate text-sm text-slate-400">{r?.long}</span>
                       <span

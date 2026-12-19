@@ -21,7 +21,7 @@ export function SavedPanel({
   onPlace: (place: Place) => void;
 }) {
   const kept = useReorder(places, onPlaces);
-  if (places.length === 0) return <p className="text-sm text-slate-500">{t.nothingSaved}</p>;
+  if (places.length === 0) return <p className="text-sm text-slate-400">{t.nothingSaved}</p>;
   return (
     <ul className="space-y-1">
       {kept.shown.map((p, i) => (
@@ -117,7 +117,7 @@ function PlaceRow({
       </button>
       <button
         onClick={() => setName(place.name)}
-        className="rounded-control px-2 py-1.5 text-xs text-slate-500 transition-colors hover:bg-raised/70 hover:text-slate-200"
+        className="rounded-control px-2 py-1.5 text-xs text-slate-400 transition-colors hover:bg-raised/70 hover:text-slate-200"
       >
         {t.rename}
       </button>

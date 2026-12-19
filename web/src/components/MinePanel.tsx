@@ -120,7 +120,7 @@ function SetList({
 }) {
   const [error, setError] = useState("");
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  if (sets.length === 0) return <p className="text-sm text-slate-500">{t.noSets}</p>;
+  if (sets.length === 0) return <p className="text-sm text-slate-400">{t.noSets}</p>;
   return (
     <>
       <ul className="space-y-1">
@@ -157,7 +157,7 @@ function SetList({
               }`}
             >
               {s.name}
-              <span className="ml-2 text-xs text-slate-500">{s.routes.length}</span>
+              <span className="ml-2 text-xs text-slate-400">{s.routes.length}</span>
               {s.id === active && <span className="ml-2 text-xs text-accent">{t.activeSet}</span>}
             </button>
             <Remove title={t.deleteSet} onClick={() => setConfirmId(s.id)} />

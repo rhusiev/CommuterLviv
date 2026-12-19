@@ -104,6 +104,10 @@ class JourneyPanel extends StatefulWidget {
 
 class _JourneyPanelState extends State<JourneyPanel> {
   List<Journey>? _options;
+
+  /// The ends folded to one summary row: results get the panel's height
+  /// and a tap brings the fields back
+  bool _editEnds = false;
   Journey? _shown;
   bool _busy = false;
   int _searchVersion = 0;
@@ -285,6 +289,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
         (from.longitude - to.longitude).abs() < 0.0001) {
       setState(() {
         _options = const [];
+        _editEnds = false;
         _busy = false;
         _failed = null;
       });
@@ -310,6 +315,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
       if (!mounted || mine != _searchVersion) return;
       setState(() {
         _options = got.options;
+        _editEnds = false;
         _report = got.report;
         _reportSaid = null;
         _answer = got;
@@ -417,45 +423,64 @@ class _JourneyPanelState extends State<JourneyPanel> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _header(context),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Column(
-                  children: [
-                    for (final end in End.values)
-                      EndField(
-                        end: end,
-                        at: end == End.from ? widget.from : widget.to,
-                        aboard: end == End.from ? aboard : null,
-                        api: widget.api,
-                        catalog: widget.catalog,
-                        onPick: () => widget.onPick(end),
-                        onHere: () => widget.onHere(end),
-                        name: _nameOf(
-                          end == End.from ? widget.from : widget.to,
+          if (_options != null && !_editEnds)
+            _endsSummary(context)
+          else ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Column(
+                    children: [
+                      for (final end in End.values)
+                        EndField(
+                          end: end,
+                          at: end == End.from ? widget.from : widget.to,
+                          aboard: end == End.from ? aboard : null,
+                          api: widget.api,
+                          catalog: widget.catalog,
+                          onPick: () => widget.onPick(end),
+                          onHere: () => widget.onHere(end),
+                          name: _nameOf(
+                            end == End.from ? widget.from : widget.to,
+                          ),
+                          places: widget.places,
+                          pinned: widget.pinned,
+                          onPinStop: widget.onPinStop,
+                          onPlace: (at, name) {
+                            if (name != null) _names[at] = name;
+                            widget.onPlace(end, at);
+                          },
+                          onSave: widget.onSave,
                         ),
-                        places: widget.places,
-                        pinned: widget.pinned,
-                        onPinStop: widget.onPinStop,
-                        onPlace: (at, name) {
-                          if (name != null) _names[at] = name;
-                          widget.onPlace(end, at);
-                        },
-                        onSave: widget.onSave,
+                    ],
+                  ),
+                ),
+                Column(
+                  children: [
+                    if (_options != null)
+                      IconButton(
+                        onPressed: () => setState(() => _editEnds = false),
+                        icon: const Icon(Icons.check),
+                        tooltip: txt.done,
+                      )
+                    else
+                      IconButton(
+                        onPressed: () => widget.onFold(true),
+                        icon: const Icon(Icons.expand_more),
+                        tooltip: txt.hidePanel,
                       ),
+                    IconButton(
+                      onPressed: aboard == null ? widget.onSwap : null,
+                      icon: const Icon(Icons.swap_vert),
+                      tooltip: txt.swap,
+                    ),
                   ],
                 ),
-              ),
-              IconButton(
-                onPressed: aboard == null ? widget.onSwap : null,
-                icon: const Icon(Icons.swap_vert),
-                tooltip: txt.swap,
-              ),
-            ],
-          ),
-          _when(),
+              ],
+            ),
+            _when(),
+          ],
           if (_failed != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -506,16 +531,42 @@ class _JourneyPanelState extends State<JourneyPanel> {
     );
   }
 
-  Widget _header(BuildContext context) => Row(
-    children: [
-      const Spacer(),
-      IconButton(
-        onPressed: () => widget.onFold(true),
-        icon: const Icon(Icons.expand_more),
-        tooltip: txt.hidePanel,
-      ),
-    ],
-  );
+  /// The ends in one row once results stand: the options get the
+  /// panel's height, and a tap brings the fields back
+  Widget _endsSummary(BuildContext context) {
+    final from = widget.aboard != null
+        ? txt.aboard
+        : _nameOf(widget.from) ?? txt.findStop;
+    final to = _nameOf(widget.to) ?? txt.findStop;
+    return Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            onTap: () => setState(() => _editEnds = true),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                '$from → $to',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: material.Theme.of(context).textTheme.bodyMedium,
+              ),
+            ),
+          ),
+        ),
+        IconButton(
+          onPressed: () => setState(() => _editEnds = true),
+          icon: const Icon(Icons.edit_outlined),
+          tooltip: txt.editEnds,
+        ),
+        IconButton(
+          onPressed: () => widget.onFold(true),
+          icon: const Icon(Icons.expand_more),
+          tooltip: txt.hidePanel,
+        ),
+      ],
+    );
+  }
 
   /// The chips' shape, the same as the fields' above them
   static const _pill = StadiumBorder();

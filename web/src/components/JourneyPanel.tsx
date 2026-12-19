@@ -410,7 +410,7 @@ export function JourneyPanel({
               void search();
             }}
             disabled={!from || !to || busy || sameEnd}
-            className="btn flex-1 disabled:bg-raised/70 disabled:text-slate-500"
+            className="btn flex-1 disabled:bg-raised/70 disabled:text-slate-400"
           >
             {busy ? t.searching : t.findJourney}
           </button>
@@ -485,7 +485,7 @@ export function JourneyPanel({
 
       {failed !== null && <p className="text-sm text-rose-300">{failed}</p>}
       {options !== null && options.length === 0 && (
-        <p className="text-sm text-slate-500">{sameEnd ? t.alreadyThere : t.noJourney}</p>
+        <p className="text-sm text-slate-400">{sameEnd ? t.alreadyThere : t.noJourney}</p>
       )}
 
       {options &&
@@ -506,7 +506,7 @@ export function JourneyPanel({
         ))}
 
       {options !== null && (report || reportSaid) && (
-        <p className="flex gap-2 text-xs text-slate-500">
+        <p className="flex gap-2 text-xs text-slate-400">
           {reportSaid}
           {report && (
             <button
@@ -519,7 +519,7 @@ export function JourneyPanel({
         </p>
       )}
       {options !== null && searchMode() === "private" && (
-        <p className="text-xs text-slate-500">{t.reportingOff}</p>
+        <p className="text-xs text-slate-400">{t.reportingOff}</p>
       )}
       {askingNote && (
         <Prompt
@@ -621,7 +621,7 @@ function OrderPanel({
 }) {
   return (
     <div className="panel ml-auto w-52 p-1 text-sm">
-      <p className="px-2 pb-0.5 pt-1.5 text-xs uppercase tracking-wide text-slate-500">
+      <p className="px-2 pb-0.5 pt-1.5 text-xs uppercase tracking-wide text-slate-400">
         {t.preferBy}
       </p>
       {PREFERS.map((p) => (
@@ -674,7 +674,7 @@ function FiltersPanel({
         {t.useTimetable}
       </button>
       <div className="my-1 border-t border-hair" />
-      <p className="px-2 pb-0.5 pt-1 text-xs uppercase tracking-wide text-slate-500">
+      <p className="px-2 pb-0.5 pt-1 text-xs uppercase tracking-wide text-slate-400">
         {t.modesHeading}
       </p>
       {MODES.map((m) => {
@@ -688,14 +688,14 @@ function FiltersPanel({
             aria-checked={riding}
             disabled={last}
             onClick={() => toggle(m)}
-            className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-raised disabled:opacity-50 ${riding ? "" : "text-slate-500"}`}
+            className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-raised disabled:opacity-50 ${riding ? "" : "text-slate-400"}`}
           >
             <span className="w-4">{riding && <Icon name="check" className="size-4" />}</span>
             {t.kinds[m]}
           </button>
         );
       })}
-      <p className="px-2 pb-1 pt-1 text-xs text-slate-500">{t.savedForNextTime}</p>
+      <p className="px-2 pb-1 pt-1 text-xs text-slate-400">{t.savedForNextTime}</p>
     </div>
   );
 }
@@ -843,11 +843,11 @@ function Field({
                       {t.savePlace}
                     </button>
                   )}
-                  <p className="px-2 pb-0.5 pt-1.5 text-xs uppercase tracking-wide text-slate-500">
+                  <p className="px-2 pb-0.5 pt-1.5 text-xs uppercase tracking-wide text-slate-400">
                     {t.places}
                   </p>
                   {places.length === 0 && (
-                    <p className="px-2 py-1 text-xs text-slate-500">
+                    <p className="px-2 py-1 text-xs text-slate-400">
                       {t.noPlaces}
                     </p>
                   )}
@@ -871,7 +871,7 @@ function Field({
             // A field, as the search it opens into and the time below are
             className="field flex min-w-0 items-center gap-2 py-1.5 text-left hover:bg-raised"
           >
-            <Icon name="search" className="size-4 shrink-0 text-slate-500" />
+            <Icon name="search" className="size-4 shrink-0 text-slate-400" />
             {aboard && catalog.routes[aboard.route ?? -1] && (
               <RouteBadge route={catalog.routes[aboard.route!]!} className="shrink-0 px-1.5 text-xs" />
             )}

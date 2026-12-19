@@ -49,7 +49,7 @@ export function FollowCard({
   return (
     <div className="panel pointer-events-auto p-3">
       {/* The buttons move under the step once it would be left too narrow to read */}
-      <div className="flex flex-wrap items-start gap-2">
+      <div className="flex items-start gap-2">
         {/* A div, as a button may not hold the paragraphs of the step */}
         <div
           role="button"
@@ -63,7 +63,7 @@ export function FollowCard({
           aria-expanded={steps}
           aria-label={steps ? t.hideSteps : t.showSteps}
           title={steps ? t.hideSteps : t.showSteps}
-          className="flex min-w-40 flex-1 cursor-pointer items-start gap-1 text-sm"
+          className="flex min-w-0 flex-1 cursor-pointer items-start gap-1 text-sm"
         >
           <div className="min-w-0 flex-1">
             {progress === null ? (
@@ -74,7 +74,7 @@ export function FollowCard({
               <Step catalog={catalog} journey={journey} live={live} progress={progress} />
             )}
           </div>
-          <Icon name={steps ? "up" : "down"} className="size-4 shrink-0 text-slate-500" />
+          <Icon name={steps ? "up" : "down"} className="size-4 shrink-0 text-slate-400" />
         </div>
         <div className="ml-auto flex shrink-0 gap-2">
           {canKeepAwake() && !done && (
@@ -121,7 +121,7 @@ export function FollowCard({
         </div>
       )}
       {canKeepAwake() && !done && (
-        <p className="mt-1 text-xs text-slate-500">{t.keepAwakeHint}</p>
+        <p className="mt-1 text-xs text-slate-400">{t.keepAwakeHint}</p>
       )}
       {!done && progress !== null && progress !== "denied" && (progress.astray || progress.passed) && (
         <button onClick={onRebuild} className="btn-quiet mt-1">
@@ -228,7 +228,7 @@ function Steps({
           key={i}
           aria-current={i === now ? "step" : undefined}
           className={`flex items-center gap-2 rounded-md px-1 py-0.5 text-sm ${
-            i === now ? "bg-raised text-slate-100" : i < now ? "text-slate-500" : "text-slate-300"
+            i === now ? "bg-raised text-slate-100" : i < now ? "text-slate-400" : "text-slate-300"
           }`}
         >
           <span className="w-36 shrink-0 text-xs tabular-nums text-slate-400">
@@ -260,7 +260,7 @@ function StepRow({ catalog, row }: { catalog: Catalog; row: Row }) {
       : (["walk", row.to < 0 ? t.walkHome : row.change ? t.changeAt(name(row.to)) : t.walkTo(name(row.to))] as const);
   return (
     <>
-      <Icon name={icon} className="size-4 shrink-0 text-slate-500" />
+      <Icon name={icon} className="size-4 shrink-0 text-slate-400" />
       <span className="min-w-0 truncate">{text}</span>
     </>
   );
@@ -283,20 +283,24 @@ function Step({
   const route = leg.route === undefined ? undefined : catalog.routes[leg.route];
   const name = (i: number) => stopName(catalog, i);
   let head: string;
+  let stop: string;
   let when: Arrival | undefined;
   let walkArr: number | undefined;
   if (stage.kind === "walk") {
-    head = leg.b < 0 ? t.walkHome : t.walkTo(name(leg.b));
+    stop = leg.b < 0 ? "" : name(leg.b);
+    head = leg.b < 0 ? t.walkHome : t.walkTo(stop);
     // When the metres left get there, at the pace the walk was planned at
     walkArr = nowS() + walkRest(leg, progress.left);
   } else if (stage.kind === "wait") {
     // The planned vehicle on its current trip, or the route's next one
-    head = t.waitAt(name(leg.a));
+    stop = name(leg.a);
+    head = t.waitAt(stop);
     when = leavingAt(live.arrivals[String(leg.a)] ?? [], leg.route, leg.veh ?? null, nowS());
   } else {
     // Only the vehicle ridden says when it gets there; another of its route
     // could be the one ahead
-    head = progress.soon ? t.offSoon(name(leg.b)) : t.offAt(name(leg.b));
+    stop = name(leg.b);
+    head = progress.soon ? t.offSoon(stop) : t.offAt(stop);
     when =
       stage.veh === null
         ? undefined
@@ -308,7 +312,16 @@ function Step({
         {stage.kind !== "walk" && route && (
           <RouteBadge route={route} className="shrink-0 px-1.5 text-xs" />
         )}
-        <span className="line-clamp-2 min-w-0 font-medium break-words text-slate-100">{head}</span>
+        <span className="line-clamp-2 min-w-0 font-medium break-words text-slate-100">
+          {stop && head.endsWith(stop) ? (
+            <>
+              {head.slice(0, head.length - stop.length)}
+              <span className="whitespace-nowrap">{stop}</span>
+            </>
+          ) : (
+            head
+          )}
+        </span>
       </p>
       <p className="mt-0.5 text-xs text-slate-400">
         {stage.kind === "wait" ? (when ? t.dueIn(countdown(when.t)) : "") : t.toGo(distance(progress.left))}

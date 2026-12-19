@@ -10,7 +10,7 @@ import 'theme.dart';
 
 /// How tall the chip is drawn; its row is [kMinInteractiveDimension], as a
 /// Material chip's is.
-const _height = 36.0;
+const _height = 44.0;
 
 /// The gap between the two targets, and how round their inner corners are: a
 /// split button, so each press lights the whole of what it presses.

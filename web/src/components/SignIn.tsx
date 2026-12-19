@@ -72,7 +72,7 @@ export function SignIn({
         </div>
 
         <label className="block">
-          <span className="text-xs uppercase tracking-wide text-slate-500">{t.username}</span>
+          <span className="text-xs uppercase tracking-wide text-slate-400">{t.username}</span>
           <input
             value={username}
             onChange={(e) => setUsername(e.target.value)}
@@ -86,7 +86,7 @@ export function SignIn({
         </label>
 
         <label className="block">
-          <span className="text-xs uppercase tracking-wide text-slate-500">{t.password}</span>
+          <span className="text-xs uppercase tracking-wide text-slate-400">{t.password}</span>
           <input
             type="password"
             value={password}
@@ -96,7 +96,7 @@ export function SignIn({
             required
             className="field mt-1"
           />
-          {joining && <span className="mt-1 block text-xs text-slate-500">{t.passwordHint}</span>}
+          {joining && <span className="mt-1 block text-xs text-slate-400">{t.passwordHint}</span>}
         </label>
 
         <label className="flex items-center gap-2 text-sm text-slate-300">
@@ -137,7 +137,7 @@ export function SignIn({
                 location.reload();
               }
             }}
-            className="w-full text-sm text-slate-500 hover:text-slate-300"
+            className="w-full text-sm text-slate-400 hover:text-slate-300"
           >
             {joining ? t.haveAccount : t.wantAccount}
           </button>
