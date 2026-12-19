@@ -76,11 +76,13 @@ class RouteChip extends StatelessWidget {
     final watch = Semantics(
       button: true,
       toggled: watched,
-      label: watched ? txt.unwatchRoute : txt.watchRoute,
+      label: watched
+          ? txt.unwatchRoute(route.short)
+          : txt.watchRoute(route.short),
       child: InkWell(
         onTap: onWatch,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 13),
           child: Center(
             widthFactor: 1,
             child: Icon(

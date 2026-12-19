@@ -94,9 +94,9 @@ void main() {
   testWidgets('takes the width given and the height of a tap target', (
     tester,
   ) async {
-    await _pump(tester, width: 120);
+    await _pump(tester, width: 132);
 
-    expect(tester.getSize(find.byType(RouteChip)).width, 120);
+    expect(tester.getSize(find.byType(RouteChip)).width, 132);
     expect(
       tester.getSize(find.byType(RouteChip)).height,
       kMinInteractiveDimension,

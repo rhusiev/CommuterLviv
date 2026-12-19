@@ -310,7 +310,7 @@ class Strings {
   final String mine;
 
   /// The routes, and one line of them open; "Lines" so it does not read as the
-  /// journey tab in Ukrainian, which spends "Маршрут" on a route
+  /// journey tab in Ukrainian, which is "Шлях" there too
   final String lines;
   final String onlyWatched;
   final String Function(int n, int of) onMapOf;
@@ -519,10 +519,10 @@ class Strings {
   final String showJourney;
   final String showLine;
 
-  /// What the `›` of a route chip is called for [route], read out by a screen reader.
+  /// What the body of a route chip is called for [route], read out by a screen reader.
   final String Function(String route) lineOf;
-  final String watchRoute;
-  final String unwatchRoute;
+  final String Function(String route) watchRoute;
+  final String Function(String route) unwatchRoute;
   final String searchAgain;
   final String today;
   final String tomorrow;
@@ -842,8 +842,8 @@ const _en = Strings(
   showJourney: 'Show this journey on the map',
   showLine: 'Show this line',
   lineOf: _enLineOf,
-  watchRoute: 'Watch on the map',
-  unwatchRoute: 'Stop watching',
+  watchRoute: _enWatchRoute,
+  unwatchRoute: _enUnwatchRoute,
   searchAgain: 'That search is no longer held; search again',
   today: 'Today',
   tomorrow: 'Tomorrow',
@@ -986,6 +986,8 @@ String _enPacesNow(double walk, double? hurry) =>
 String _enHurryAt(String pace) => 'Hurry: $pace';
 String _enAlsoOption(int n) => 'Option $n';
 String _enLineOf(String route) => 'Line $route';
+String _enWatchRoute(String route) => 'Watch $route on the map';
+String _enUnwatchRoute(String route) => 'Stop watching $route';
 String _enUnreachable(String server) => 'Could not reach $server';
 String _enWalkTo(String stop) => 'Walk to $stop';
 String _enWaitAt(String stop) => 'Wait at $stop';
@@ -1033,8 +1035,7 @@ const _uk = Strings(
   setsMenu: 'Набори',
   nearLines: 'Поруч',
   nothingNearLines: _ukNothingNearLines,
-  noneWatched:
-      'Поки нічого не відстежується. Торкніться ока біля лінії, щоб стежити за нею.',
+  noneWatched: 'Поки нічого не відстежується. Торкніться ока біля лінії, щоб стежити за нею.',
   noLinesMatch: 'Жодна лінія не відповідає цьому фільтру',
   noMoreToday: 'Сьогодні більше немає транспорту',
   recentLines: 'Нещодавно відкриті',
@@ -1073,14 +1074,14 @@ const _uk = Strings(
   delete: 'Видалити',
   places: 'Збережені місця',
   savePlace: 'Зберегти це місце',
-  getHere: 'Маршрут сюди',
+  getHere: 'Шлях сюди',
   namePlace: 'Назва місця',
   thisPlace: 'Це місце',
   savePlaceAs: 'Зберегти це місце...',
   placeNameTaken: 'Місце з такою назвою вже збережено',
   replace: 'Замінити',
-  toHere: 'Маршрут сюди',
-  fromHere: 'Маршрут звідси',
+  toHere: 'Шлях сюди',
+  fromHere: 'Шлях звідси',
   nearHere: 'Зупинки поблизу',
   nearStop: _ukNearStop,
   nothingNearHere: 'Немає зупинки ближче ніж за 2 км звідси',
@@ -1154,7 +1155,7 @@ const _uk = Strings(
       'можуть бути неповні або неточні',
   plannerPreparing:
       'Планувальник поїздок готується - спробуйте за кілька хвилин',
-  plan: 'Поїздка',
+  plan: 'Шлях',
   from: 'Звідки',
   to: 'Куди',
   tapMap: 'Торкніться мапи',
@@ -1179,8 +1180,8 @@ const _uk = Strings(
   prefer: _ukPrefer,
   schedulePart: 'За розкладом',
   chooseOnMap: 'Вибрати на мапі',
-  hidePanel: 'Сховати, лишивши маршрут на мапі',
-  showPanel: 'Показати маршрут',
+  hidePanel: 'Сховати, лишивши шлях на мапі',
+  showPanel: 'Показати шлях',
   leaveOn: 'Виїзд',
   paces: 'Швидкість і розклад',
   pacesNow: _ukPacesNow,
@@ -1203,8 +1204,8 @@ const _uk = Strings(
   showJourney: 'Показати цей шлях на мапі',
   showLine: 'Показати лінію',
   lineOf: _ukLineOf,
-  watchRoute: 'Стежити на мапі',
-  unwatchRoute: 'Не стежити',
+  watchRoute: _ukWatchRoute,
+  unwatchRoute: _ukUnwatchRoute,
   searchAgain: 'Цей пошук уже не збережено; шукайте знову',
   today: 'Сьогодні',
   tomorrow: 'Завтра',
@@ -1225,7 +1226,7 @@ const _uk = Strings(
       'місце лише на цьому пристрої, якщо не увімкнено оновлення шляху; показ інших шляхів і ввімкнення оновлення надсилають його службі.',
   endFollow: 'Завершити',
   followLaterTitle: 'Цей шлях починається пізніше',
-  followLaterBody: 'Супроводження зараз одразу почне ходу сьогодні. Продовжити чи повернутися ближче до відправлення?',
+  followLaterBody: 'Супроводження зараз одразу почне рух сьогодні. Продовжити чи повернутися ближче до відправлення?',
   noTimetable: 'Без розкладу',
   filtersAll: 'Усі',
   leftOutCount: _ukLeftOutCount,
@@ -1275,7 +1276,7 @@ const _uk = Strings(
   downloadingMap: 'Завантажуємо мапу…',
   guest: 'Гість',
   guestHint: 'Гість - нічого не синхронізується',
-  followChannel: 'Поїздка, яку супроводжують',
+  followChannel: 'Шлях, який супроводжують',
   alertChannel: 'Коли виходити',
   arrived: 'Ви на місці',
   metres: _ukMetres,
@@ -1345,6 +1346,8 @@ String _ukPacesNow(double walk, double? hurry) =>
 String _ukHurryAt(String pace) => 'Поспішіть: $pace';
 String _ukAlsoOption(int n) => 'Варіант $n';
 String _ukLineOf(String route) => 'Лінія $route';
+String _ukWatchRoute(String route) => 'Стежити за $route на мапі';
+String _ukUnwatchRoute(String route) => 'Не стежити за $route';
 String _ukUnreachable(String server) => 'Не вдалося зʼєднатися з $server';
 String _ukWalkTo(String stop) => 'Ідіть до зупинки $stop';
 String _ukWaitAt(String stop) => 'Чекайте на зупинці $stop';

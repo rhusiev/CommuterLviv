@@ -38,11 +38,16 @@ export function holdTimetable(on: boolean) {
 
 const leaveAtKey = "commuterlviv.leaveAt";
 
-/** The leave time held over a reload, unix seconds, or null for now */
+/** The leave time held over a reload, unix seconds, or null for now. One
+ * already past is cleared and reads as null: the service rejects a stale
+ * leave time, and the rider would otherwise search into that error */
 export function heldLeaveAt(): number | null {
   try {
     const kept = Number(localStorage.getItem(leaveAtKey));
-    return Number.isFinite(kept) && kept > 0 ? kept : null;
+    if (!(Number.isFinite(kept) && kept > 0)) return null;
+    if (kept * 1000 > Date.now()) return kept;
+    localStorage.removeItem(leaveAtKey);
+    return null;
   } catch {
     return null;
   }

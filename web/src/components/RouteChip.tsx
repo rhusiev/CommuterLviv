@@ -48,9 +48,9 @@ export function RouteChip({
       <button
         onClick={onWatch}
         aria-pressed={watched}
-        aria-label={watched ? t.unwatchRoute : t.watchRoute}
-        title={watched ? t.unwatchRoute : t.watchRoute}
-        className="flex w-8 shrink-0 items-center justify-center rounded-l-sm rounded-r-control bg-raised/70 text-slate-400 hover:bg-raised hover:text-slate-100"
+        aria-label={watched ? t.unwatchRoute(route.short) : t.watchRoute(route.short)}
+        title={watched ? t.unwatchRoute(route.short) : t.watchRoute(route.short)}
+        className="flex w-11 shrink-0 items-center justify-center rounded-l-sm rounded-r-control bg-raised/70 text-slate-400 hover:bg-raised hover:text-slate-100"
       >
         <Icon
           name="eye"

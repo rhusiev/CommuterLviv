@@ -235,7 +235,7 @@ def test_a_route_that_calls_at_a_stop_is_watched_from_its_card(page):
     # watching is the eye beside the badge; the body opens the line
     row = page.get_by_role("listitem")
     eye = row.get_by_role(
-        "button", name=re.compile(r"^(Watch on the map|Stop watching)$"))
+        "button", name=re.compile(r"^(Watch .+ on the map|Stop watching .+)$"))
     chip = row.get_by_role("button", name="Line А1")
 
     eye.click()
@@ -261,7 +261,7 @@ def test_a_route_due_at_a_stop_is_watched_from_the_eye_beside_its_countdown(page
     expect(page.get_by_text(re.compile(r"^\d+ min$"))).to_be_visible(timeout=SEE_MS)
     # watching is the eye beside the countdown, not the countdown itself
     eye = page.get_by_role("listitem").get_by_role(
-        "button", name=re.compile(r"^(Watch on the map|Stop watching)$"))
+        "button", name=re.compile(r"^(Watch .+ on the map|Stop watching .+)$"))
 
     eye.click(timeout=SEE_MS)
     expect(page.get_by_text("1 vehicle")).to_be_visible(timeout=SEE_MS)
@@ -845,7 +845,7 @@ def test_an_option_says_its_length_on_one_line_on_a_phone(page):
 def _pick_route(page):
     """Watches the city's one route from the Lines tab, by its eye."""
     page.get_by_role("button", name="Lines", exact=True).click()
-    page.get_by_role("button", name="Watch on the map", exact=True).click()
+    page.get_by_role("button", name=re.compile(r"^Watch .+ on the map$")).click()
 
 
 def test_picking_the_route_puts_its_bus_on_the_map(page):

@@ -26,7 +26,7 @@ export function VehicleCard({
   /** The routes picked, by id */
   watching: Set<string>;
   onToggle: (id: string) => void;
-  /** The line, from the route chip's `›` */
+  /** The line, from the route chip's body */
   onRoute: (i: number) => void;
   /** Plans a journey from on board it */
   onAboard: (from: Aboard) => void;

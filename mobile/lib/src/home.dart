@@ -1132,6 +1132,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _ask = true;
       _tab = _journeyTab;
     });
+    unawaited(widget.api.setPlannerEnds(_from, _to));
     _push();
     if (veh == null && hereAt == null) unawaited(_hereFor(End.from));
   }
@@ -1439,6 +1440,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             _from = null;
             if (_wantHere == End.from) _wantHere = null;
           });
+          unawaited(widget.api.setPlannerEnds(_from, _to));
           _pickTab(2);
         },
       ),
@@ -1564,6 +1566,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (name != null) _named[at] = name;
       _ask = true;
     });
+    unawaited(widget.api.setPlannerEnds(_from, _to));
     _pickTab(2);
     if (_from == null && _aboard == null) unawaited(_hereFor(End.from));
   }

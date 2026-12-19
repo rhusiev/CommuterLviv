@@ -478,8 +478,8 @@ class _JourneyPanelState extends State<JourneyPanel> {
                   child: Text(_busy ? txt.searching : txt.findJourney),
                 ),
               ),
-              _filtersTrigger(),
-              _orderTrigger(),
+              Flexible(fit: FlexFit.loose, child: _filtersTrigger()),
+              Flexible(fit: FlexFit.loose, child: _orderTrigger()),
             ],
           ),
 

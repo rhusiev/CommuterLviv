@@ -647,8 +647,16 @@ class Api {
           ]);
   }
 
-  /// The leave time held over a restart, unix seconds; null is now
-  int? get leaveAt => _prefs.getInt('commuterlviv.leaveAt');
+  /// The leave time held over a restart, unix seconds; null is now. One
+  /// already past is cleared and reads as null: the service rejects a
+  /// stale leave time, and the rider would otherwise search into that error
+  int? get leaveAt {
+    final at = _prefs.getInt('commuterlviv.leaveAt');
+    if (at == null) return null;
+    if (at > DateTime.now().millisecondsSinceEpoch ~/ 1000) return at;
+    _prefs.remove('commuterlviv.leaveAt');
+    return null;
+  }
 
   Future<void> setLeaveAt(int? at) => at == null
       ? _prefs.remove('commuterlviv.leaveAt')

@@ -28,7 +28,7 @@ type BrowseProps = {
   onToggle: (id: string) => void;
   /** Watches every route in the catalog, or none, as no saved set */
   onPick: (all: boolean) => void;
-  /** The line, from a chip's `›` or a recently opened row */
+  /** The line, from a chip's body or a recently opened row */
   onOpen: (i: number) => void;
   /** Route ids, latest first */
   recent: string[];
@@ -291,7 +291,7 @@ function RouteGrid({
         <div key={type}>
           <h3 className="mb-1 text-xs text-slate-500">{t.kinds[type] ?? type}</h3>
           {/* Columns, so a chip wider than the rest does not shift the ones after it */}
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-1">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(8.25rem,1fr))] gap-1">
             {routes.map(([r, i]) => (
               <RouteChip
                 key={r.id}

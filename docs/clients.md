@@ -314,7 +314,7 @@ box leaves no set active. What the map watches is kept on the device
 start, a set or not; the account's active set decides only on a device that
 has kept nothing yet, and on the web a link's `?routes=` wins over both. Below
 are the filter field and two filters that
-narrow only the list, each keeping its icon whether on or off - Near me (the
+narrow only the list - Near me, keeping its icon whether on or off (the
 routes of the stops within 500 m of the device's fix, asked for only when
 turned on; 500 m is chosen, not derived) and Watched only - then the last five
 lines opened (kept on the device) as a row of the same route chips, then the

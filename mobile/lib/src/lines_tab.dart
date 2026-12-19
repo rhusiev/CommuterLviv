@@ -63,7 +63,7 @@ class LinesTab extends StatefulWidget {
 
   final void Function(Sets sets) onSets;
 
-  /// The line, from a chip's `›` or a recently opened row.
+  /// The line, from a chip's body or a recently opened row.
   final void Function(int route) onOpen;
 
   /// Route ids of the lines opened lately, latest first.
@@ -79,7 +79,7 @@ class LinesTab extends StatefulWidget {
 class _LinesTabState extends State<LinesTab> {
   /// The narrowest a route chip may be, and the space between two. The cell
   /// holds the badge, its chevron and the watch segment beside them.
-  static const _cell = 120.0;
+  static const _cell = 132.0;
   static const _gap = 6.0;
 
   /// The widest a set's name is shown in the toolbar before it is cut short.

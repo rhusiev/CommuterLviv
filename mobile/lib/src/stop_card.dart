@@ -42,10 +42,10 @@ class StopCard extends StatefulWidget {
   final Set<int> watching;
   final VoidCallback onPin;
 
-  /// Watches the route or stops watching it, from a chip's body.
+  /// Watches the route or stops watching it, from a chip's eye.
   final void Function(int route) onRoute;
 
-  /// The line, from a chip's `›`.
+  /// The line, from a chip's body.
   final void Function(int route) onLine;
 
   /// Plan from this stop, or to it

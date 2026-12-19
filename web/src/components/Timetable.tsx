@@ -33,7 +33,7 @@ export function Timetable({
   /** The routes picked, by id */
   watching: Set<string>;
   onToggle: (id: string) => void;
-  /** The line, from a chip's `›` */
+  /** The line, from a chip's body */
   onRoute: (i: number) => void;
 }) {
   const [now, setNow] = useState(() => Date.now() / 1000);
@@ -86,10 +86,10 @@ export function Timetable({
                           watched={watching.has(r.id)}
                           onWatch={() => onToggle(r.id)}
                           onLine={() => onRoute(a.route)}
-                          className="w-[7.5rem] shrink-0"
+                          className="w-[8.25rem] shrink-0"
                         />
                       ) : (
-                        <span className="w-[7.5rem] text-center text-sm text-slate-500">?</span>
+                        <span className="w-[8.25rem] text-center text-sm text-slate-500">?</span>
                       )}
                       <span className="flex-1 truncate text-sm text-slate-400">{r?.long}</span>
                       <span

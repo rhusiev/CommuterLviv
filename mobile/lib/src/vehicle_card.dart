@@ -41,7 +41,7 @@ class VehicleCard extends StatefulWidget {
   final Set<int> watching;
   final void Function(int route) onWatch;
 
-  /// The line, from the route chip's `›`.
+  /// The line, from the route chip's body.
   final void Function(int route) onRoute;
 
   /// Plans a journey from on board it

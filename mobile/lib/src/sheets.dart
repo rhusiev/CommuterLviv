@@ -39,20 +39,26 @@ Future<T?> showFloatingSheet<T>(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.92,
         ),
-        child: Material(
-          color: panel,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(panelRadius),
-            side: const BorderSide(color: hair),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const _Handle(),
-              Flexible(child: builder(context)),
-            ],
+        // Absorb taps inside the card so only the padding ring around it
+        // reaches the dismissing detector above
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {},
+          child: Material(
+            color: panel,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(panelRadius),
+              side: const BorderSide(color: hair),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const _Handle(),
+                Flexible(child: builder(context)),
+              ],
+            ),
           ),
         ),
       ),
@@ -128,6 +134,7 @@ Future<void> manage(
   Future<void> Function()? onRename,
   required Future<void> Function() onDelete,
   String? deleteLabel,
+  String? name,
 }) async {
   final what = await showModalBottomSheet<String>(
     context: context,
@@ -155,7 +162,7 @@ Future<void> manage(
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(deleteLabel ?? txt.delete),
+        title: Text(name ?? deleteLabel ?? txt.delete),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -163,7 +170,7 @@ Future<void> manage(
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(txt.delete),
+            child: Text(deleteLabel ?? txt.delete),
           ),
         ],
       ),

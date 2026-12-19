@@ -245,7 +245,9 @@ class MapTab extends StatelessWidget {
             alignment: Alignment.bottomCenter,
             child: Padding(
               padding: EdgeInsets.only(
-                bottom: MediaQuery.paddingOf(context).bottom + 84,
+                // Clear of the search pill, which spans floatingBottom up
+                // by its own height when the map tab shows it
+                bottom: floatingBottom(context) + topBarHeight + floatingGap,
               ),
               child: Card(
                 child: Padding(

@@ -51,8 +51,8 @@ describe("RouteChip", () => {
   test("says whether the route is watched", () => {
     expect(chip(true).buttons[1]!.props["aria-pressed"]).toBe(true);
     expect(chip(false).buttons[1]!.props["aria-pressed"]).toBe(false);
-    expect(chip(true).html).toContain(t.unwatchRoute);
-    expect(chip(false).html).toContain(t.watchRoute);
+    expect(chip(true).html).toContain(t.unwatchRoute(ROUTE.short));
+    expect(chip(false).html).toContain(t.watchRoute(ROUTE.short));
   });
 
   test("has no hidden gesture", () => {
