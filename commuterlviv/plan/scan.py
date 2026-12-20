@@ -95,6 +95,8 @@ class _Profile:
         self.steps = {}     # stop -> (walked, stop, caps allowing it)
         self.boards = []    # every (stop, departure, hop) boarded
         self.beside = {}    # stop -> see `_beside`
+        # stop, and trip, -> its entries of `boards`, built when first asked
+        self.at_stop = self.on_trip = None
         for c, (u, v, d, a, t) in enumerate(zip(*hops)):
             door, how = map(list, stay.get(t, none))
             self._alight(c, v, a, door, how)
@@ -245,9 +247,8 @@ class _Profile:
     def near(self, access, now, found):
         """Per option of `found`, soonest first, a near tie of it (`_near`) as
         `options` gives journeys: the soonest at the door counting the minutes
-        walked, boarded where the origin walks least to (`_reboarded`). It
-        rides no vehicle an option or an earlier near tie rides, as that is no
-        other way should the vehicle be late."""
+        walked. It rides no vehicle an option or an earlier near tie rides, as
+        that is no other way should the vehicle be late."""
         firsts = sorted((j for j, _ in found if j.rides), key=_score)
         trip_of, ways = self.hops[4], self._earlier(access, now, firsts)
         taken = {trip_of[c] for _, way in found for c, *_ in way}
@@ -257,17 +258,16 @@ class _Profile:
                     if _near(o, j.boards, j.arr)
                     and not any(trip_of[c] in taken for c, *_ in way)]
             if near:
-                out.append(self._reboarded(access, now, *ways[min(near)[1]]))
+                out.append(ways[min(near)[1]])
                 taken.update(trip_of[c] for c, *_ in out[-1][1])
         return out
 
     def close(self, access, now, found):
         """Per stop the origin walks to, its own soonest ways on vehicles no
         way of `found` rides (`_soonest_free`), soonest first, each kept where
-        it rides no vehicle one kept before it rides, and boarded where the
-        origin walks least to (`_reboarded`): from a stop `options` passed
-        over, on another vehicle, they are what `_rank` keeps when beaten
-        narrowly. A stop whose soonest way rides an option's vehicle offers
+        it rides no vehicle one kept before it rides: from a stop `options`
+        passed over, on another vehicle, they are what `_rank` keeps when
+        beaten narrowly. A stop whose soonest way rides an option's vehicle offers
         its next one, as on the report of 2026-12-17: А47 the option at the
         stop at hand, А92 there two minutes later was offered nowhere."""
         trip_of = self.hops[4]
@@ -278,57 +278,83 @@ class _Profile:
         for j, way in sorted(ways, key=lambda x: _score(x[0])):
             trips = {trip_of[c] for c, *_ in way}
             if trips and not trips & taken:
-                out.append(self._reboarded(access, now, j, way))
+                out.append((j, way))
                 taken |= trips
         return out
 
     def _soonest_free(self, u, t, now, taken):
         """Per slot, the soonest way to the door from `u`, `t` s away, riding
-        no trip of `taken`, as `options` gives journeys."""
-        at = self.deps.get(u)
-        if at is None or at[0] > -(now + t):
-            return []
+        no trip of `taken`, as `options` gives journeys. Read off every
+        boarding at `u`, not its profile: the profile keeps no departure a
+        later one beats, and a free bus a taken one beats is the one wanted.
+        A tie at the door goes to the later departure, then to the hop the
+        scan met first, as the profile breaks it, so with nothing taken this
+        is what `options({u: t})` gives."""
         trip_of = self.hops[4]
-        open_slots = set(range(sum(t <= x for x in self.caps) * self.rounds))
+        catchable = [(d, c) for d, c in self._boarding_at(u) if d >= now + t]
         ways = {}
-        # `at` is latest first, so from the soonest departure catchable on
-        # towards later ones; each entry holds the best of those after it, so
-        # a slot unreachable at one is unreachable at every later one
-        for k in range(bisect.bisect_right(at, -(now + t)) - 1, -1, -1):
-            door, hop = self.profile[u][k]
-            for i in sorted(open_slots):
-                if door[i] == math.inf:
-                    open_slots.discard(i)
-                    continue
-                way = self.chain(hop[i], i)
-                if not any(trip_of[c] in taken for c, *_ in way):
-                    open_slots.discard(i)
+        for i in range(sum(t <= x for x in self.caps) * self.rounds):
+            ranked = sorted((self.via[c][0][i], -d, c) for d, c in catchable)
+            for arr, _, c in ranked:
+                if arr == math.inf:
+                    break
+                way = self.chain(c, i)
+                if not any(trip_of[h] in taken for h, *_ in way):
                     ways.setdefault(way, None)
-            if not open_slots:
-                break
+                    break
         return [(self._journey(u, t, now, way), way) for way in ways]
 
-    def _reboarded(self, access, now, j, way):
-        """Journey `j` on `way`, its first vehicle boarded instead at the stop
-        the origin walks least to among those it calls at before it is left
-        and leaves after the walk there; as it was where no such stop walks
-        less. The door is reached as before, and `tied_at` keeps when it left
-        where it was found, so `_rank` judges it as it was found.
-        On the report of 2026-12-17 А92 was a near tie of А47 boarded a
-        minute's walk away, though it called at the stop at hand 12 s after
-        А47."""
-        dep_s, _, dep_t, _, trip_of = self.hops
-        (c, e, walked), *rest = way
-        trip, walk = trip_of[c], access[dep_s[c]]
-        best = min(((access[u], h) for u, d, h in self.boards
-                    if trip_of[h] == trip and u in access
-                    and now + access[u] <= d <= dep_t[e]), default=None)
-        if best is None or best[0] >= walk:
-            return j, way
-        u, h = dep_s[best[1]], best[1]
-        moved = ((h, e, walked), *rest)
-        return dataclasses.replace(self._journey(u, best[0], now, moved),
-                                   tied_at=j.boards), moved
+    def _boarding_at(self, u):
+        """Every (departure, hop) boarded at stop `u`."""
+        if self.at_stop is None:
+            self.at_stop = {}
+            for w, d, c in self.boards:
+                self.at_stop.setdefault(w, []).append((d, c))
+        return self.at_stop.get(u, ())
+
+    def reboarded(self, access, now, found):
+        """Each of `found`, as `options` gives journeys, its first vehicle
+        boarded instead at the stop the origin walks least to, among those it
+        calls at before it is left and leaves after the walk there; as it was
+        where none walks less, or where the move would make it a bus waited
+        for with rides added (`_waits`). The door is reached as before, and
+        `tied_at` keeps when it left where it was found, so `_rank` judges it
+        as it was found. On the report of 2026-12-17 А92 was a near tie of
+        А47 boarded a minute's walk away, though it called at the stop at
+        hand 12 s after А47.
+
+        Not for a search from on board: there the first walk starts at the
+        vehicle's next stop, and the change onto the moved ride would need
+        the slack `_on` checks it against."""
+        dep_s, _, _, _, trip_of = self.hops
+        leaves, out = self._leaves(), []
+        for j, way in found:
+            (c, e, walked), *rest = way
+            # hops are latest first and a trip's later hop first on a tie,
+            # so its hops boarded no later than `e` are those from `e` on:
+            # a time test would pass a hop of no running time after it
+            best = min(((access[u], h) for u, d, h in self._trip_boards(trip_of[c])
+                        if h >= e and u in access and now + access[u] <= d),
+                       default=None)
+            if best is None or best[0] >= access[dep_s[c]]:
+                out.append((j, way))
+                continue
+            moved = ((best[1], e, walked), *rest)
+            if self._waits(moved, leaves):
+                out.append((j, way))
+                continue
+            got = self._journey(dep_s[best[1]], best[0], now, moved)
+            out.append((dataclasses.replace(got, tied_at=j.boards), moved))
+        return out
+
+    def _trip_boards(self, trip):
+        """Every (stop, departure, hop) boarded on `trip`."""
+        if self.on_trip is None:
+            self.on_trip = {}
+            trip_of = self.hops[4]
+            for b in self.boards:
+                self.on_trip.setdefault(trip_of[b[2]], []).append(b)
+        return self.on_trip.get(trip, ())
 
     def _earlier(self, access, now, firsts):
         """Every way from a stop the origin walks to that is a near tie of one

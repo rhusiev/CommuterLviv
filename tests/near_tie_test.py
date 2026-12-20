@@ -9,6 +9,7 @@ import numpy as np
 from commuterlviv import plan
 from commuterlviv.live.state import ETA, Arrivals
 from commuterlviv.plan.ranking import _rank
+from commuterlviv.plan.scan import _Profile
 
 from . import city
 
@@ -83,6 +84,37 @@ def test_a_stop_whose_soonest_bus_is_the_option_offers_its_next_as_close(planner
 
     assert _firsts(planner, BETWEEN, runs) == [(1, "s1")]
     assert _firsts(planner, BETWEEN, runs, close=True) == [(1, "s1"), (2, "s1")]
+
+
+def test_a_close_option_is_a_free_bus_a_taken_one_overtakes(planner):
+    # leaving 480 s before the option and 120 s behind it at the door: no near
+    # tie, but within CLOSE_S, and kept by no profile, as the option beats it
+    option = _line(1, 600.0, 100.0)               # at the end at 900
+    overtaken = _line(1, 120.0, 300.0)            # at the end at 1020
+    runs = {1: option, 2: overtaken}
+
+    assert _firsts(planner, BETWEEN, runs) == [(1, "s1")]
+    assert _firsts(planner, BETWEEN, runs, close=True) == [(1, "s1"), (2, "s1")]
+
+
+def test_a_ride_is_not_moved_to_board_past_where_it_is_left():
+    # One trip: Stop 0 to Stop 1 in no time, then on to Stop 2. A ride off at
+    # Stop 1 cannot board at Stop 1, though the hop from there leaves no later
+    # than the one it is left from. Only the hops, boardings and trips the
+    # move reads are set: building a whole profile cannot place a hop of no
+    # running time before a change near the origin on the made-up line
+    scan = object.__new__(_Profile)
+    # latest first, a trip's later hop first on a tie
+    scan.hops = ([1, 0], [2, 1], [NOW + 100, NOW + 100], [NOW + 200, NOW + 100],
+                 [0, 0])
+    scan.trips = [("r", 1, float("inf"))]
+    scan.trust = {}
+    scan.boards = [(1, NOW + 100, 0), (0, NOW + 100, 1)]
+    scan.at_stop = scan.on_trip = None
+    way = ((1, 1, 0.0),)
+    found = [(scan._journey(0, 60.0, NOW, way), way)]
+
+    assert scan.reboarded({0: 60.0, 1: 0.0}, NOW, found) == found
 
 
 def _ride(boards, arr):

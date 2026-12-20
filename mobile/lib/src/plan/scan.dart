@@ -461,7 +461,7 @@ class Profile {
         }
       }
       if (bestN != -1) {
-        out.add(_reboarded(access, now, ways[bestN].$1, ways[bestN].$2));
+        out.add(ways[bestN]);
         for (final (c, _, _) in out.last.$2) {
           taken.add(hops.trip[c]);
         }
@@ -472,8 +472,7 @@ class Profile {
 
   /// Per stop the origin walks to, its own soonest ways on vehicles no way of
   /// [found] rides ([_soonestFree]), soonest first, each kept where it rides
-  /// no vehicle one kept before it rides, and boarded where the origin walks
-  /// least to ([_reboarded]).
+  /// no vehicle one kept before it rides.
   List<(PJourney, List<(int, int, double)>)> close(
     Map<int, double> access,
     double now,
@@ -501,7 +500,7 @@ class Profile {
       final (j, way) = ways[i];
       final trips = {for (final (c, _, _) in way) hops.trip[c]};
       if (trips.isNotEmpty && trips.intersection(taken).isEmpty) {
-        out.add(_reboarded(access, now, j, way));
+        out.add((j, way));
         taken.addAll(trips);
       }
     }
@@ -509,40 +508,40 @@ class Profile {
   }
 
   /// Per slot, the soonest way to the door from [u], [t] s away, riding no
-  /// trip of [taken], as [options] gives journeys.
+  /// trip of [taken], as [options] gives journeys: read off every boarding at
+  /// [u], a tie at the door going to the later departure, then to the hop met
+  /// first. Mirrors `_Profile._soonest_free`.
   List<(PJourney, List<(int, int, double)>)> _soonestFree(
     int u,
     double t,
     double now,
     Set<int> taken,
   ) {
-    final prof = _profiles[u];
-    if (prof == null || prof.at[0] > -(now + t)) return [];
+    final catchable = [
+      for (final (d, c) in _boardingAt(u))
+        if (d >= now + t) (d, c),
+    ];
     final slots = caps.where((cap) => t <= cap).length;
-    final open = <int>{for (var i = 0; i < slots * rounds; i++) i};
     final ways = <String, List<(int, int, double)>>{};
     final order = <String>[];
-    // `at` is latest first, so from the soonest departure catchable on
-    // towards later ones; a slot unreachable at one is unreachable at every
-    // later one
-    for (var k = _bisectRight(prof.at, -(now + t)) - 1;
-        k >= 0 && open.isNotEmpty;
-        k--) {
-      final door = prof.door[k];
-      final hop = prof.hop[k];
-      for (final i in open.toList()..sort()) {
-        if (door[i] == double.infinity) {
-          open.remove(i);
-          continue;
-        }
-        final way = chain(hop[i], i);
+    for (var i = 0; i < slots * rounds; i++) {
+      final ranked = [
+        for (final (d, c) in catchable) (_via[c]!.door[i], d, c),
+      ]..sort((a, b) {
+          if (a.$1 != b.$1) return a.$1.compareTo(b.$1);
+          if (a.$2 != b.$2) return b.$2.compareTo(a.$2);
+          return a.$3.compareTo(b.$3);
+        });
+      for (final (arr, _, c) in ranked) {
+        if (arr == double.infinity) break;
+        final way = chain(c, i);
         if (way.any((e) => taken.contains(hops.trip[e.$1]))) continue;
-        open.remove(i);
         final key = _wayKey(way);
         if (!ways.containsKey(key)) {
           ways[key] = way;
           order.add(key);
         }
+        break;
       }
     }
     return [
@@ -550,24 +549,65 @@ class Profile {
     ];
   }
 
-  /// Journey [j] on [way], its first vehicle boarded instead at the stop the
+  Map<int, List<(double, int)>>? _atStop;
+
+  /// Every (departure, hop) boarded at stop [u].
+  List<(double, int)> _boardingAt(int u) {
+    final at = _atStop ??= () {
+      final got = <int, List<(double, int)>>{};
+      for (final (w, d, c) in _boards) {
+        (got[w] ??= []).add((d, c));
+      }
+      return got;
+    }();
+    return at[u] ?? const [];
+  }
+
+  Map<int, List<(int, double, int)>>? _onTrip;
+
+  /// Every (stop, departure, hop) boarded on [trip].
+  List<(int, double, int)> _tripBoards(int trip) {
+    final on = _onTrip ??= () {
+      final got = <int, List<(int, double, int)>>{};
+      for (final b in _boards) {
+        (got[hops.trip[b.$3]] ??= []).add(b);
+      }
+      return got;
+    }();
+    return on[trip] ?? const [];
+  }
+
+  /// Each of [found], its first vehicle boarded instead at the stop the
   /// origin walks least to among those it calls at before it is left and
-  /// leaves after the walk there; as it was where no such stop walks less.
-  /// Mirrors `_Profile._reboarded`.
-  (PJourney, List<(int, int, double)>) _reboarded(
+  /// leaves after the walk there; as it was where none walks less, or where
+  /// the move would make it a bus waited for with rides added. Mirrors
+  /// `_Profile.reboarded`.
+  List<(PJourney, List<(int, int, double)>)> reboarded(
     Map<int, double> access,
     double now,
+    List<(PJourney, List<(int, int, double)>)> found,
+  ) {
+    final leaves = _leaves();
+    return [
+      for (final (j, way) in found) _reboardedOne(access, now, leaves, j, way),
+    ];
+  }
+
+  (PJourney, List<(int, int, double)>) _reboardedOne(
+    Map<int, double> access,
+    double now,
+    Map<(int, int), double> leaves,
     PJourney j,
     List<(int, int, double)> way,
   ) {
     final (c, e, walked) = way.first;
-    final trip = hops.trip[c];
     double? bestWalk;
     var bestHop = -1;
-    for (final (u, d, h) in _boards) {
+    // hops are latest first and a trip's later hop first on a tie, so its
+    // hops boarded no later than `e` are those from `e` on
+    for (final (u, d, h) in _tripBoards(hops.trip[c])) {
       final walk = access[u];
-      if (hops.trip[h] != trip || walk == null) continue;
-      if (now + walk > d || d > hops.dep[e]) continue;
+      if (h < e || walk == null || now + walk > d) continue;
       if (bestWalk == null ||
           walk < bestWalk ||
           (walk == bestWalk && h < bestHop)) {
@@ -577,8 +617,12 @@ class Profile {
     }
     if (bestWalk == null || bestWalk >= access[hops.from[c]]!) return (j, way);
     final moved = [(bestHop, e, walked), ...way.skip(1)];
+    if (_waits(moved, leaves)) return (j, way);
     final got = _journey(hops.from[bestHop], bestWalk, now, moved);
-    return (PJourney(got.legs, got.backups, got.aboard, got.hurry, j.boards), moved);
+    return (
+      PJourney(got.legs, got.backups, got.aboard, got.hurry, j.boards),
+      moved,
+    );
   }
 
   /// Every way from a stop the origin walks to that is a near tie of one of

@@ -11,7 +11,7 @@ NEAR_TIE = 300.0
 # door at most SAME_DOOR after the option and leaves at most LONG_TIE before
 # it: the earlier bus there at the same time, the option's ride behind it
 # should it not come. Both chosen, not derived; LONG_TIE covers the report of
-# 2026-12-20, А51 at 09:57 beside Тр38 at 10:02, 15 s apart at the door
+# 2026-12-20, А51 leaving 310 s before Тр38, 15 s behind it at the door
 SAME_DOOR = 60.0
 LONG_TIE = 900.0
 # s: with close options asked for, a journey beaten by one at most this much
