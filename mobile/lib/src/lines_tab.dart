@@ -3,7 +3,6 @@
 library;
 
 import 'dart:async' show unawaited;
-import 'dart:math' show max;
 
 import 'package:flutter/material.dart' hide Theme;
 import 'package:flutter/material.dart' as material show Theme;
@@ -77,9 +76,7 @@ class LinesTab extends StatefulWidget {
 }
 
 class _LinesTabState extends State<LinesTab> {
-  /// The narrowest a route chip may be, and the space between two. The cell
-  /// holds the badge, its chevron and the watch segment beside them.
-  static const _cell = 132.0;
+  /// The space between two route chips
   static const _gap = 6.0;
 
   /// The widest a set's name is shown in the toolbar before it is cut short.
@@ -441,47 +438,38 @@ class _LinesTabState extends State<LinesTab> {
     return groups;
   }
 
-  Widget _grid() => LayoutBuilder(
-    builder: (context, box) {
-      // Equal cells, as many as fit, so the grid has straight edges whatever
-      // a route is called
-      final cols = max(1, ((box.maxWidth + _gap) / (_cell + _gap)).floor());
-      final width = (box.maxWidth - _gap * (cols - 1)) / cols;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final MapEntry(key: type, value: shown) in _groups().entries)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Semantics(
-                    container: true,
-                    header: true,
-                    child: Text(
-                      txt.kinds[type] ?? type,
-                      style: material.Theme.of(context).textTheme.labelMedium,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: _gap,
-                    runSpacing: 4,
-                    children: [for (final i in shown) _chip(i, width)],
-                  ),
-                ],
+  Widget _grid() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      for (final MapEntry(key: type, value: shown) in _groups().entries)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                container: true,
+                header: true,
+                child: Text(
+                  txt.kinds[type] ?? type,
+                  style: material.Theme.of(context).textTheme.labelMedium,
+                ),
               ),
-            ),
-        ],
-      );
-    },
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: _gap,
+                runSpacing: 4,
+                children: [for (final i in shown) _chip(i)],
+              ),
+            ],
+          ),
+        ),
+    ],
   );
 
-  Widget _chip(int i, double width) => RouteChip(
+  Widget _chip(int i) => RouteChip(
     route: widget.catalog.routes[i],
     watched: widget.picked.contains(i),
-    width: width,
     onWatch: () => widget.onToggle(i),
     onLine: () => widget.onOpen(i),
   );

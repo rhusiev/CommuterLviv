@@ -6,7 +6,7 @@ import type { Catch, Progress } from "../lib/follow";
 import { t } from "../lib/i18n";
 import { arrivalOf, current, leavingAt, liveRows, walkRest, type Row } from "../lib/legs";
 import type { Live } from "../lib/live";
-import type { Arrival, Catalog, Journey } from "../lib/types";
+import type { Catalog, Journey } from "../lib/types";
 import { HurryPill } from "./HurryPill";
 import { Icon } from "./Icon";
 import { RouteBadge } from "./RouteBadge";
@@ -71,12 +71,17 @@ export function FollowCard({
             ) : progress === "denied" ? (
               <p className="text-rose-300">{t.noFix.refused}</p>
             ) : (
-              <Step catalog={catalog} journey={journey} live={live} progress={progress} />
+              <Step catalog={catalog} journey={journey} progress={progress} />
             )}
           </div>
           <Icon name={steps ? "up" : "down"} className="size-4 shrink-0 text-slate-400" />
         </div>
-        <div className="flex justify-end gap-2">
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            {progress !== null && progress !== "denied" && (
+              <DetailLine journey={journey} live={live} progress={progress} />
+            )}
+          </div>
           {canKeepAwake() && !done && (
             // A switch with its track, so it reads as a setting rather than a status
             <button
@@ -109,6 +114,9 @@ export function FollowCard({
           )}
         </div>
       </div>
+      {canKeepAwake() && !done && (
+        <p className="mt-1 text-xs text-slate-400">{t.keepAwakeHint}</p>
+      )}
       {confirmEnd && !done && (
         <div className="mt-2 flex items-center gap-2">
           <p className="flex-1 text-sm text-slate-300">{t.endFollowing}</p>
@@ -119,9 +127,6 @@ export function FollowCard({
             {t.endFollow}
           </button>
         </div>
-      )}
-      {canKeepAwake() && !done && (
-        <p className="mt-1 text-xs text-slate-400">{t.keepAwakeHint}</p>
       )}
       {!done && progress !== null && progress !== "denied" && (progress.astray || progress.passed) && (
         <button onClick={onRebuild} className="btn-quiet mt-1">
@@ -269,12 +274,10 @@ function StepRow({ catalog, row }: { catalog: Catalog; row: Row }) {
 function Step({
   catalog,
   journey,
-  live,
   progress,
 }: {
   catalog: Catalog;
   journey: Journey;
-  live: Live;
   progress: Progress;
 }) {
   const { stage } = progress;
@@ -284,27 +287,15 @@ function Step({
   const name = (i: number) => stopName(catalog, i);
   let head: string;
   let stop: string;
-  let when: Arrival | undefined;
-  let walkArr: number | undefined;
   if (stage.kind === "walk") {
     stop = leg.b < 0 ? "" : name(leg.b);
     head = leg.b < 0 ? t.walkHome : t.walkTo(stop);
-    // When the metres left get there, at the pace the walk was planned at
-    walkArr = nowS() + walkRest(leg, progress.left);
   } else if (stage.kind === "wait") {
-    // The planned vehicle on its current trip, or the route's next one
     stop = name(leg.a);
     head = t.waitAt(stop);
-    when = leavingAt(live.arrivals[String(leg.a)] ?? [], leg.route, leg.veh ?? null, nowS());
   } else {
-    // Only the vehicle ridden says when it gets there; another of its route
-    // could be the one ahead
     stop = name(leg.b);
     head = progress.soon ? t.offSoon(stop) : t.offAt(stop);
-    when =
-      stage.veh === null
-        ? undefined
-        : arrivalOf(live.arrivals[String(leg.b)] ?? [], stage.veh, leg.dep);
   }
   return (
     <>
@@ -323,11 +314,44 @@ function Step({
           )}
         </span>
       </p>
-      <p className="mt-0.5 text-xs text-slate-400">
-        {stage.kind === "wait" ? (when ? t.dueIn(countdown(when.t)) : "") : t.toGo(distance(progress.left))}
-        {stage.kind === "walk" && walkArr !== undefined && ` · ${clock(walkArr)}`}
-        {stage.kind === "ride" && when && ` · ${countdown(when.t)}`}
-      </p>
+    </>
+  );
+}
+
+/** The step's second line: when it ends, or how far is left - it shares
+ *  its row with the card's controls, so the title above never truncates */
+function DetailLine({
+  journey,
+  live,
+  progress,
+}: {
+  journey: Journey;
+  live: Live;
+  progress: Progress;
+}) {
+  const { stage } = progress;
+  if (stage.kind === "arrived") return null;
+  const leg = journey.legs[stage.leg]!;
+  let line: string;
+  if (stage.kind === "walk") {
+    // When the metres left get there, at the pace the walk was planned at
+    line = `${t.toGo(distance(progress.left))} · ${clock(nowS() + walkRest(leg, progress.left))}`;
+  } else if (stage.kind === "wait") {
+    // The planned vehicle on its current trip, or the route's next one
+    const when = leavingAt(live.arrivals[String(leg.a)] ?? [], leg.route, leg.veh ?? null, nowS());
+    line = when ? t.dueIn(countdown(when.t)) : "";
+  } else {
+    // Only the vehicle ridden says when it gets there; another of its route
+    // could be the one ahead
+    const when =
+      stage.veh === null
+        ? undefined
+        : arrivalOf(live.arrivals[String(leg.b)] ?? [], stage.veh, leg.dep);
+    line = `${t.toGo(distance(progress.left))}${when ? ` · ${countdown(when.t)}` : ""}`;
+  }
+  return (
+    <>
+      <p className="text-xs text-slate-400">{line}</p>
       {progress.passed && <p className="mt-1 text-xs text-rose-300">{t.passedStop}</p>}
       {!progress.passed && progress.astray && (
         <p className="mt-1 text-xs text-amber-300">{t.offTheWay}</p>
