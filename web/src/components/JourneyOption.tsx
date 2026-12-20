@@ -1,6 +1,6 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { stopName } from "../lib/catalog";
-import { clock, mins } from "../lib/eta";
+import { clock, mins, spanMins } from "../lib/eta";
 import { followable, plannedKmh } from "../lib/follow";
 import { partMinutes, WAIT_MIN_S, waitBefore, type Part } from "../lib/legs";
 import { t } from "../lib/i18n";
@@ -107,12 +107,12 @@ function Summary({ journey, catalog, shown }: { journey: Journey; catalog: Catal
     <>
       <span className="flex items-baseline gap-2">
         <span className="shrink-0 font-medium whitespace-nowrap text-slate-100">
-          {t.minutes(mins(journey.arr - journey.dep))}
+          {t.minutes(spanMins(journey.dep, journey.arr))}
         </span>
         <span className="shrink-0 text-xs whitespace-nowrap text-slate-400">
           {clock(journey.dep)} - {clock(journey.arr)}
         </span>
-        <span className="ml-auto truncate text-xs text-slate-500">
+        <span className="ml-auto truncate text-xs text-slate-400">
           {journey.rides === 0 ? t.wholeWalk : changes === 0 ? t.noChange : t.changeCount(changes)}
         </span>
         <Icon name={shown ? "up" : "down"} className="size-4 shrink-0 self-center text-slate-400" />
@@ -134,12 +134,12 @@ function Strip({ journey, catalog }: { journey: Journey; catalog: Catalog }) {
         const note = rests(leg);
         const walk = partAt(parts, i, "walk") ?? mins(leg.arr - leg.dep);
         return (
-          <span key={i} className="flex items-center gap-1">
+          <span key={i} className="flex items-center gap-1 whitespace-nowrap">
             {i > 0 && <Icon name="right" className="size-3 text-slate-600" />}
             {leg.kind === "walk" ? (
               <span title={t.walkLeg(walk)} aria-label={t.walkLeg(walk)} className="flex items-center">
                 <Icon name="walk" className="size-3.5" />
-                {walk}
+                {t.minutes(walk)}
               </span>
             ) : (
               <StripRide
@@ -177,13 +177,13 @@ function StripRide({
   return (
     <>
       {wait >= WAIT_MIN_S && waitMinutes !== undefined && (
-        <span title={t.waitLeg(waitMinutes)} aria-label={t.waitLeg(waitMinutes)} className="flex items-center">
+        <span title={t.waitLeg(waitMinutes)} aria-label={t.waitLeg(waitMinutes)} className="flex items-center whitespace-nowrap">
           <Icon name="clock" className="size-3.5" />
-          {waitMinutes}
+          {t.minutes(waitMinutes)}
         </span>
       )}
       {route && <RouteBadge route={route} className="px-1.5 text-xs" />}
-      <span title={t.rideLeg(rideMinutes)} aria-label={t.rideLeg(rideMinutes)}>{rideMinutes}</span>
+      <span title={t.rideLeg(rideMinutes)} aria-label={t.rideLeg(rideMinutes)} className="whitespace-nowrap">{t.minutes(rideMinutes)}</span>
     </>
   );
 }
@@ -336,7 +336,7 @@ function Wait({ minutes }: { minutes: number | undefined }) {
 /** A row's lead: minutes after an icon, said in full by its title */
 function MinutesLead({ icon, minutes, said }: { icon: IconName; minutes: number; said: (m: number) => string }) {
   return (
-    <span title={said(minutes)} className="flex w-12 shrink-0 items-center gap-0.5 text-xs text-slate-500">
+    <span title={said(minutes)} className="flex w-14 shrink-0 items-center gap-0.5 whitespace-nowrap text-xs text-slate-400">
       <Icon name={icon} className="size-3.5" />
       {t.minutes(minutes)}
     </span>
@@ -379,7 +379,7 @@ function Ride({
       </div>
       {note && <div className="px-2 pb-1 pl-16"><Said>{note.why}</Said></div>}
       <StopRow
-        icon={<Icon name="destination" className="size-4 w-12 shrink-0 text-slate-500" />}
+        icon={<Icon name="destination" className="size-4 w-12 shrink-0 text-slate-400" />}
         onClick={() => onStop(leg.b)}
       >
         <span className="text-slate-200">{stopName(catalog, leg.b)}</span>
@@ -397,7 +397,7 @@ function StopRow({ icon, onClick, children }: { icon: ReactNode; onClick: () => 
     >
       {icon}
       <span className="min-w-0 flex-1 truncate">{children}</span>
-      <Icon name="right" className="size-4 shrink-0 text-slate-500" />
+      <Icon name="right" className="size-4 shrink-0 text-slate-400" />
     </button>
   );
 }

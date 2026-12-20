@@ -45,6 +45,7 @@ class MapTab extends StatelessWidget {
     this.onLocate,
     this.card,
     this.covered = false,
+    this.searchPill = false,
     required this.empty,
     required this.marks,
     required this.journey,
@@ -56,6 +57,7 @@ class MapTab extends StatelessWidget {
     required this.arrowed,
     required this.onTap,
     required this.onHold,
+    this.onMapReady,
   });
 
   final Api api;
@@ -94,6 +96,10 @@ class MapTab extends StatelessWidget {
   /// offer them.
   final bool covered;
 
+  /// The search pill is drawn across the bottom: the map buttons rise by
+  /// its height so the lowest of them is not under it
+  final bool searchPill;
+
   final bool empty;
 
   /// The ends of a journey being planned, lettered rather than coloured.
@@ -115,6 +121,9 @@ class MapTab extends StatelessWidget {
   final void Function(LatLng point) onTap;
   final void Function(LatLng point) onHold;
 
+  /// The map widget has rendered and its controller may be used
+  final VoidCallback? onMapReady;
+
   @override
   Widget build(BuildContext context) {
     final style = this.style;
@@ -124,6 +133,7 @@ class MapTab extends StatelessWidget {
         FlutterMap(
           mapController: map,
           options: MapOptions(
+            onMapReady: onMapReady,
             initialCenter: lviv,
             initialZoom: 13,
             minZoom: minZoom,
@@ -214,7 +224,9 @@ class MapTab extends StatelessWidget {
         Positioned(
           left: floatingGap,
           right: floatingGap,
-          bottom: floatingBottom(context),
+          bottom:
+              floatingBottom(context) +
+              (searchPill ? topBarHeight + floatingGap : 0),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -235,16 +247,20 @@ class MapTab extends StatelessWidget {
             ],
           ),
         ),
-        if (style == null &&
-            !hasNoBasemap &&
-            api.searchMode != SearchMode.private)
-          const LinearProgressIndicator(minHeight: 2),
         if (empty)
-          Center(
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(txt.pickALine),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: EdgeInsets.only(
+                // Clear of the search pill, which spans floatingBottom up
+                // by its own height when the map tab shows it
+                bottom: floatingBottom(context) + topBarHeight + floatingGap,
+              ),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(txt.pickALine),
+                ),
               ),
             ),
           ),

@@ -165,8 +165,8 @@ Future<void> _pumpHome(
       ),
     ),
   );
-  // Four tabs are compact: one not picked is named by its tooltip only
-  await pumpUntil(tester, () => tester.any(find.byTooltip(txt.plan)));
+  // The tabs carry their labels in the open: waiting for one is waiting for home
+  await pumpUntil(tester, () => tester.any(find.text(txt.plan)));
 }
 
 /// A journey followed now, a ten-minute walk to the door under the catalog
@@ -261,7 +261,7 @@ void main() {
     );
     addTearDown(() => messenger.setMockStreamHandler(_fixes, null));
     await _pumpHome(tester);
-    await tester.tap(find.byTooltip(txt.plan));
+    await tester.tap(find.text(txt.plan));
     await tester.pump(_open);
     // Pressed rather than tapped: the map's own buttons float over the
     // panel's corner on the test surface
@@ -301,7 +301,7 @@ void main() {
     );
     expect(zoomIn, findsOne);
 
-    await tester.tap(find.byTooltip(txt.plan));
+    await tester.tap(find.text(txt.plan));
     await tester.pump(_open);
     expect(zoomIn, findsNothing);
 
@@ -329,7 +329,7 @@ void main() {
       (node) => node.tooltip == txt.zoomIn,
     );
 
-    await tester.tap(find.byTooltip(txt.lines));
+    await tester.tap(find.text(txt.lines));
     await tester.pump(_open);
     await tester.tap(find.byIcon(Icons.chevron_right));
     await pumpUntil(tester, () => tester.any(find.text(_lineStop(0))));
@@ -342,7 +342,7 @@ void main() {
       ),
     );
     await tester.pump(_open);
-    await tester.tap(find.byTooltip(txt.map));
+    await tester.tap(find.text(txt.map));
     await tester.pump(_open);
     expect(zoomIn, findsOne);
     // The map's tile workers fail what they still hold when the map goes
@@ -567,7 +567,7 @@ void main() {
       },
     );
 
-    await tester.tap(find.byTooltip(txt.lines));
+    await tester.tap(find.text(txt.lines));
     await tester.pump(_open);
 
     expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
@@ -583,9 +583,10 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getStringList('commuterlviv.watched'), isEmpty);
 
-    await tester.tap(find.byTooltip(txt.lines));
+    await tester.tap(find.text(txt.lines));
     await tester.pump(_open);
-    await tester.tap(find.text('1').last);
+    // watching is the eye beside the badge; the badge itself opens the line
+    await tester.tap(find.byIcon(Icons.visibility_off_outlined));
     await tester.pump();
 
     expect(prefs.getStringList('commuterlviv.watched'), ['r1']);
@@ -624,7 +625,7 @@ void main() {
         .widget<FlutterMap>(find.byType(FlutterMap))
         .mapController!;
 
-    await tester.tap(find.byTooltip(txt.lines));
+    await tester.tap(find.text(txt.lines));
     await tester.pump(_open);
     await tester.tap(find.byIcon(Icons.chevron_right));
     await pumpUntil(tester, () => tester.any(find.text(_lineStop(0))));
@@ -653,7 +654,7 @@ void main() {
     final map = tester
         .widget<FlutterMap>(find.byType(FlutterMap))
         .mapController!;
-    await tester.tap(find.byTooltip(txt.plan));
+    await tester.tap(find.text(txt.plan));
     await tester.pump(_open);
     for (final (i, end) in _ends.indexed) {
       // The search page slides in from the frame after the tap
@@ -745,9 +746,11 @@ void main() {
       prefs: {'commuterlviv.searchMode': 'private'},
     );
 
-    await tester.tap(find.byTooltip(txt.lines));
+    await tester.tap(find.text(txt.lines));
     await tester.pump(_open);
-    await tester.tap(find.byIcon(Icons.chevron_right));
+    // Below the centre: the private note pill still covers the row's top
+    final chevron = tester.getCenter(find.byIcon(Icons.chevron_right));
+    await tester.tapAt(chevron + const Offset(0, 8));
     await pumpUntil(tester, () => tester.any(find.text(_lineStop(0))));
     await tester.tap(find.text(_lineStop(0)));
     await tester.pump();
@@ -788,7 +791,7 @@ void main() {
     expect(hits.where(account), isEmpty);
 
     // Pin the line's first stop, through its card
-    await tester.tap(find.byTooltip(txt.lines));
+    await tester.tap(find.text(txt.lines));
     await tester.pump(_open);
     await tester.tap(find.byIcon(Icons.chevron_right));
     await pumpUntil(tester, () => tester.any(find.text(_lineStop(0))));

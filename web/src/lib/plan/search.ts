@@ -86,7 +86,13 @@ export function journeys(
   // the walk's own seconds are paced.
   const extra = scan.hurrying(access, hurry, now, found, (HURRY_WALK_M / SPEED) * walk.pace, walked ?? Infinity);
   const further = close ? scan.close(access, now, [...found, ...more, ...extra]) : [];
-  const backed = scan.backed([...found, ...more, ...extra, ...further]);
+  // in this order: `rank` breaks ties by it
+  const backed = scan.backed([
+    ...found,
+    ...scan.reboarded(access, now, more),
+    ...extra,
+    ...scan.reboarded(access, now, further),
+  ]);
   const ranked = rank([...backed, ...onlyWalking(walked, now)], KEEP, walked, close);
   return listed(ranked);
 }

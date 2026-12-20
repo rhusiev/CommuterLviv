@@ -1,0 +1,6 @@
+- Search, filters and the line search sit at the bottom, in thumb reach; Order is split from Filters
+- Following no longer crash-loops, and says at once when location is off
+- Your start, destination and leave time are kept between launches
+- Larger touch targets and brighter secondary text
+- An earlier bus at your stop is offered when it arrives about as soon, and a bus is shown at the nearest stop it passes
+- Deleting asks first, and so does following a journey more than 2 hours ahead

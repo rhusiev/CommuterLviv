@@ -3,7 +3,6 @@
 library;
 
 import 'dart:async' show unawaited;
-import 'dart:math' show max;
 
 import 'package:flutter/material.dart' hide Theme;
 import 'package:flutter/material.dart' as material show Theme;
@@ -63,7 +62,7 @@ class LinesTab extends StatefulWidget {
 
   final void Function(Sets sets) onSets;
 
-  /// The line, from a chip's `›` or a recently opened row.
+  /// The line, from a chip's body or a recently opened row.
   final void Function(int route) onOpen;
 
   /// Route ids of the lines opened lately, latest first.
@@ -77,8 +76,7 @@ class LinesTab extends StatefulWidget {
 }
 
 class _LinesTabState extends State<LinesTab> {
-  /// The narrowest a route chip may be, and the space between two.
-  static const _cell = 100.0;
+  /// The space between two route chips
   static const _gap = 6.0;
 
   /// The widest a set's name is shown in the toolbar before it is cut short.
@@ -184,43 +182,59 @@ class _LinesTabState extends State<LinesTab> {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.here,
-    builder: (context, _) => ListView(
-      // The bar and the tab pill float over this list, so the ends need
-      // clearance
-      padding: EdgeInsets.fromLTRB(
-        16,
-        floatingTop(context),
-        16,
-        floatingBottom(context),
-      ),
+    builder: (context, _) => Column(
       children: [
-        _toolbar(context),
-        if (_failed case final failed?)
-          Text(
-            failed,
-            style: material.Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: material.Theme.of(context).colorScheme.error),
-          ),
-        const SizedBox(height: 6),
-        TextField(
-          onChanged: (v) => setState(() => _query = v),
-          decoration: InputDecoration(
-            prefixIcon: const Icon(Icons.search),
-            hintText: txt.filterRoutes,
+        Padding(
+          padding: EdgeInsets.fromLTRB(16, floatingTop(context), 16, 0),
+          child: Column(
+            children: [
+              _toolbar(context),
+              if (_failed case final failed?)
+                Text(
+                  failed,
+                  style: material.Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(
+                        color: material.Theme.of(context).colorScheme.error,
+                      ),
+                ),
+            ],
           ),
         ),
-        const SizedBox(height: 6),
-        _narrowing(),
-        ..._recent(context),
-        const SizedBox(height: 12),
-        if (_why() case final why?) _Note(why),
-        _grid(),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              ..._recent(context),
+              const SizedBox(height: 12),
+              if (_why() case final why?) _Note(why),
+              _grid(),
+            ],
+          ),
+        ),
+        // The filter sits just above the tab bar, where the thumb is; the
+        // toolbar it narrows stays at the top with the rare actions
+        Padding(
+          padding: EdgeInsets.fromLTRB(16, 6, 16, floatingBottom(context)),
+          child: Column(
+            children: [
+              TextField(
+                onChanged: (v) => setState(() => _query = v),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: txt.filterRoutes,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Align(alignment: Alignment.centerLeft, child: _narrowing()),
+            ],
+          ),
+        ),
       ],
     ),
   );
 
-  /// Filters on the list alone, each on or off. Each keeps its icon either
-  /// way; being on shows only in its colour.
+  /// Filters on the list alone, each on or off. The near chip keeps its icon
+  /// either way; the tick is the on state, so it is there only while on.
   Widget _narrowing() => Wrap(
     spacing: 6,
     children: [
@@ -232,7 +246,8 @@ class _LinesTabState extends State<LinesTab> {
         onSelected: _toggleNear,
       ),
       FilterChip(
-        avatar: const Icon(Icons.check),
+        // The tick is the on state, so it is there only while on
+        avatar: _watchedOnly ? const Icon(Icons.check) : null,
         label: Text(txt.onlyWatched),
         showCheckmark: false,
         selected: _watchedOnly,
@@ -250,9 +265,21 @@ class _LinesTabState extends State<LinesTab> {
   /// What stands in for routes the filters leave out, if anything does.
   String? _why() => _nearOnly
       ? _nearWhy()
+      : _query.trim().isNotEmpty && !_anyKept()
+      ? txt.noLinesMatch
       : _watchedOnly && widget.picked.isEmpty
-      ? txt.noneWatched
+      ? txt.noneWatchedFiltered
+      : _watchedOnly && !_anyKept()
+      ? txt.noLinesMatch
       : null;
+
+  /// Whether any route passes the filters, for the empty-filter note
+  bool _anyKept() {
+    for (var i = 0; i < widget.catalog.routes.length; i++) {
+      if (_kept(i)) return true;
+    }
+    return false;
+  }
 
   String? _nearWhy() {
     if (widget.here.state == Locating.denied) return txt.noLocation;
@@ -268,25 +295,28 @@ class _LinesTabState extends State<LinesTab> {
     final total = widget.catalog.routes.length;
     final n = widget.picked.length;
     final sets = widget.sets?.sets ?? const <RouteSet>[];
-    return Row(
-      children: [
-        Tooltip(
-          message: n == 0 ? txt.watchAll : txt.watchNone,
-          child: Checkbox(
-            tristate: true,
-            value: n == 0 ? false : (n == total ? true : null),
-            onChanged: (_) => _guard(() => _pick(n == 0)),
+    return InkWell(
+      onTap: () => _guard(() => _pick(n == 0)),
+      child: Row(
+        children: [
+          Tooltip(
+            message: n == 0 ? txt.watchAll : txt.watchNone,
+            child: Checkbox(
+              tristate: true,
+              value: n == 0 ? false : (n == total ? true : null),
+              onChanged: (_) => _guard(() => _pick(n == 0)),
+            ),
           ),
-        ),
-        Expanded(
-          child: Text(
-            txt.onMapOf(n, total),
-            style: material.Theme.of(context).textTheme.labelLarge,
+          Expanded(
+            child: Text(
+              txt.onMapOf(n, total),
+              style: material.Theme.of(context).textTheme.labelLarge,
+            ),
           ),
-        ),
-        if (sets.isNotEmpty) _setPicker(sets),
-        _setMenu(),
-      ],
+          if (sets.isNotEmpty) _setPicker(sets),
+          _setMenu(),
+        ],
+      ),
     );
   }
 
@@ -408,47 +438,38 @@ class _LinesTabState extends State<LinesTab> {
     return groups;
   }
 
-  Widget _grid() => LayoutBuilder(
-    builder: (context, box) {
-      // Equal cells, as many as fit, so the grid has straight edges whatever
-      // a route is called
-      final cols = max(1, ((box.maxWidth + _gap) / (_cell + _gap)).floor());
-      final width = (box.maxWidth - _gap * (cols - 1)) / cols;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final MapEntry(key: type, value: shown) in _groups().entries)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Semantics(
-                    container: true,
-                    header: true,
-                    child: Text(
-                      txt.kinds[type] ?? type,
-                      style: material.Theme.of(context).textTheme.labelMedium,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: _gap,
-                    runSpacing: 4,
-                    children: [for (final i in shown) _chip(i, width)],
-                  ),
-                ],
+  Widget _grid() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      for (final MapEntry(key: type, value: shown) in _groups().entries)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                container: true,
+                header: true,
+                child: Text(
+                  txt.kinds[type] ?? type,
+                  style: material.Theme.of(context).textTheme.labelMedium,
+                ),
               ),
-            ),
-        ],
-      );
-    },
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: _gap,
+                runSpacing: 4,
+                children: [for (final i in shown) _chip(i)],
+              ),
+            ],
+          ),
+        ),
+    ],
   );
 
-  Widget _chip(int i, double width) => RouteChip(
+  Widget _chip(int i) => RouteChip(
     route: widget.catalog.routes[i],
     watched: widget.picked.contains(i),
-    width: width,
     onWatch: () => widget.onToggle(i),
     onLine: () => widget.onOpen(i),
   );
@@ -627,6 +648,14 @@ class LinePanel extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
             child: Text(
               txt.nextAtStop,
+              style: material.Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        if (rows.isNotEmpty && rows.every((r) => r.next == null))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+            child: Text(
+              txt.noMoreToday,
               style: material.Theme.of(context).textTheme.bodySmall,
             ),
           ),

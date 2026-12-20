@@ -87,6 +87,7 @@ Future<void> _pump(
   String? server,
   Here? here,
   void Function(int route)? onOpen,
+  void Function(int route)? onToggle,
   void Function(RouteSet? set, Iterable<int> routes)? onActivated,
 }) async {
   SharedPreferences.setMockInitialValues({});
@@ -103,7 +104,7 @@ Future<void> _pump(
             catalog: catalog,
             sets: held,
             picked: picked,
-            onToggle: (_) {},
+            onToggle: onToggle ?? (_) {},
             onActivated: onActivated ?? (_, _) {},
             onSets: (sets) => setState(() => held = sets),
             onOpen: onOpen ?? (_) {},
@@ -229,13 +230,13 @@ void main() {
     );
   });
 
-  testWidgets('each list filter keeps its icon, on or off', (tester) async {
+  testWidgets('the watched-only tick shows only while on', (tester) async {
     await _pump(tester, catalog: _mixed);
     FilterChip chip() => tester.widget<FilterChip>(
       find.widgetWithText(FilterChip, txt.onlyWatched),
     );
 
-    expect(chip().avatar, isNotNull);
+    expect(chip().avatar, isNull);
     await tester.tap(find.text(txt.onlyWatched));
     await tester.pumpAndSettle();
     expect(chip().selected, isTrue);
@@ -276,15 +277,17 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('a route opens its line from its chip\'s chevron only', (
+  testWidgets('a route opens its line from its chip body, watches by its eye', (
     tester,
   ) async {
     var opened = -1;
-    await _pump(tester, onOpen: (i) => opened = i);
-    await tester.longPress(find.text('48'));
+    final toggled = <int>[];
+    await _pump(tester, onOpen: (i) => opened = i, onToggle: toggled.add);
+    await tester.tap(find.byIcon(Icons.visibility_off_outlined));
     await tester.pumpAndSettle();
+    expect(toggled, [0]);
     expect(opened, -1);
-    await tester.tap(find.byIcon(Icons.chevron_right));
+    await tester.tap(find.text('48'));
     await tester.pumpAndSettle();
     expect(opened, 0);
   });
@@ -305,7 +308,7 @@ void main() {
     await tester.tap(find.text(txt.onlyWatched));
     await tester.pumpAndSettle();
 
-    expect(find.text(txt.noneWatched), findsOneWidget);
+    expect(find.text(txt.noneWatchedFiltered), findsOneWidget);
     expect(find.byType(RouteChip), findsNothing);
   });
 

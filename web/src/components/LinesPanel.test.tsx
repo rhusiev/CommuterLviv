@@ -143,6 +143,11 @@ describe("LineView", () => {
   test("says when the shapes hold no stops for the line", () => {
     expect(line({ ways: [{ dir: 0, stops: [] }] })).toContain(t.noLineStops);
   });
+
+  test("says no vehicle is due today when no stop has one coming", () => {
+    expect(line({ arrivals: {} })).toContain(t.noMoreToday);
+    expect(line()).not.toContain(t.noMoreToday);
+  });
 });
 
 describe("LineHours", () => {

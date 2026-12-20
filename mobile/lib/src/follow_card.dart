@@ -40,10 +40,9 @@ const _stepsMaxHeight = 256.0;
 const _headLines = 2;
 
 /// Room for a step's `HH:MM - HH:MM`
-const _clockWidth = 96.0;
+const _clockWidth = 118.0;
 
 /// How long the card says the route was updated
-const _updatedSaidS = 15;
 
 /// Follows [journey] from [here]'s fixes for as long as it is mounted. The
 /// fixes go nowhere but the follower.
@@ -118,6 +117,10 @@ class _FollowCardState extends State<FollowCard> {
   /// Every step of the journey is listed
   bool _steps = false;
 
+  /// The route update already seen: the notice stays until tapped away, so
+  /// the bus changing under the rider is not missed in fifteen seconds
+  int? _seenUpdate;
+
   /// What the notification last said, so a fix that changes nothing in it
   /// is not sent on
   String? _noticed;
@@ -134,7 +137,11 @@ class _FollowCardState extends State<FollowCard> {
     widget.here.addListener(_fixArrived);
     widget.live.addListener(_redraw);
     _tick = Timer.periodic(_judgeEvery, (_) => _redraw());
-    _fixArrived();
+    // A fix may already be in hand, but reporting it now would call the
+    // parent's setState during its build: judge it after this frame instead
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fixArrived();
+    });
     if (widget.away) _goAway(true);
   }
 
@@ -330,6 +337,15 @@ class _FollowCardState extends State<FollowCard> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // The steps stand above the header row, so unfolding them does
+              // not push the End button up out of thumb reach
+              if (_steps)
+                _Steps(
+                  catalog: widget.catalog,
+                  journey: widget.journey,
+                  live: widget.live,
+                  progress: progress,
+                ),
               Row(
                 children: [
                   Expanded(
@@ -371,15 +387,11 @@ class _FollowCardState extends State<FollowCard> {
                           onPressed: widget.onEnd,
                           child: Text(txt.endFollow),
                         )
-                      : TextButton(
-                          onPressed: _end,
-                          child: Text(txt.endFollow),
-                        ),
+                      : TextButton(onPressed: _end, child: Text(txt.endFollow)),
                 ],
               ),
               if (!done &&
-                  ((progress?.astray ?? false) ||
-                      (progress?.passed ?? false)))
+                  ((progress?.astray ?? false) || (progress?.passed ?? false)))
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(
@@ -389,14 +401,37 @@ class _FollowCardState extends State<FollowCard> {
                 ),
               if (!done &&
                   widget.updatedAt != null &&
-                  clock.now().millisecondsSinceEpoch ~/ 1000 -
-                          widget.updatedAt! <
-                      _updatedSaidS)
+                  widget.updatedAt != _seenUpdate)
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(
-                    txt.journeyUpdated,
-                    style: const TextStyle(color: Colors.green, fontSize: 12),
+                  child: InkWell(
+                    onTap: () => setState(() => _seenUpdate = widget.updatedAt),
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.green.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.update,
+                            size: 16,
+                            color: Colors.green,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            txt.journeyUpdated,
+                            style: const TextStyle(color: Colors.green),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               if (!done && _caught.kind != CatchKind.ok)
@@ -410,13 +445,6 @@ class _FollowCardState extends State<FollowCard> {
                       ? txt.findAnother
                       : null,
                   onTap: () => widget.onSearch(_follower.progress.stage),
-                ),
-              if (_steps)
-                _Steps(
-                  catalog: widget.catalog,
-                  journey: widget.journey,
-                  live: widget.live,
-                  progress: progress,
                 ),
             ],
           ),
@@ -544,7 +572,7 @@ _Said _say(Catalog catalog, Journey journey, Live live, Progress progress) {
       ? (when == null ? null : txt.dueIn(countdown(when.t)))
       : [
           txt.toGo(_distance(progress.left)),
-          if (walkArr != null) clockTime(walkArr),
+          if (walkArr != null) stampTime(walkArr),
           if (when != null) countdown(when.t),
         ].join(' · ');
   return progress.passed
@@ -631,9 +659,6 @@ class _Steps extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.only(top: 8),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: hair)),
-      ),
       constraints: const BoxConstraints(maxHeight: _stepsMaxHeight),
       child: ListView(
         shrinkWrap: true,
@@ -658,7 +683,7 @@ class _Steps extends StatelessWidget {
                     SizedBox(
                       width: _clockWidth,
                       child: Text(
-                        '${clockTime(row.dep)} - ${clockTime(row.arr)}',
+                        '${stampTime(row.dep)} - ${stampTime(row.arr)}',
                         style: theme.textTheme.bodySmall,
                       ),
                     ),

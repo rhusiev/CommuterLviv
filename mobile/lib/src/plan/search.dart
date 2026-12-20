@@ -126,9 +126,16 @@ List<PJourney> planJourneys({
       hurryCap,
       walked ?? double.infinity,
     );
-    final extra = [...more, ...hurried];
-    if (closeWays) extra.addAll(scan.close(access, now, [...found, ...extra]));
-    final backed = scan.backed([...found, ...extra]);
+    final further = closeWays
+        ? scan.close(access, now, [...found, ...more, ...hurried])
+        : const <(PJourney, List<(int, int, double)>)>[];
+    // in this order: `rank` breaks ties by it
+    final backed = scan.backed([
+      ...found,
+      ...scan.reboarded(access, now, more),
+      ...hurried,
+      ...scan.reboarded(access, now, further),
+    ]);
     final withWalk = [...backed, ..._onlyWalking(walked, now)];
     final ranked = ranking.rank(withWalk, keep, walked, closeWays: closeWays);
     if (quiet || ranked.any((j) => j.rides > 0) || true) {

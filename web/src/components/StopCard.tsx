@@ -19,6 +19,8 @@ export function StopCard({
   watching,
   onToggle,
   onRoute,
+  onFromHere,
+  onToHere,
   onClose,
   lowFloor = false,
 }: {
@@ -30,8 +32,11 @@ export function StopCard({
   /** The routes picked, by id */
   watching: Set<string>;
   onToggle: (id: string) => void;
-  /** The line, from a chip's `›` */
+  /** The line, from a chip's body */
   onRoute: (i: number) => void;
+  /** Plan from this stop, or to it */
+  onFromHere?: () => void;
+  onToHere?: () => void;
   onClose: () => void;
   /** Mark the vehicles the feed calls low floor */
   lowFloor?: boolean;
@@ -43,18 +48,17 @@ export function StopCard({
 
   return (
     <div className="panel pointer-events-auto p-3">
-      <div className="flex items-start gap-2">
+      <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          {/* The code in brackets, as every other place names the stop */}
+          {/* The code named as a code, as every other place names the stop */}
           <div className="flex items-baseline gap-1.5">
             <h3 className="truncate font-medium text-slate-100">{name}</h3>
             {code && (
-              <span title={t.stopCode} className="shrink-0 text-sm text-slate-500">
-                ({code})
+              <span className="shrink-0 text-sm text-slate-400">
+                {t.stopCode} {code}
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-500">{t.routeCount(s.routes.length)}</p>
         </div>
         {/* An icon rather than a word, whose length would change on tap and
             shift the ✕ beside it */}
@@ -63,10 +67,10 @@ export function StopCard({
           aria-pressed={pinned}
           aria-label={pinned ? t.unpin : t.pin}
           title={pinned ? t.unpin : t.pin}
-          className={`rounded-control p-1.5 transition-colors ${
+          className={`flex size-11 shrink-0 items-center justify-center rounded-control transition-colors ${
             pinned
               ? "bg-accent/15 text-accent"
-              : "bg-raised/70 text-slate-400 hover:text-slate-200"
+              : "text-slate-400 hover:bg-raised/70 hover:text-slate-200"
           }`}
         >
           <Icon name="pin" filled={pinned} />
@@ -74,11 +78,28 @@ export function StopCard({
         <Close onClick={onClose} />
       </div>
 
+      {(onFromHere || onToHere) && (
+        <div className="mt-1 flex gap-1">
+          {onFromHere && (
+            <button onClick={onFromHere} className="btn-quiet flex items-center gap-1 px-2 text-xs">
+              <Icon name="origin" className="size-3.5" />
+              {t.fromHere}
+            </button>
+          )}
+          {onToHere && (
+            <button onClick={onToHere} className="btn-quiet flex items-center gap-1 px-2 text-xs">
+              <Icon name="destination" className="size-3.5" />
+              {t.toHere}
+            </button>
+          )}
+        </div>
+      )}
+
       {due.length === 0 ? (
-        <p className="mt-2 text-xs text-slate-500">{t.nothingDue}</p>
+        <p className="mt-2 text-xs text-slate-400">{t.nothingDue}</p>
       ) : (
         <>
-          <h4 className="mt-3 text-xs uppercase tracking-wide text-slate-500">{t.dueNext}</h4>
+          <h4 className="mt-3 text-xs uppercase tracking-wide text-slate-400">{t.dueNext}</h4>
           <ul className="mt-1 flex flex-wrap gap-1">
           {due.map((a) => {
             const r = catalog.routes[a.route]!;
@@ -100,7 +121,7 @@ export function StopCard({
       )}
       <Doubts catalog={catalog} due={due} />
 
-      <h4 className="mt-3 text-xs uppercase tracking-wide text-slate-500">{t.callsHere}</h4>
+      <h4 className="mt-3 text-xs uppercase tracking-wide text-slate-400">{t.callsHere}</h4>
       <div className="mt-1 flex flex-wrap gap-1">
         {s.routes.map((i) => {
           const r = catalog.routes[i];

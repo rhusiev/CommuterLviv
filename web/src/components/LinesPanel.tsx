@@ -28,7 +28,7 @@ type BrowseProps = {
   onToggle: (id: string) => void;
   /** Watches every route in the catalog, or none, as no saved set */
   onPick: (all: boolean) => void;
-  /** The line, from a chip's `›` or a recently opened row */
+  /** The line, from a chip's body or a recently opened row */
   onOpen: (i: number) => void;
   /** Route ids, latest first */
   recent: string[];
@@ -82,15 +82,21 @@ export function LinesBrowse(p: BrowseProps) {
         <Narrow on={near !== null} onClick={toggleNear} icon="locate">
           {t.nearLines}
         </Narrow>
-        <Narrow on={onlyWatched} onClick={() => setOnlyWatched((on) => !on)} icon="check">
+        {/* The tick is the on state, so it is there only while on */}
+        <Narrow on={onlyWatched} onClick={() => setOnlyWatched((on) => !on)} icon={onlyWatched ? "check" : null}>
           {t.onlyWatched}
         </Narrow>
       </div>
-      {why && <p className="text-xs text-slate-500">{why}</p>}
-      {onlyWatched && p.picked.size === 0 && <p className="text-xs text-slate-500">{t.noneWatched}</p>}
+      {why && <p className="text-xs text-slate-400">{why}</p>}
+      {onlyWatched && p.picked.size === 0 && <p className="text-xs text-slate-400">{t.noneWatchedFiltered}</p>}
+      {query.trim() !== "" &&
+        recent.length === 0 &&
+        groups.every(([, routes]) => routes.length === 0) && (
+          <p className="text-xs text-slate-400">{t.noLinesMatch}</p>
+        )}
       {recent.length > 0 && (
         <section>
-          <h2 className="text-xs text-slate-500">{t.recentLines}</h2>
+          <h2 className="text-xs text-slate-400">{t.recentLines}</h2>
           <div className="mt-1 flex flex-wrap gap-1">
             {recent.map((i) => {
               const r = p.catalog.routes[i]!;
@@ -134,18 +140,18 @@ function Narrow({
 }: {
   on: boolean;
   onClick: () => void;
-  icon: IconName;
+  icon: IconName | null;
   children: React.ReactNode;
 }) {
   return (
     <button
       aria-pressed={on}
       onClick={onClick}
-      className={`flex items-center gap-1 rounded-full px-3 py-1 text-sm ring-1 transition-colors ${
+      className={`flex h-11 items-center gap-1 rounded-full px-3 text-sm ring-1 transition-colors ${
         on ? "text-accent ring-accent/60" : "text-slate-400 ring-hair hover:text-slate-200"
       }`}
     >
-      <Icon name={icon} className="size-4" />
+      {icon && <Icon name={icon} className="size-4" />}
       {children}
     </button>
   );
@@ -182,13 +188,17 @@ function Toolbar(p: BrowseProps) {
           aria-checked={n === 0 ? false : n === total ? true : "mixed"}
           title={n === 0 ? t.watchAll : t.watchNone}
           onClick={() => p.onPick(n === 0)}
-          className={`flex size-5 shrink-0 items-center justify-center rounded border-2 ${
-            n === 0 ? "border-slate-500 hover:border-slate-300" : "border-accent bg-accent text-plate"
-          }`}
+          className="flex size-11 shrink-0 items-center justify-center"
         >
-          {n > 0 && <Icon name={n === total ? "check" : "minus"} className="size-3.5" />}
+          <span
+            className={`flex size-5 items-center justify-center rounded border-2 ${
+              n === 0 ? "border-slate-500 hover:border-slate-300" : "border-accent bg-accent text-plate"
+            }`}
+          >
+            {n > 0 && <Icon name={n === total ? "check" : "minus"} className="size-3.5" />}
+          </span>
         </button>
-        <span className="min-w-0 flex-1 truncate text-sm text-slate-200">{t.onMapOf(n, total)}</span>
+        <span className="min-w-0 flex-1 text-sm leading-tight text-slate-200">{t.onMapOf(n, total)}</span>
         {p.sets.length > 0 && (
           <select
             value={current?.id ?? ""}
@@ -197,7 +207,7 @@ function Toolbar(p: BrowseProps) {
               if (s) p.onActivate(s);
             }}
             aria-label={t.setsMenu}
-            className="field max-w-32 py-1 text-sm"
+            className="field max-w-28 shrink-0 py-1 text-sm"
           >
             {current === undefined && (
               <option value="" disabled>
@@ -283,9 +293,9 @@ function RouteGrid({
     <div data-chips className="mt-2 min-h-0 space-y-2 overflow-y-auto">
       {groups.map(([type, routes]) => (
         <div key={type}>
-          <h3 className="mb-1 text-xs text-slate-500">{t.kinds[type] ?? type}</h3>
+          <h3 className="mb-1 text-xs text-slate-400">{t.kinds[type] ?? type}</h3>
           {/* Columns, so a chip wider than the rest does not shift the ones after it */}
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-1">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(8.25rem,1fr))] gap-1">
             {routes.map(([r, i]) => (
               <RouteChip
                 key={r.id}
@@ -333,8 +343,8 @@ export function LineView(p: LineProps) {
 
   return (
     <div className="flex h-full flex-col gap-2 overflow-hidden">
-      <div className="flex items-center gap-2">
-        <button onClick={p.onBack} title={t.back} aria-label={t.back} className="-m-2 p-2 text-slate-400 hover:text-slate-200">
+      <div className="flex items-center gap-0">
+        <button onClick={p.onBack} title={t.back} aria-label={t.back} className="-mx-2 flex size-11 shrink-0 items-center justify-center rounded-control text-slate-400 hover:bg-raised/70 hover:text-slate-200">
           <Icon name="left" />
         </button>
         {/* Folded, the title opens it again, as a folded journey's strip does */}
@@ -352,7 +362,7 @@ export function LineView(p: LineProps) {
           onClick={() => p.onFold(!p.folded)}
           title={p.folded ? t.showStops : t.hideStops}
           aria-expanded={!p.folded}
-          className="btn-quiet px-2"
+          className="flex size-11 shrink-0 items-center justify-center rounded-control text-slate-400 hover:bg-raised/70 hover:text-slate-200"
         >
           <Icon name={p.folded ? "down" : "up"} className="size-4" />
         </button>
@@ -417,14 +427,21 @@ function LineBody(
             onClick={() => p.onWay((p.way + 1) % p.ways.length)}
             disabled={p.ways.length < 2}
             title={t.otherWay}
-            className="min-w-0 flex-1 truncate rounded-full bg-raised/70 px-3 py-1 text-left text-sm text-slate-200 enabled:hover:bg-raised"
+            aria-label={t.otherWay}
+            className="flex h-11 min-w-0 flex-1 items-center truncate rounded-full bg-raised/70 px-3 text-left text-sm text-slate-200 enabled:hover:bg-raised"
           >
-            → {p.catalog.stops[last]!.name}
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Icon name="swap" className="size-4 shrink-0" />
+              <span className="min-w-0 truncate">→ {p.catalog.stops[last]!.name}</span>
+            </span>
           </button>
         )}
       </div>
-      {p.ways.length > 0 && rows.length === 0 && <p className="text-xs text-slate-500">{t.noLineStops}</p>}
-      {rows.length > 0 && <p className="px-1 text-xs text-slate-500">{t.nextAtStop}</p>}
+      {p.ways.length > 0 && rows.length === 0 && <p className="text-xs text-slate-400">{t.noLineStops}</p>}
+      {rows.length > 0 && <p className="px-1 text-xs text-slate-400">{t.nextAtStop}</p>}
+      {rows.length > 0 && rows.every((r) => !r.next) && (
+        <p className="px-1 text-xs text-slate-400">{t.noMoreToday}</p>
+      )}
       <ol className="min-h-0 flex-1 overflow-y-auto">
         {rows.map(({ stop, next, vehs }) => (
           <li key={stop}>
@@ -443,7 +460,7 @@ function LineBody(
               {next && (
                 <span
                   title={next.planned ? t.planned : undefined}
-                  className={`text-xs tabular-nums ${next.planned ? "text-slate-500" : "text-slate-300"}`}
+                  className={`text-xs tabular-nums ${next.planned ? "text-slate-400" : "text-slate-300"}`}
                 >
                   {countdown(next.t, now)}
                 </span>

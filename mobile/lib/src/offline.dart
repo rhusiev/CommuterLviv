@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
 import 'api.dart';
+import 'plan/bundle.dart' show plannerVersion;
 
 /// What `Planner.departures` does, from the bundle: the timetable's
 /// departures of [route] from [stop] (feed ids) on the service day [midnight]
@@ -88,7 +89,9 @@ class OfflineStore {
     try {
       final held = jsonDecode(_file.readAsStringSync()) as Map<String, dynamic>;
       final planner = held['planner'];
-      if (held['v'] != 2 || planner is! Map || planner['v'] != 1) return null;
+      if (held['v'] != 2 || planner is! Map || planner['v'] != plannerVersion) {
+        return null;
+      }
       return held;
     } on Exception {
       return null;

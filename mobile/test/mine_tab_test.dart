@@ -151,6 +151,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text(txt.unpin));
     await tester.pumpAndSettle();
+    // Unpinning asks first, as on the web, and the dialog names the stop
+    expect(find.text('Opera'), findsWidgets);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text(txt.unpin),
+      ),
+    );
+    await tester.pumpAndSettle();
     expect(heard.pins, isEmpty);
   });
 
@@ -244,7 +253,7 @@ void main() {
     await _open(tester, txt.minePlaces);
 
     expect(find.text(txt.nearStop('Opera')), findsOneWidget);
-    expect(find.text('49.8000, 24.0000'), findsOneWidget);
+    expect(find.text(txt.pointOnMap), findsOneWidget);
   });
 
   testWidgets('a tap shows the place', (tester) async {

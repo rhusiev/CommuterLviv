@@ -76,6 +76,10 @@ export interface Journey {
   backups: Backup[][];
   /** Its first ride is caught only by hurrying to it */
   hurry: boolean;
+  /** When its first vehicle left the stop it was found boarding at, where
+   * `Profile.reboarded` moved it to a stop nearer the origin. `rank` judges
+   * near ties by it */
+  tiedAt?: number;
 }
 
 export const makeJourney = (legs: Leg[], backups: Backup[][] = [], hurry = false): Journey => ({
@@ -94,6 +98,10 @@ export function journeyBoards(j: Journey): number | null {
   for (const leg of j.legs) if (leg.kind === "ride") return leg.dep;
   return null;
 }
+
+/** When the first ride leaves for judging a near tie (`isNear`): from the stop
+ * it was found boarding at (`tiedAt`). Mirrors `Journey.tied` */
+export const journeyTied = (j: Journey): number | null => j.tiedAt ?? journeyBoards(j);
 
 export const journeyWalking = (j: Journey): number =>
   j.legs.reduce((s, l) => (l.kind === "walk" ? s + (l.arr - l.dep) : s), 0);

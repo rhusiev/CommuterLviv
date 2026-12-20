@@ -41,6 +41,9 @@ class Strings {
     required this.nearLines,
     required this.nothingNearLines,
     required this.noneWatched,
+    required this.noneWatchedFiltered,
+    required this.noLinesMatch,
+    required this.noMoreToday,
     required this.recentLines,
     required this.otherWay,
     required this.noLineStops,
@@ -90,6 +93,7 @@ class Strings {
     required this.nearMe,
     required this.nothingNear,
     required this.nothingFound,
+    required this.noStopFound,
     required this.traffic,
     required this.trafficHint,
     required this.everyLineHint,
@@ -150,12 +154,15 @@ class Strings {
     required this.onIt,
     required this.onItHint,
     required this.aboard,
+    required this.done,
+    required this.editEnds,
     required this.now,
     required this.oneMinute,
     required this.plan,
     required this.from,
     required this.to,
     required this.tapMap,
+    required this.pointOnMap,
     required this.useHere,
     required this.hereAt,
     required this.swap,
@@ -206,6 +213,7 @@ class Strings {
     required this.backupsWhy,
     required this.noBackup,
     required this.moreBackups,
+    required this.moreActions,
     required this.scheduleWhy,
     required this.terminusPart,
     required this.terminusWhy,
@@ -215,6 +223,12 @@ class Strings {
     required this.followHint,
     required this.endFollow,
     required this.endFollowing,
+    required this.followLaterTitle,
+    required this.followLaterBody,
+    required this.noTimetable,
+    required this.filtersAll,
+    required this.leftOutCount,
+    required this.savedForNextTime,
     required this.locating,
     required this.walkTo,
     required this.walkHome,
@@ -299,7 +313,7 @@ class Strings {
   final String mine;
 
   /// The routes, and one line of them open; "Lines" so it does not read as the
-  /// journey tab in Ukrainian, which spends "Маршрут" on a route
+  /// journey tab in Ukrainian, which is "Шлях" there too
   final String lines;
   final String onlyWatched;
   final String Function(int n, int of) onMapOf;
@@ -309,6 +323,9 @@ class Strings {
   final String nearLines;
   final String Function(int metres) nothingNearLines;
   final String noneWatched;
+  final String noneWatchedFiltered;
+  final String noLinesMatch;
+  final String noMoreToday;
   final String recentLines;
   final String otherWay;
   final String noLineStops;
@@ -382,6 +399,7 @@ class Strings {
   final String nearMe;
   final String nothingNear;
   final String nothingFound;
+  final String noStopFound;
   final String traffic;
   final String trafficHint;
   final String everyLineHint;
@@ -453,12 +471,15 @@ class Strings {
   final String onIt;
   final String onItHint;
   final String aboard;
+  final String done;
+  final String editEnds;
   final String now;
   final String oneMinute;
   final String plan;
   final String from;
   final String to;
   final String tapMap;
+  final String pointOnMap;
   final String useHere;
   final String Function(String time) hereAt;
   final String swap;
@@ -504,10 +525,10 @@ class Strings {
   final String showJourney;
   final String showLine;
 
-  /// What the `›` of a route chip is called for [route], read out by a screen reader.
+  /// What the body of a route chip is called for [route], read out by a screen reader.
   final String Function(String route) lineOf;
-  final String watchRoute;
-  final String unwatchRoute;
+  final String Function(String route) watchRoute;
+  final String Function(String route) unwatchRoute;
   final String searchAgain;
   final String today;
   final String tomorrow;
@@ -515,6 +536,7 @@ class Strings {
   final String backupsWhy;
   final String noBackup;
   final String Function(int more) moreBackups;
+  final String moreActions;
   final String scheduleWhy;
   final String terminusPart;
   final String terminusWhy;
@@ -524,6 +546,12 @@ class Strings {
   final String followHint;
   final String endFollow;
   final String endFollowing;
+  final String followLaterTitle;
+  final String followLaterBody;
+  final String noTimetable;
+  final String filtersAll;
+  final String Function(int n) leftOutCount;
+  final String savedForNextTime;
   final String locating;
   final String Function(String stop) walkTo;
   final String walkHome;
@@ -651,7 +679,11 @@ const _en = Strings(
   setsMenu: 'Sets',
   nearLines: 'Near me',
   nothingNearLines: _enNothingNearLines,
-  noneWatched: 'Nothing watched yet. Tap a line to watch it.',
+  noneWatched: 'Nothing watched yet. Tap the eye beside a line to watch it.',
+  noneWatchedFiltered:
+      'Nothing watched yet. Turn off Watched only to pick a line.',
+  noLinesMatch: 'No lines match that filter',
+  noMoreToday: 'No more vehicles today',
   recentLines: 'Opened lately',
   otherWay: 'The other direction',
   noLineStops: 'The stops of this line are not known',
@@ -710,6 +742,7 @@ const _en = Strings(
   nearMe: 'Stops near me',
   nothingNear: 'No stop within 2 km of where you are',
   nothingFound: 'No stop or place by that name',
+  noStopFound: 'No stop by that name',
   traffic: 'Traffic',
   trafficHint: 'Only on streets where enough trams and buses ran lately',
   everyLineHint: 'Draw every line, not only the lines watched',
@@ -731,10 +764,9 @@ const _en = Strings(
   lastDeparture: _enLast,
   everyMinutes: _enEvery,
   lineHoursHint: 'By the timetable, from the first stop in this direction',
-  nextAtStop:
-      'Next vehicle at each stop — times need not run in order, as they are for different vehicles',
+  nextAtStop: 'Next vehicle at each stop — times need not run in order, as they are for different vehicles',
   leftOut: _enLeftOut,
-  departAt: 'Leave at',
+  departAt: 'Leave',
   preferBy: 'Order',
   quietPart: 'Line unseen',
   saveHere: 'Save',
@@ -743,7 +775,8 @@ const _en = Strings(
   use: 'Use',
   sets: 'Sets',
   activeSet: 'Active',
-  noSets: 'No sets yet. Watch some lines and save them as a set in the Lines tab.',
+  noSets:
+      'No sets yet. Watch some lines and save them as a set in the Lines tab.',
   pin: 'Pin',
   unpin: 'Unpin',
   callsHere: 'Every line here',
@@ -773,6 +806,7 @@ const _en = Strings(
   from: 'From',
   to: 'To',
   tapMap: 'Tap the map',
+  pointOnMap: 'Point on the map',
   useHere: 'Where I am',
   hereAt: _enHereAt,
   swap: 'Swap',
@@ -794,8 +828,8 @@ const _en = Strings(
   chooseOnMap: 'Choose on the map',
   hidePanel: 'Hide, keeping the journey on the map',
   showPanel: 'Show the journey',
-  leaveOn: 'Leave on',
-  paces: 'Walking and hurrying',
+  leaveOn: 'Leave',
+  paces: 'Pace and timetable',
   pacesNow: _enPacesNow,
   walkSpeed: 'Walking speed',
   walkSpeedHint: 'Your pace on flat ground; hills are taken into account',
@@ -816,8 +850,8 @@ const _en = Strings(
   showJourney: 'Show this journey on the map',
   showLine: 'Show this line',
   lineOf: _enLineOf,
-  watchRoute: 'Watch on the map',
-  unwatchRoute: 'Stop watching',
+  watchRoute: _enWatchRoute,
+  unwatchRoute: _enUnwatchRoute,
   searchAgain: 'That search is no longer held; search again',
   today: 'Today',
   tomorrow: 'Tomorrow',
@@ -825,6 +859,7 @@ const _en = Strings(
   backupsWhy: 'Later journeys from the same stop if you miss a ride, leaving within 45 minutes of it. Outlined: a vehicle already in your plan.',
   noBackup: 'None within 45 minutes',
   moreBackups: _enMoreBackups,
+  moreActions: 'More actions',
   scheduleWhy:
       'No vehicle tracked for this ride yet - the time is from the timetable',
   terminusPart: 'Next trip',
@@ -836,10 +871,16 @@ const _en = Strings(
       'Says what to do next as you travel. Following keeps your position on this device unless journey updates are on; '
       'showing other journeys or turning journey updates on sends it to the service.',
   endFollow: 'End',
+  followLaterTitle: 'This journey starts later',
+  followLaterBody: 'Following now starts walking today. Follow anyway, or come back nearer the departure.',
+  noTimetable: 'No timetable',
+  filtersAll: 'All',
+  leftOutCount: _enLeftOutCount,
+  savedForNextTime: 'Saved for next time',
   endFollowing: 'End following?',
   locating: 'Finding where you are',
   walkTo: _enWalkTo,
-  walkHome: 'Walk to the door',
+  walkHome: 'Walk to the destination',
   waitAt: _enWaitAt,
   showSteps: 'Show every step of the journey',
   hideSteps: 'Hide the steps',
@@ -900,6 +941,8 @@ const _en = Strings(
   onIt: "I'm on it",
   onItHint: 'Plan a journey starting on board this vehicle',
   aboard: 'On board',
+  done: 'Done',
+  editEnds: 'Edit',
   now: 'Now',
   oneMinute: '1 min',
   minutes: _enMinutes,
@@ -915,7 +958,7 @@ String _enMapOnDevice(String size) => 'Map on this device: $size';
 String _enNothingNearLines(int metres) =>
     'No stop within $metres m of where you are';
 String _enWalkLeg(int m) => 'Walk $m min';
-String _enHereAt(String time) => 'Where I was at $time';
+String _enHereAt(String time) => 'My location at $time';
 String _enLiveAsOf(String time) => 'Live as of $time';
 String _enDoubtStuck(String route) => '$route has stood still for over 5 min';
 String _enDoubtSilent(String route) =>
@@ -953,6 +996,8 @@ String _enPacesNow(double walk, double? hurry) =>
 String _enHurryAt(String pace) => 'Hurry: $pace';
 String _enAlsoOption(int n) => 'Option $n';
 String _enLineOf(String route) => 'Line $route';
+String _enWatchRoute(String route) => 'Watch $route on the map';
+String _enUnwatchRoute(String route) => 'Stop watching $route';
 String _enUnreachable(String server) => 'Could not reach $server';
 String _enWalkTo(String stop) => 'Walk to $stop';
 String _enWaitAt(String stop) => 'Wait at $stop';
@@ -963,6 +1008,8 @@ String _enHurryNow(String route, String left) =>
     'Hurry: $route leaves in $left';
 String _enHurryAhead(String route, String stop) =>
     '$route at $stop is caught only by hurrying';
+String _enLeftOutCount(int n) => '$n left out';
+
 String _enMissedRide(String route, String stop) =>
     '$route at $stop will be missed';
 String _enToGo(String distance) => '$distance to go';
@@ -998,7 +1045,10 @@ const _uk = Strings(
   setsMenu: 'Набори',
   nearLines: 'Поруч',
   nothingNearLines: _ukNothingNearLines,
-  noneWatched: 'Поки нічого не відстежується. Торкніться лінії, щоб відстежувати її.',
+  noneWatched: 'Поки нічого не відстежується. Торкніться ока біля лінії, щоб стежити за нею.',
+  noneWatchedFiltered: 'Поки нічого не відстежується. Вимкніть «Лише відстежувані», щоб обрати лінію.',
+  noLinesMatch: 'Жодна лінія не відповідає цьому фільтру',
+  noMoreToday: 'Сьогодні більше немає транспорту',
   recentLines: 'Нещодавно відкриті',
   otherWay: 'Інший напрямок',
   noLineStops: 'Зупинки цієї лінії невідомі',
@@ -1035,14 +1085,14 @@ const _uk = Strings(
   delete: 'Видалити',
   places: 'Збережені місця',
   savePlace: 'Зберегти це місце',
-  getHere: 'Маршрут сюди',
+  getHere: 'Шлях сюди',
   namePlace: 'Назва місця',
   thisPlace: 'Це місце',
   savePlaceAs: 'Зберегти це місце...',
   placeNameTaken: 'Місце з такою назвою вже збережено',
   replace: 'Замінити',
-  toHere: 'Маршрут сюди',
-  fromHere: 'Маршрут звідси',
+  toHere: 'Шлях сюди',
+  fromHere: 'Шлях звідси',
   nearHere: 'Зупинки поблизу',
   nearStop: _ukNearStop,
   nothingNearHere: 'Немає зупинки ближче ніж за 2 км звідси',
@@ -1057,6 +1107,7 @@ const _uk = Strings(
   nearMe: 'Зупинки поруч',
   nothingNear: 'Немає зупинки ближче ніж за 2 км',
   nothingFound: 'Немає зупинки чи місця з такою назвою',
+  noStopFound: 'Немає зупинки з такою назвою',
   traffic: 'Затори',
   trafficHint: 'Лише на вулицях, де останнім часом проїхало досить транспорту',
   everyLineHint: 'Малювати всі лінії, не лише ті, що відстежуються',
@@ -1078,10 +1129,9 @@ const _uk = Strings(
   lastDeparture: _ukLast,
   everyMinutes: _ukEvery,
   lineHoursHint: 'За розкладом, від першої зупинки в цей бік',
-  nextAtStop:
-      'Наступний транспорт на кожній зупинці — час може йти не по порядку, бо це різні машини',
+  nextAtStop: 'Наступний транспорт на кожній зупинці — час може йти не по порядку, бо це різні машини',
   leftOut: _ukLeftOut,
-  departAt: 'Виїзд о',
+  departAt: 'Виїзд',
   preferBy: 'Порядок',
   quietPart: 'Лінії не видно',
   saveHere: 'Зберегти',
@@ -1090,8 +1140,7 @@ const _uk = Strings(
   use: 'Використати',
   sets: 'Набори',
   activeSet: 'Активний',
-  noSets:
-      'Наборів ще немає. Відстежуйте кілька ліній і збережіть їх як набір у вкладці Лінії',
+  noSets: 'Наборів ще немає. Відстежуйте кілька ліній і збережіть їх як набір у вкладці Лінії',
   pin: 'Закріпити',
   unpin: 'Відкріпити',
   callsHere: 'Усі лінії тут',
@@ -1117,10 +1166,11 @@ const _uk = Strings(
       'можуть бути неповні або неточні',
   plannerPreparing:
       'Планувальник поїздок готується - спробуйте за кілька хвилин',
-  plan: 'Поїздка',
+  plan: 'Шлях',
   from: 'Звідки',
   to: 'Куди',
   tapMap: 'Торкніться мапи',
+  pointOnMap: 'Точка на мапі',
   useHere: 'Де я',
   hereAt: _ukHereAt,
   swap: 'Поміняти',
@@ -1128,7 +1178,8 @@ const _uk = Strings(
   searching: 'Шукаємо шлях',
   noJourney: 'Шляху не знайдено',
   alreadyThere: 'Ви вже там',
-  searchHint: "Введіть назву зупинки чи місця або торкніться прицілу для зупинок поруч",
+  searchHint:
+      "Введіть назву зупинки чи місця або торкніться прицілу для зупинок поруч",
   report: 'Щось не так? Повідомити',
   reportNote:
       "Що не так? Необов'язково. Разом із цим надсилається пошук і живі дані, "
@@ -1140,10 +1191,10 @@ const _uk = Strings(
   prefer: _ukPrefer,
   schedulePart: 'За розкладом',
   chooseOnMap: 'Вибрати на мапі',
-  hidePanel: 'Сховати, лишивши маршрут на мапі',
-  showPanel: 'Показати маршрут',
+  hidePanel: 'Сховати, лишивши шлях на мапі',
+  showPanel: 'Показати шлях',
   leaveOn: 'Виїзд',
-  paces: 'Ходьба і поспіх',
+  paces: 'Швидкість і розклад',
   pacesNow: _ukPacesNow,
   walkSpeed: 'Швидкість ходьби',
   walkSpeedHint: 'По рівному - схили враховано',
@@ -1164,8 +1215,8 @@ const _uk = Strings(
   showJourney: 'Показати цей шлях на мапі',
   showLine: 'Показати лінію',
   lineOf: _ukLineOf,
-  watchRoute: 'Стежити на мапі',
-  unwatchRoute: 'Не стежити',
+  watchRoute: _ukWatchRoute,
+  unwatchRoute: _ukUnwatchRoute,
   searchAgain: 'Цей пошук уже не збережено; шукайте знову',
   today: 'Сьогодні',
   tomorrow: 'Завтра',
@@ -1173,6 +1224,7 @@ const _uk = Strings(
   backupsWhy: 'Пізніші шляхи з тієї ж зупинки, якщо ви пропустили рейс, що вирушають протягом 45 хвилин після нього. У рамці - транспорт, який уже є у вашому плані.',
   noBackup: 'Жодного за 45 хвилин',
   moreBackups: _ukMoreBackups,
+  moreActions: 'Більше дій',
   scheduleWhy:
       'Для цієї поїздки ще не відстежується транспорт - час із розкладу',
   terminusPart: 'Наступний рейс',
@@ -1184,6 +1236,12 @@ const _uk = Strings(
       'Підказує, що робити далі, поки ви в дорозі. Супровід тримає ваше '
       'місце лише на цьому пристрої, якщо не увімкнено оновлення шляху; показ інших шляхів і ввімкнення оновлення надсилають його службі.',
   endFollow: 'Завершити',
+  followLaterTitle: 'Цей шлях починається пізніше',
+  followLaterBody: 'Супроводження зараз одразу почне рух сьогодні. Продовжити чи повернутися ближче до відправлення?',
+  noTimetable: 'Без розкладу',
+  filtersAll: 'Усі',
+  leftOutCount: _ukLeftOutCount,
+  savedForNextTime: 'Збережено на наступний раз',
   endFollowing: 'Завершити супровід?',
   locating: 'Визначаємо, де ви',
   walkTo: _ukWalkTo,
@@ -1229,7 +1287,7 @@ const _uk = Strings(
   downloadingMap: 'Завантажуємо мапу…',
   guest: 'Гість',
   guestHint: 'Гість - нічого не синхронізується',
-  followChannel: 'Поїздка, яку супроводжують',
+  followChannel: 'Шлях, який супроводжують',
   alertChannel: 'Коли виходити',
   arrived: 'Ви на місці',
   metres: _ukMetres,
@@ -1247,6 +1305,8 @@ const _uk = Strings(
   onIt: 'Я в ньому',
   onItHint: 'Спланувати поїздку, починаючи в цьому транспорті',
   aboard: 'У транспорті',
+  done: 'Готово',
+  editEnds: 'Змінити',
   now: 'Зараз',
   oneMinute: '1 хв',
   minutes: _ukMinutes,
@@ -1299,6 +1359,8 @@ String _ukPacesNow(double walk, double? hurry) =>
 String _ukHurryAt(String pace) => 'Поспішіть: $pace';
 String _ukAlsoOption(int n) => 'Варіант $n';
 String _ukLineOf(String route) => 'Лінія $route';
+String _ukWatchRoute(String route) => 'Стежити за $route на мапі';
+String _ukUnwatchRoute(String route) => 'Не стежити за $route';
 String _ukUnreachable(String server) => 'Не вдалося зʼєднатися з $server';
 String _ukWalkTo(String stop) => 'Ідіть до зупинки $stop';
 String _ukWaitAt(String stop) => 'Чекайте на зупинці $stop';
@@ -1309,8 +1371,10 @@ String _ukHurryNow(String route, String left) =>
     'Поспішіть: $route відходить через $left';
 String _ukHurryAhead(String route, String stop) =>
     'На $route на зупинці $stop встигнете, лише якщо поспішите';
+String _ukLeftOutCount(int n) => 'Виключено: $n';
+
 String _ukMissedRide(String route, String stop) =>
-    'На $route на зупинці $stop не встигнете';
+    'на $route на зупинці $stop не встигнете';
 String _ukToGo(String distance) => 'Ще $distance';
 String _ukNearStop(String stop) => 'Біля зупинки $stop';
 String _ukMetres(int m) => '$m м';

@@ -7,6 +7,13 @@ import math
 # reaches the door at most this much after it is an option too, though the
 # other beats it - whichever comes first. Chosen, not derived
 NEAR_TIE = 300.0
+# s: a way leaving earlier than that is still a near tie when it reaches the
+# door at most SAME_DOOR after the option and leaves at most LONG_TIE before
+# it: the earlier bus there at the same time, the option's ride behind it
+# should it not come. Both chosen, not derived; LONG_TIE covers the report of
+# 2026-12-20, А51 leaving 310 s before Тр38, 15 s behind it at the door
+SAME_DOOR = 60.0
+LONG_TIE = 900.0
 # s: with close options asked for, a journey beaten by one at most this much
 # sooner at the door, riding no fewer times, is offered too. Chosen, not derived
 CLOSE_S = 300.0
@@ -33,9 +40,13 @@ def _listed(found):
 def _near(o, boards, arr):
     """Whether a way whose first ride leaves at `boards` and which reaches
     the door at `arr` is a near tie of journey `o`: leaving before its first
-    ride by at most NEAR_TIE and arriving at most NEAR_TIE after it. Should
-    `o`'s ride be late, it is the one to take."""
-    return o.boards - NEAR_TIE <= boards < o.boards and arr <= o.arr + NEAR_TIE
+    ride by at most NEAR_TIE and arriving at most NEAR_TIE after it, or by at
+    most LONG_TIE and arriving at most SAME_DOOR after it. Should `o`'s ride
+    be late, it is the one to take."""
+    if not boards < o.boards or arr > o.arr + NEAR_TIE:
+        return False
+    early = o.boards - boards
+    return early <= NEAR_TIE or early <= LONG_TIE and arr <= o.arr + SAME_DOOR
 
 
 def _close(o, j):
@@ -73,7 +84,7 @@ def _rank(found, keep, walked=None, close=False):
             continue
         if any(all(a <= b for a, b in zip(_score(o), _score(j))) and
                not ((o.timetable and not j.timetable) or
-                    (j.rides and o.rides and (_near(o, j.boards, j.arr) or
+                    (j.rides and o.rides and (_near(o, j.tied, j.arr) or
                                              close and _close(o, j))))
                for o in out):
             continue

@@ -8,10 +8,13 @@ export function SignIn({
   code,
   onIn,
   onBack,
+  note,
 }: {
   code: string | null;
   onIn: () => void;
   onBack?: () => void;
+  /** Word carried over the sign-out into this screen */
+  note?: string | null;
 }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -69,7 +72,7 @@ export function SignIn({
         </div>
 
         <label className="block">
-          <span className="text-xs uppercase tracking-wide text-slate-500">{t.username}</span>
+          <span className="text-xs uppercase tracking-wide text-slate-400">{t.username}</span>
           <input
             value={username}
             onChange={(e) => setUsername(e.target.value)}
@@ -83,7 +86,7 @@ export function SignIn({
         </label>
 
         <label className="block">
-          <span className="text-xs uppercase tracking-wide text-slate-500">{t.password}</span>
+          <span className="text-xs uppercase tracking-wide text-slate-400">{t.password}</span>
           <input
             type="password"
             value={password}
@@ -93,7 +96,7 @@ export function SignIn({
             required
             className="field mt-1"
           />
-          {joining && <span className="mt-1 block text-xs text-slate-500">{t.passwordHint}</span>}
+          {joining && <span className="mt-1 block text-xs text-slate-400">{t.passwordHint}</span>}
         </label>
 
         <label className="flex items-center gap-2 text-sm text-slate-300">
@@ -106,6 +109,7 @@ export function SignIn({
           {t.stayIn}
         </label>
 
+        {note && <p className="text-center text-sm text-slate-300">{note}</p>}
         {error && <p className="text-sm text-rose-400">{error}</p>}
 
         <button
@@ -120,6 +124,8 @@ export function SignIn({
           <button
             type="button"
             onClick={() => {
+              // An error belonged to the other form: leave it behind there
+              setError("");
               if (!joining) {
                 setSigningUp(true);
                 return;
@@ -131,7 +137,7 @@ export function SignIn({
                 location.reload();
               }
             }}
-            className="w-full text-sm text-slate-500 hover:text-slate-300"
+            className="w-full text-sm text-slate-400 hover:text-slate-300"
           >
             {joining ? t.haveAccount : t.wantAccount}
           </button>

@@ -9,7 +9,7 @@ import {
   GRACE,
   HURRY_WALK_M,
 } from "./scan";
-import { CLOSE_S, NEAR_TIE } from "./ranking";
+import { CLOSE_S, LONG_TIE, NEAR_TIE, SAME_DOOR } from "./ranking";
 import { DETOUR, FIRST_WALK, KEEP, LONGEST_WALK, ROUNDS, USUAL_KMH, WALK_CAPS } from "./search";
 import { TRANSFER_CAP } from "./transfers";
 
@@ -18,7 +18,7 @@ import { TRANSFER_CAP } from "./transfers";
 export const BUNDLE_VERSION = 2;
 /** The planner semantics the bundle's constants describe; a client plans from
  * a bundle only when it knows this version. */
-export const PLANNER_VERSION = 1;
+export const PLANNER_VERSION = 2;
 
 export interface BundleJson {
   v: number;
@@ -35,6 +35,8 @@ export interface BundleJson {
       grace: number;
       hurryWalkM: number;
       nearTie: number;
+      sameDoor: number;
+      longTie: number;
       closeS: number;
       detour: number;
       firstWalk: number;
@@ -72,6 +74,8 @@ export function checkPlanner(bundle: BundleJson): void {
   if (c.grace !== GRACE) fail("constant grace", c.grace, GRACE);
   if (c.hurryWalkM !== HURRY_WALK_M) fail("constant hurryWalkM", c.hurryWalkM, HURRY_WALK_M);
   if (c.nearTie !== NEAR_TIE) fail("constant nearTie", c.nearTie, NEAR_TIE);
+  if (c.sameDoor !== SAME_DOOR) fail("constant sameDoor", c.sameDoor, SAME_DOOR);
+  if (c.longTie !== LONG_TIE) fail("constant longTie", c.longTie, LONG_TIE);
   if (c.closeS !== CLOSE_S) fail("constant closeS", c.closeS, CLOSE_S);
   if (c.detour !== DETOUR) fail("constant detour", c.detour, DETOUR);
   if (c.firstWalk !== FIRST_WALK) fail("constant firstWalk", c.firstWalk, FIRST_WALK);

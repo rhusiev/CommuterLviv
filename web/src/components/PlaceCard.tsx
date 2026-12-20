@@ -30,7 +30,7 @@ export function PlaceCard({
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <h3 className="truncate font-medium text-slate-100">{place.name}</h3>
-          {under && <p className="truncate text-xs text-slate-500">{under}</p>}
+          {under && <p className="truncate text-xs text-slate-400">{under}</p>}
         </div>
         {/* As in the search: a saved place's star only says so */}
         {isSaved ? (

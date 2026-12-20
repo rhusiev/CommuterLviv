@@ -5,9 +5,8 @@ import { clock, countdown, nowS } from "../lib/eta";
 import type { Catch, Progress } from "../lib/follow";
 import { t } from "../lib/i18n";
 import { arrivalOf, current, leavingAt, liveRows, walkRest, type Row } from "../lib/legs";
-import { UPDATED_SAID_MS } from "../lib/refresh";
 import type { Live } from "../lib/live";
-import type { Arrival, Catalog, Journey } from "../lib/types";
+import type { Catalog, Journey } from "../lib/types";
 import { HurryPill } from "./HurryPill";
 import { Icon } from "./Icon";
 import { RouteBadge } from "./RouteBadge";
@@ -43,11 +42,14 @@ export function FollowCard({
   const [awake, setAwake] = useState(heldAwake);
   const [steps, setSteps] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
+  /** The route update already seen: the notice stays until tapped away, so
+   *  the bus changing under the rider is not missed in fifteen seconds */
+  const [seenUpdate, setSeenUpdate] = useState<number | null>(null);
   useAwake(awake && !done);
   return (
     <div className="panel pointer-events-auto p-3">
       {/* The buttons move under the step once it would be left too narrow to read */}
-      <div className="flex flex-wrap items-start gap-2">
+      <div className="flex flex-col gap-2">
         {/* A div, as a button may not hold the paragraphs of the step */}
         <div
           role="button"
@@ -61,7 +63,7 @@ export function FollowCard({
           aria-expanded={steps}
           aria-label={steps ? t.hideSteps : t.showSteps}
           title={steps ? t.hideSteps : t.showSteps}
-          className="flex min-w-40 flex-1 cursor-pointer items-start gap-1 text-sm"
+          className="flex w-full cursor-pointer items-start gap-1 text-sm"
         >
           <div className="min-w-0 flex-1">
             {progress === null ? (
@@ -69,12 +71,17 @@ export function FollowCard({
             ) : progress === "denied" ? (
               <p className="text-rose-300">{t.noFix.refused}</p>
             ) : (
-              <Step catalog={catalog} journey={journey} live={live} progress={progress} />
+              <Step catalog={catalog} journey={journey} progress={progress} />
             )}
           </div>
-          <Icon name={steps ? "up" : "down"} className="size-4 shrink-0 text-slate-500" />
+          <Icon name={steps ? "up" : "down"} className="size-4 shrink-0 text-slate-400" />
         </div>
-        <div className="ml-auto flex shrink-0 gap-2">
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            {progress !== null && progress !== "denied" && (
+              <DetailLine journey={journey} live={live} progress={progress} />
+            )}
+          </div>
           {canKeepAwake() && !done && (
             // A switch with its track, so it reads as a setting rather than a status
             <button
@@ -107,6 +114,9 @@ export function FollowCard({
           )}
         </div>
       </div>
+      {canKeepAwake() && !done && (
+        <p className="mt-1 text-xs text-slate-400">{t.keepAwakeHint}</p>
+      )}
       {confirmEnd && !done && (
         <div className="mt-2 flex items-center gap-2">
           <p className="flex-1 text-sm text-slate-300">{t.endFollowing}</p>
@@ -118,16 +128,18 @@ export function FollowCard({
           </button>
         </div>
       )}
-      {canKeepAwake() && !done && (
-        <p className="mt-1 text-xs text-slate-500">{t.keepAwakeHint}</p>
-      )}
       {!done && progress !== null && progress !== "denied" && (progress.astray || progress.passed) && (
         <button onClick={onRebuild} className="btn-quiet mt-1">
           {t.showJourneys}
         </button>
       )}
-      {!done && updatedAt !== null && nowS() * 1000 - updatedAt < UPDATED_SAID_MS && (
-        <p className="mt-1 text-xs text-emerald-300">{t.journeyUpdated}</p>
+      {!done && updatedAt !== null && updatedAt !== seenUpdate && (
+        <button
+          onClick={() => setSeenUpdate(updatedAt)}
+          className="mt-1 block text-left text-xs text-emerald-300"
+        >
+          {t.journeyUpdated}
+        </button>
       )}
       {caught.kind !== "ok" && !done && (
         <CatchLine catalog={catalog} journey={journey} caught={caught} onSearch={onSearch} />
@@ -213,6 +225,7 @@ function Steps({
     arrivals: live.arrivals,
   });
   const now = stage === null ? -1 : current(list, stage);
+  const today = new Date(nowS() * 1000).toDateString();
   return (
     <ol className="mt-2 max-h-64 space-y-0.5 overflow-y-auto border-t border-raised pt-2">
       {list.map((row, i) => (
@@ -220,11 +233,11 @@ function Steps({
           key={i}
           aria-current={i === now ? "step" : undefined}
           className={`flex items-center gap-2 rounded-md px-1 py-0.5 text-sm ${
-            i === now ? "bg-raised text-slate-100" : i < now ? "text-slate-500" : "text-slate-300"
+            i === now ? "bg-raised text-slate-100" : i < now ? "text-slate-400" : "text-slate-300"
           }`}
         >
-          <span className="w-24 shrink-0 text-xs tabular-nums text-slate-400">
-            {clock(row.dep)} - {clock(row.arr)}
+          <span className="w-36 shrink-0 text-xs tabular-nums text-slate-400">
+            {stamp(row.dep, today)} - {stamp(row.arr, today)}
           </span>
           <StepRow catalog={catalog} row={row} />
         </li>
@@ -252,7 +265,7 @@ function StepRow({ catalog, row }: { catalog: Catalog; row: Row }) {
       : (["walk", row.to < 0 ? t.walkHome : row.change ? t.changeAt(name(row.to)) : t.walkTo(name(row.to))] as const);
   return (
     <>
-      <Icon name={icon} className="size-4 shrink-0 text-slate-500" />
+      <Icon name={icon} className="size-4 shrink-0 text-slate-400" />
       <span className="min-w-0 truncate">{text}</span>
     </>
   );
@@ -261,12 +274,10 @@ function StepRow({ catalog, row }: { catalog: Catalog; row: Row }) {
 function Step({
   catalog,
   journey,
-  live,
   progress,
 }: {
   catalog: Catalog;
   journey: Journey;
-  live: Live;
   progress: Progress;
 }) {
   const { stage } = progress;
@@ -275,24 +286,16 @@ function Step({
   const route = leg.route === undefined ? undefined : catalog.routes[leg.route];
   const name = (i: number) => stopName(catalog, i);
   let head: string;
-  let when: Arrival | undefined;
-  let walkArr: number | undefined;
+  let stop: string;
   if (stage.kind === "walk") {
-    head = leg.b < 0 ? t.walkHome : t.walkTo(name(leg.b));
-    // When the metres left get there, at the pace the walk was planned at
-    walkArr = nowS() + walkRest(leg, progress.left);
+    stop = leg.b < 0 ? "" : name(leg.b);
+    head = leg.b < 0 ? t.walkHome : t.walkTo(stop);
   } else if (stage.kind === "wait") {
-    // The planned vehicle on its current trip, or the route's next one
-    head = t.waitAt(name(leg.a));
-    when = leavingAt(live.arrivals[String(leg.a)] ?? [], leg.route, leg.veh ?? null, nowS());
+    stop = name(leg.a);
+    head = t.waitAt(stop);
   } else {
-    // Only the vehicle ridden says when it gets there; another of its route
-    // could be the one ahead
-    head = progress.soon ? t.offSoon(name(leg.b)) : t.offAt(name(leg.b));
-    when =
-      stage.veh === null
-        ? undefined
-        : arrivalOf(live.arrivals[String(leg.b)] ?? [], stage.veh, leg.dep);
+    stop = name(leg.b);
+    head = progress.soon ? t.offSoon(stop) : t.offAt(stop);
   }
   return (
     <>
@@ -300,19 +303,71 @@ function Step({
         {stage.kind !== "walk" && route && (
           <RouteBadge route={route} className="shrink-0 px-1.5 text-xs" />
         )}
-        <span className="line-clamp-2 min-w-0 font-medium break-words text-slate-100">{head}</span>
+        <span className="line-clamp-2 min-w-0 font-medium break-words text-slate-100">
+          {stop && head.endsWith(stop) ? (
+            <>
+              {head.slice(0, head.length - stop.length)}
+              <span className="whitespace-nowrap">{stop}</span>
+            </>
+          ) : (
+            head
+          )}
+        </span>
       </p>
-      <p className="mt-0.5 text-xs text-slate-400">
-        {stage.kind === "wait" ? (when ? t.dueIn(countdown(when.t)) : "") : t.toGo(distance(progress.left))}
-        {stage.kind === "walk" && walkArr !== undefined && ` · ${clock(walkArr)}`}
-        {stage.kind === "ride" && when && ` · ${countdown(when.t)}`}
-      </p>
+    </>
+  );
+}
+
+/** The step's second line: when it ends, or how far is left - it shares
+ *  its row with the card's controls, so the title above never truncates */
+function DetailLine({
+  journey,
+  live,
+  progress,
+}: {
+  journey: Journey;
+  live: Live;
+  progress: Progress;
+}) {
+  const { stage } = progress;
+  if (stage.kind === "arrived") return null;
+  const leg = journey.legs[stage.leg]!;
+  let line: string;
+  if (stage.kind === "walk") {
+    // When the metres left get there, at the pace the walk was planned at
+    line = `${t.toGo(distance(progress.left))} · ${clock(nowS() + walkRest(leg, progress.left))}`;
+  } else if (stage.kind === "wait") {
+    // The planned vehicle on its current trip, or the route's next one
+    const when = leavingAt(live.arrivals[String(leg.a)] ?? [], leg.route, leg.veh ?? null, nowS());
+    line = when ? t.dueIn(countdown(when.t)) : "";
+  } else {
+    // Only the vehicle ridden says when it gets there; another of its route
+    // could be the one ahead
+    const when =
+      stage.veh === null
+        ? undefined
+        : arrivalOf(live.arrivals[String(leg.b)] ?? [], stage.veh, leg.dep);
+    line = `${t.toGo(distance(progress.left))}${when ? ` · ${countdown(when.t)}` : ""}`;
+  }
+  return (
+    <>
+      <p className="text-xs text-slate-400">{line}</p>
       {progress.passed && <p className="mt-1 text-xs text-rose-300">{t.passedStop}</p>}
       {!progress.passed && progress.astray && (
         <p className="mt-1 text-xs text-amber-300">{t.offTheWay}</p>
       )}
     </>
   );
+}
+
+/** A step's time as the clock shows it, with the day when it is not today's:
+ *  a journey planned for tomorrow read at today's times runs backwards */
+function stamp(tsec: number, today: string): string {
+  const at = new Date(tsec * 1000);
+  const time = clock(tsec);
+  return at.toDateString() === today
+    ? time
+    : `${at.toLocaleDateString([], { month: "numeric", day: "numeric" })} ${time}`;
 }
 
 const M_PER_KM = 1000;

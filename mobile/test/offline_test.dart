@@ -106,10 +106,10 @@ void main() {
     final store = OfflineStore(dir);
 
     expect(store.load(), isNull);
-    await store.save('{"v": 2, "planner": {"v": 1}}', 'etag-1');
+    await store.save('{"v": 2, "planner": {"v": 2}}', 'etag-1');
     expect(store.load(), {
       'v': 2,
-      'planner': {'v': 1},
+      'planner': {'v': 2},
     });
     expect(store.tag, 'etag-1');
   });
@@ -121,7 +121,8 @@ void main() {
     for (final body in [
       '{"v": 1}',
       '{"v": 2}',
-      '{"v": 2, "planner": {"v": 2}}',
+      '{"v": 2, "planner": {"v": 1}}',
+      '{"v": 2, "planner": {"v": 3}}',
       'not json',
     ]) {
       await store.save(body, 'etag');

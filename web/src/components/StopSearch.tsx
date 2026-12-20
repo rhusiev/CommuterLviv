@@ -37,6 +37,11 @@ type Props = {
   onPlace: (place: Shown) => void;
   places: Place[];
   onSave: (name: string, lat: number, lon: number) => void;
+  /** Stops pinned already (catalog indices): a stop row's star pins and
+   *  unpins its stop, as the stop card's pin does, instead of saving the
+   *  stop as a place without its departures */
+  pinned?: number[];
+  onPinStop?: (stop: number) => void;
   /** Set when the search stands in for a field: it opens focused, offers
    *  `idle` until something is typed, and asks to be dismissed when done */
   inline?: { placeholder: string; idle: ReactNode; onDismiss: () => void };
@@ -45,7 +50,7 @@ type Props = {
   around?: { lat: number; lon: number } | null;
 };
 
-export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, around = null }: Props) {
+export function StopSearch({ catalog, onGo, onPlace, onSave, places, pinned = [], onPinStop, inline, around = null }: Props) {
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const [near, setNear] = useState<{ stop: number; away: number }[] | null>(null);
@@ -140,6 +145,13 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
   }
 
   const locate = () => {
+    // Tapping again folds the list away: it has no other close, and the
+    // input's Escape only works while the field itself has focus
+    if (near !== null) {
+      setNear(null);
+      setWhy("");
+      return;
+    }
     setQuery("");
     setWhy("");
     if (!navigator.geolocation) {
@@ -170,8 +182,14 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
       setFocused(false);
       dismiss();
     };
-    document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
+    // On click in the capture phase, not on the press: the results stand in
+    // the sheet's flow, so dismissing on the press would collapse the
+    // layout before the click lands and the tap would hit whatever moved
+    // into its place. By the click's capture the target is already fixed,
+    // and a field's own listener cannot exist yet for the click that opened
+    // it, so neither mistake can happen
+    document.addEventListener("click", away, true);
+    return () => document.removeEventListener("click", away, true);
   }, []);
 
   const idle = near === null && query.trim() === "";
@@ -202,7 +220,13 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
   // service that is down
   const short =
     near === null && query.trim().length > 0 && words(query).join("").length < MIN_TYPED;
-  const said = unmatched ? t.nothingFound : short ? t.searchHint : why;
+  const said = unmatched
+    ? why
+      ? t.noStopFound
+      : t.nothingFound
+    : short
+      ? t.searchHint
+      : why;
   const saidWhy = unmatched ? why : "";
   // Named only once the list holds more than one kind of thing, except the
   // recent picks, which are named even alone: unlabelled, they read as
@@ -241,7 +265,12 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
     <div ref={box} className="relative">
       <input
         value={query}
-        onFocus={() => setFocused(true)}
+        onFocus={() => {
+          setFocused(true);
+          // The offers stand in the sheet under the field, not over it: an
+          // overlay below the field is clipped by the sheet's own bounds
+          if (inline) box.current?.scrollIntoView({ block: "nearest" });
+        }}
         onChange={(e) => {
           setQuery(e.target.value);
           setNear(null);
@@ -272,11 +301,11 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
         </button>
       )}
       {inline && query.trim() === "" && (
-        <div className="panel absolute inset-x-0 top-full z-30 mt-1 p-1 text-sm">
+        <div className="panel mt-1 max-h-[calc(100dvh-9rem)] overflow-y-auto p-1 text-sm">
           {/* The recent picks head the field's own offers, as in the bar */}
           {near === null && recent.length > 0 && (
             <>
-              <p className="px-2.5 pb-0.5 pt-1.5 text-xs uppercase tracking-wide text-slate-500">
+              <p className="px-2.5 pb-0.5 pt-1.5 text-xs uppercase tracking-wide text-slate-400">
                 {t.recentSearches}
               </p>
               {recent.map((row, n) => (
@@ -308,7 +337,7 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
         </p>
       )}
       {said !== "" && rows.length === 0 && (
-        <p className="panel absolute inset-x-0 top-full z-30 mt-2 px-3 py-2 text-xs text-slate-400">
+        <p className={`panel px-3 py-2 text-xs text-slate-400 ${inline ? "mt-1" : "absolute inset-x-0 top-full z-30 mt-2"}`}>
           {said}
           {saidWhy !== "" && (
             <>
@@ -319,8 +348,10 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
         </p>
       )}
       {rows.length > 0 && !(inline && idle) && (
-        // Down to the tab bar, as the panels are; past that the list scrolls
-        <ul className="panel absolute inset-x-0 top-full z-30 mt-2 max-h-[calc(100dvh-9rem)] overflow-y-auto p-1">
+        // Down to the tab bar, as the panels are; past that the list scrolls.
+        // In a field it stands in the sheet's flow instead of over it, so the
+        // sheet's own bounds cannot clip its tail
+        <ul className={`panel max-h-[calc(100dvh-9rem)] overflow-y-auto p-1 ${inline ? "mt-1" : "absolute inset-x-0 top-full z-30 mt-2"}`}>
           {rows.map((row, n) => {
             const heading = headings.get(n);
             const it = "saved" in row
@@ -340,7 +371,7 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
             return (
               <li key={n}>
                 {heading !== undefined && (
-                  <p className="px-2.5 pb-0.5 pt-1.5 text-xs uppercase tracking-wide text-slate-500">
+                  <p className="px-2.5 pb-0.5 pt-1.5 text-xs uppercase tracking-wide text-slate-400">
                     {heading}
                   </p>
                 )}
@@ -360,7 +391,7 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
                     }`}
                   >
                     <span className="min-w-0 break-words">{it.name}</span>
-                    <span className="text-xs text-slate-500">{it.where}</span>
+                    <span className="text-xs text-slate-400">{it.where}</span>
                     {routes.length > 0 && (
                       <span className="flex flex-wrap gap-1">
                         {routes.map((r) => (
@@ -369,14 +400,23 @@ export function StopSearch({ catalog, onGo, onPlace, onSave, places, inline, aro
                       </span>
                     )}
                   </button>
-                  {"saved" in row || places.some((p) => samePlace(it, p)) ? (
+                  {"stop" in row && onPinStop ? (
+                    <button
+                      onClick={() => onPinStop(row.stop)}
+                      aria-label={pinned.includes(row.stop) ? t.unpin : t.pin}
+                      title={pinned.includes(row.stop) ? t.unpin : t.pin}
+                      className={`shrink-0 px-2 py-1.5 text-sm ${pinned.includes(row.stop) ? "text-accent" : "text-slate-400 hover:text-accent"}`}
+                    >
+                      {pinned.includes(row.stop) ? "★" : "☆"}
+                    </button>
+                  ) : "saved" in row || places.some((p) => samePlace(it, p)) ? (
                     <span className="shrink-0 px-2 py-1.5 text-sm text-accent">★</span>
                   ) : (
                     <button
                       onClick={() => onSave(it.name, it.lat, it.lon)}
                       aria-label={t.savePlace}
                       title={t.savePlace}
-                      className="shrink-0 px-2 py-1.5 text-sm text-slate-500 hover:text-accent"
+                      className="shrink-0 px-2 py-1.5 text-sm text-slate-400 hover:text-accent"
                     >
                       ☆
                     </button>

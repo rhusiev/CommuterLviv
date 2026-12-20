@@ -38,7 +38,7 @@ const _bands = 20;
 const _low = 0.7;
 const _high = 1.7;
 
-const _width = 4.0;
+const _width = 5.0;
 
 /// Both directions of a street are drawn and their route shapes often sit on
 /// the same centreline, so each line is pushed to the right of its own travel
@@ -251,6 +251,18 @@ class _Painter extends CustomPainter {
       ..strokeWidth = _width / scale
       ..strokeJoin = StrokeJoin.round
       ..strokeCap = StrokeCap.round;
+    // A dark casing under every band first: traffic reads as thick outlined
+    // ribbons beside the thinner route lines, whose colours it otherwise
+    // shares step for step
+    for (final band in bands) {
+      canvas.drawPath(
+        band.path,
+        paint
+          ..color = const Color(0x99000000)
+          ..strokeWidth = (_width + 3) / scale,
+      );
+    }
+    paint.strokeWidth = _width / scale;
     for (final band in bands) {
       canvas.drawPath(band.path, paint..color = band.colour);
     }

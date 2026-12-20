@@ -21,7 +21,7 @@ export function SavedPanel({
   onPlace: (place: Place) => void;
 }) {
   const kept = useReorder(places, onPlaces);
-  if (places.length === 0) return <p className="text-sm text-slate-500">{t.nothingSaved}</p>;
+  if (places.length === 0) return <p className="text-sm text-slate-400">{t.nothingSaved}</p>;
   return (
     <ul className="space-y-1">
       {kept.shown.map((p, i) => (
@@ -55,6 +55,7 @@ function PlaceRow({
   onForget: () => void;
 }) {
   const [name, setName] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
   const clash = name !== null && isTaken(name);
 
   if (name !== null)
@@ -85,6 +86,25 @@ function PlaceRow({
       </li>
     );
 
+  if (confirm)
+    return (
+      <li className="flex items-center gap-1">
+        <span className="min-w-0 flex-1 truncate px-2 text-sm text-slate-300">{place.name}</span>
+        <button
+          onClick={onForget}
+          className="rounded-control bg-rose-500/15 px-2 py-1.5 text-xs text-rose-300 hover:bg-rose-500/25"
+        >
+          {t.deletePlace}
+        </button>
+        <button
+          onClick={() => setConfirm(false)}
+          className="rounded-control px-2 py-1.5 text-xs text-slate-400 hover:bg-raised/70"
+        >
+          {t.cancel}
+        </button>
+      </li>
+    );
+
   return (
     <li {...drag} className="flex items-center gap-1">
       <Grip />
@@ -97,11 +117,11 @@ function PlaceRow({
       </button>
       <button
         onClick={() => setName(place.name)}
-        className="rounded-control px-2 py-1.5 text-xs text-slate-500 transition-colors hover:bg-raised/70 hover:text-slate-200"
+        className="rounded-control px-2 py-1.5 text-xs text-slate-400 transition-colors hover:bg-raised/70 hover:text-slate-200"
       >
         {t.rename}
       </button>
-      <Remove title={t.deletePlace} onClick={onForget} />
+      <Remove title={t.deletePlace} onClick={() => setConfirm(true)} />
     </li>
   );
 }

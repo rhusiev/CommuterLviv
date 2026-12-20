@@ -52,7 +52,7 @@ export function PasswordForm() {
   return (
     <form onSubmit={submit} className="flex flex-col gap-2 px-2 py-1">
       <label className="block">
-        <span className="text-xs uppercase tracking-wide text-slate-500">{t.currentPassword}</span>
+        <span className="text-xs uppercase tracking-wide text-slate-400">{t.currentPassword}</span>
         <input
           type="password"
           value={old}
@@ -64,7 +64,7 @@ export function PasswordForm() {
         />
       </label>
       <label className="block">
-        <span className="text-xs uppercase tracking-wide text-slate-500">{t.newPassword}</span>
+        <span className="text-xs uppercase tracking-wide text-slate-400">{t.newPassword}</span>
         <input
           type="password"
           value={next}
@@ -73,7 +73,7 @@ export function PasswordForm() {
           required
           className="field mt-1"
         />
-        <span className="mt-1 block text-xs text-slate-500">{t.passwordHint}</span>
+        <span className="mt-1 block text-xs text-slate-400">{t.passwordHint}</span>
       </label>
       {error && <p className="text-xs text-rose-400">{error}</p>}
       <div className="flex gap-2">

@@ -141,6 +141,26 @@ class _CommuterLvivAppState extends State<CommuterLvivApp> {
     });
   }
 
+  /// Sign-in as a pushed route over the guest home, so Back returns to it
+  /// instead of leaving the app
+  void _pushSignIn(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SignInScreen(
+          api: widget.api,
+          pushed: true,
+          onIn: (name) {
+            Navigator.of(context).pop();
+            setState(() {
+              _user = name;
+              _guest = false;
+            });
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -182,6 +202,7 @@ class _CommuterLvivAppState extends State<CommuterLvivApp> {
                 username: _user,
                 onOut: _signOut,
                 onModeChanged: _modeChanged,
+                onPushSignIn: _pushSignIn,
                 key: ValueKey('${_user ?? 'guest'}-${widget.api.searchMode}'),
               ),
       ),

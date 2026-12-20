@@ -18,6 +18,7 @@ import 'eta.dart';
 import 'journey_option.dart';
 import 'models.dart';
 import 'planner.dart';
+import 'point_label.dart';
 import 'route_badge.dart';
 import 'sheets.dart';
 import 'strings.dart';
@@ -43,6 +44,8 @@ class JourneyPanel extends StatefulWidget {
     required this.onLine,
     required this.places,
     this.named = const {},
+    this.pinned = const [],
+    this.onPinStop,
     required this.onSave,
     required this.onPlace,
     required this.onShow,
@@ -81,6 +84,10 @@ class JourneyPanel extends StatefulWidget {
 
   /// What ends were called where they were chosen, outside the panel
   final Map<LatLng, String> named;
+
+  /// Stops pinned already, for the fields' search rows
+  final List<int> pinned;
+  final void Function(int stop)? onPinStop;
   final void Function(String name, LatLng at) onSave;
   final void Function(End end, LatLng at) onPlace;
 
@@ -98,6 +105,10 @@ class JourneyPanel extends StatefulWidget {
 
 class _JourneyPanelState extends State<JourneyPanel> {
   List<Journey>? _options;
+
+  /// The ends folded to one summary row: results get the panel's height
+  /// and a tap brings the fields back
+  bool _editEnds = false;
   Journey? _shown;
   bool _busy = false;
   int _searchVersion = 0;
@@ -120,12 +131,29 @@ class _JourneyPanelState extends State<JourneyPanel> {
 
   String? _nameOf(LatLng? at) => _names[at] ?? widget.named[at];
 
+  /// What an end is called in the folded summary, resolved as the field
+  /// resolves it: a saved place's name, then the name it was given, then
+  /// the point's own label - a name held only in [_names] is lost on
+  /// reopen, while the end itself is kept
+  String _endName(LatLng? at) {
+    if (at == null) return txt.findStop;
+    for (final p in widget.places) {
+      if (p.isAt(at)) return p.name;
+    }
+    return _nameOf(at) ?? pointLabel(widget.catalog, at);
+  }
+
   /// Unix seconds to leave at; null is now, which is what the server assumes.
-  int? _at;
+  late int? _at = widget.api.leaveAt;
 
   late Prefer _prefer = widget.api.prefer;
   late Set<String> _avoid = widget.api.avoid;
   late bool _timetable = widget.api.useTimetable;
+
+  /// The order and filters cards in the panel, open one at a time: they stand
+  /// above the Find row in the panel's flow instead of closing per tap
+  bool _orderOpen = false;
+  bool _filtersOpen = false;
 
   /// km/h on the level, starting from the one kept as the usual.
   late double _speed = widget.api.walkSpeed;
@@ -195,6 +223,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
 
   void _leave(DateTime? at) => setState(() {
     _at = at == null ? null : at.millisecondsSinceEpoch ~/ 1000;
+    unawaited(widget.api.setLeaveAt(_at));
     _forget();
   });
 
@@ -246,6 +275,8 @@ class _JourneyPanelState extends State<JourneyPanel> {
 
   void _toggleTimetable(bool on) {
     setState(() => _timetable = on);
+    // The same switch as in Settings: one state, kept in both
+    unawaited(widget.api.setUseTimetable(on));
     // Shown options may rest on what is now left out: ask again, and
     // supersede a search still in flight that was asked with it on
     if (_options != null || _busy) unawaited(_search());
@@ -271,6 +302,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
         (from.longitude - to.longitude).abs() < 0.0001) {
       setState(() {
         _options = const [];
+        _editEnds = false;
         _busy = false;
         _failed = null;
       });
@@ -296,6 +328,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
       if (!mounted || mine != _searchVersion) return;
       setState(() {
         _options = got.options;
+        _editEnds = false;
         _report = got.report;
         _reportSaid = null;
         _answer = got;
@@ -403,49 +436,64 @@ class _JourneyPanelState extends State<JourneyPanel> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _header(context),
-          for (final end in End.values)
-            EndField(
-              end: end,
-              at: end == End.from ? widget.from : widget.to,
-              aboard: end == End.from ? aboard : null,
-              api: widget.api,
-              catalog: widget.catalog,
-              onPick: () => widget.onPick(end),
-              onHere: () => widget.onHere(end),
-              name: _nameOf(end == End.from ? widget.from : widget.to),
-              places: widget.places,
-              onPlace: (at, name) {
-                if (name != null) _names[at] = name;
-                widget.onPlace(end, at);
-              },
-              onSave: widget.onSave,
+          if (_options != null && !_editEnds)
+            _endsSummary(context)
+          else ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Column(
+                    children: [
+                      for (final end in End.values)
+                        EndField(
+                          end: end,
+                          at: end == End.from ? widget.from : widget.to,
+                          aboard: end == End.from ? aboard : null,
+                          api: widget.api,
+                          catalog: widget.catalog,
+                          onPick: () => widget.onPick(end),
+                          onHere: () => widget.onHere(end),
+                          name: _nameOf(
+                            end == End.from ? widget.from : widget.to,
+                          ),
+                          places: widget.places,
+                          pinned: widget.pinned,
+                          onPinStop: widget.onPinStop,
+                          onPlace: (at, name) {
+                            if (name != null) _names[at] = name;
+                            widget.onPlace(end, at);
+                          },
+                          onSave: widget.onSave,
+                        ),
+                    ],
+                  ),
+                ),
+                Column(
+                  children: [
+                    if (_options != null)
+                      IconButton(
+                        onPressed: () => setState(() => _editEnds = false),
+                        icon: const Icon(Icons.check),
+                        tooltip: txt.done,
+                      )
+                    else
+                      IconButton(
+                        onPressed: () => widget.onFold(true),
+                        icon: const Icon(Icons.expand_more),
+                        tooltip: txt.hidePanel,
+                      ),
+                    IconButton(
+                      onPressed: aboard == null ? widget.onSwap : null,
+                      icon: const Icon(Icons.swap_vert),
+                      tooltip: txt.swap,
+                    ),
+                  ],
+                ),
+              ],
             ),
-          _when(),
-          Row(
-            children: [
-              RowLabel(text: txt.walkSpeed, icon: Icons.directions_walk),
-              SpeedStepper(
-                kmh: _speed,
-                onChanged: (v) {
-                  setState(() {
-                    _speed = v;
-                    _forget();
-                  });
-                  // The planner's pace is the setting's pace: kept, not per search
-                  unawaited(widget.api.setWalkSpeed(v));
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: ready && !_busy ? _search : null,
-              child: Text(_busy ? txt.searching : txt.findJourney),
-            ),
-          ),
+            _when(),
+          ],
           if (_failed != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -457,6 +505,32 @@ class _JourneyPanelState extends State<JourneyPanel> {
               ),
             ),
           if (_options != null) Flexible(child: _results()),
+          if (_orderOpen) _orderCard(),
+          if (_filtersOpen) _filtersCard(),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: ready && !_busy ? _search : null,
+                  child: Text(
+                    _busy ? txt.searching : txt.findJourney,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 150),
+                child: _filtersTrigger(),
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: 150),
+                child: _orderTrigger(),
+              ),
+            ],
+          ),
+
           if (_options != null && _reportSaid != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -476,22 +550,40 @@ class _JourneyPanelState extends State<JourneyPanel> {
     );
   }
 
-  Widget _header(BuildContext context) => Row(
-    children: [
-      Text(txt.plan, style: material.Theme.of(context).textTheme.titleMedium),
-      const Spacer(),
-      IconButton(
-        onPressed: widget.aboard == null ? widget.onSwap : null,
-        icon: const Icon(Icons.swap_vert),
-        tooltip: txt.swap,
-      ),
-      IconButton(
-        onPressed: () => widget.onFold(true),
-        icon: const Icon(Icons.expand_more),
-        tooltip: txt.hidePanel,
-      ),
-    ],
-  );
+  /// The ends in one row once results stand: the options get the
+  /// panel's height, and a tap brings the fields back
+  Widget _endsSummary(BuildContext context) {
+    final from = widget.aboard != null ? txt.aboard : _endName(widget.from);
+    final to = _endName(widget.to);
+    return Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            onTap: () => setState(() => _editEnds = true),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                '$from → $to',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: material.Theme.of(context).textTheme.bodyMedium,
+              ),
+            ),
+          ),
+        ),
+        IconButton(
+          onPressed: () => setState(() => _editEnds = true),
+          icon: const Icon(Icons.edit_outlined),
+          tooltip: txt.editEnds,
+        ),
+        IconButton(
+          onPressed: () => widget.onFold(true),
+          icon: const Icon(Icons.expand_more),
+          tooltip: txt.hidePanel,
+        ),
+      ],
+    );
+  }
 
   /// The chips' shape, the same as the fields' above them
   static const _pill = StadiumBorder();
@@ -500,7 +592,10 @@ class _JourneyPanelState extends State<JourneyPanel> {
   Widget _when() => Row(
     children: [
       if (widget.aboard == null) ...[
-        RowLabel(text: txt.departAt, icon: Icons.schedule),
+        SizedBox(
+          width: 76,
+          child: RowLabel(text: txt.departAt, icon: Icons.schedule),
+        ),
         Tooltip(
           message: txt.leaveOn,
           child: ActionChip(
@@ -514,76 +609,180 @@ class _JourneyPanelState extends State<JourneyPanel> {
           label: Text(_at == null ? txt.now : clockTime(_at!)),
           shape: _pill,
           onPressed: _pickTime,
-          onDeleted: _at == null ? null : () => _leave(null),
+          // The ✕ clears the time only: the day it was set for stays picked
+          onDeleted: _at == null
+              ? null
+              : () {
+                  final now = DateTime.now();
+                  final day = _leaving;
+                  final kept = DateTime(
+                    day.year,
+                    day.month,
+                    day.day,
+                    now.hour,
+                    now.minute,
+                  );
+                  _leave(kept.isAfter(now) ? kept : null);
+                },
         ),
       ],
-      const Spacer(),
-      // How the options are ordered, and below a rule the vehicle types they
-      // may ride: rarely left out, so here rather than in a row of its own,
-      // with a dot on the button while one is
-      PopupMenuButton<Object>(
-        icon: Badge(
-          isLabelVisible: _avoid.isNotEmpty || !_timetable,
-          smallSize: 6,
-          backgroundColor: Colors.amber,
-          child: const Icon(Icons.sort),
-        ),
-        tooltip: [
-          '${txt.preferBy}: ${txt.prefer(_prefer)}',
-          if (_avoid.isNotEmpty)
-            txt.leftOut([for (final m in _avoid) txt.kinds[m] ?? m].join(', ')),
-          if (!_timetable) '${txt.useTimetable}: ${txt.off}',
-        ].join('. '),
-        initialValue: _prefer,
-        onSelected: (picked) => switch (picked) {
-          final Prefer p => _orderBy(p),
-          final bool on => _toggleTimetable(on),
-          final String mode => _toggleMode(mode),
-          _ => null,
-        },
-        itemBuilder: (_) => [
-          PopupMenuItem<Object>(
-            enabled: false,
-            child: Text(
-              txt.preferBy,
-              style: material.Theme.of(context).textTheme.labelMedium,
-            ),
-          ),
-          for (final p in Prefer.values)
-            PopupMenuItem(value: p, child: Text(txt.prefer(p))),
-          const PopupMenuDivider(),
-          // The timetable is a data source, not a vehicle type: it sits
-          // above the types, under the same name as the setting
-          PopupMenuItem<Object>(
-            value: !_timetable,
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 24,
-                  child: _timetable ? const Icon(Icons.check, size: 18) : null,
-                ),
-                Flexible(child: Text(txt.useTimetable, overflow: TextOverflow.ellipsis)),
-              ],
-            ),
-          ),
-          PopupMenuItem<Object>(
-            enabled: false,
-            child: Text(
-              txt.modesHeading,
-              style: material.Theme.of(context).textTheme.labelMedium,
-            ),
-          ),
-          for (final m in modes)
-            CheckedPopupMenuItem(
-              value: m,
-              checked: !_avoid.contains(m),
-              // The last type left cannot go: there would be nothing to ride
-              enabled: _avoid.contains(m) || _avoid.length < modes.length - 1,
-              child: Text(txt.kinds[m] ?? m),
-            ),
-        ],
-      ),
     ],
+  );
+
+  /// How the options are ordered - and nothing else. What may be ridden
+  /// (the timetable, the vehicle types, the walking pace) lives in the card
+  /// beside it, open at a time in the panel's flow rather than a popup that
+  /// closes on every tap: mixing the two made the sort button a grab-bag
+  /// nobody could predict.
+  void _toggleOrderCard() => setState(() {
+    _orderOpen = !_orderOpen;
+    if (_orderOpen) _filtersOpen = false;
+  });
+
+  void _toggleFiltersCard() => setState(() {
+    _filtersOpen = !_filtersOpen;
+    if (_filtersOpen) _orderOpen = false;
+  });
+
+  /// The filters trigger's one word for what is left out, so the state reads
+  /// without opening the card; the full sentence stays in its tooltip
+  String _filtersWord() {
+    if (!_timetable) return txt.noTimetable;
+    if (_avoid.isEmpty) return txt.filtersAll;
+    if (_avoid.length == 1) return txt.kinds[_avoid.first] ?? _avoid.first;
+    return txt.leftOutCount(_avoid.length);
+  }
+
+  void _setSpeed(double v) {
+    setState(() {
+      _speed = v;
+      _forget();
+    });
+    // The planner's pace is the setting's pace: kept, not per search
+    unawaited(widget.api.setWalkSpeed(v));
+  }
+
+  Widget _card(Widget child) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: material.Theme.of(context).colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Material(type: MaterialType.transparency, child: child),
+    ),
+  );
+
+  Widget _orderTrigger() => Tooltip(
+    message: '${txt.preferBy}: ${txt.prefer(_prefer)}',
+    child: TextButton.icon(
+      onPressed: _toggleOrderCard,
+      icon: Badge(
+        isLabelVisible: _prefer != Prefer.fastest,
+        smallSize: 6,
+        backgroundColor: Colors.amber,
+        child: const Icon(Icons.sort),
+      ),
+      label: Text(txt.prefer(_prefer), overflow: TextOverflow.ellipsis),
+    ),
+  );
+
+  Widget _filtersTrigger() => Tooltip(
+    message: [
+      txt.modesHeading,
+      if (_avoid.isNotEmpty)
+        txt.leftOut([for (final m in _avoid) txt.kinds[m] ?? m].join(', ')),
+      if (!_timetable) '${txt.useTimetable}: ${txt.off}',
+    ].join('. '),
+    child: TextButton.icon(
+      onPressed: _toggleFiltersCard,
+      icon: Badge(
+        isLabelVisible: _avoid.isNotEmpty || !_timetable,
+        smallSize: 6,
+        backgroundColor: Colors.amber,
+        child: const Icon(Icons.tune),
+      ),
+      label: Text(_filtersWord(), overflow: TextOverflow.ellipsis),
+    ),
+  );
+
+  Widget _orderCard() => _card(
+    Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final p in Prefer.values)
+          ListTile(
+            dense: true,
+            title: Text(txt.prefer(p)),
+            trailing: p == _prefer ? const Icon(Icons.check) : null,
+            selected: p == _prefer,
+            onTap: () {
+              _orderBy(p);
+              setState(() => _orderOpen = false);
+            },
+          ),
+      ],
+    ),
+  );
+
+  Widget _filtersCard() => _card(
+    Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          dense: true,
+          title: Text(txt.useTimetable),
+          value: _timetable,
+          onChanged: _toggleTimetable,
+        ),
+        const Divider(height: 1),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Text(
+            txt.modesHeading,
+            style: material.Theme.of(context).textTheme.labelMedium,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final m in modes)
+                FilterChip(
+                  label: Text(txt.kinds[m] ?? m),
+                  selected: !_avoid.contains(m),
+                  // The last type left cannot go: there would be nothing to ride
+                  onSelected:
+                      (_avoid.contains(m) || _avoid.length < modes.length - 1)
+                      ? (_) => _toggleMode(m)
+                      : null,
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+          child: Row(
+            children: [
+              RowLabel(text: txt.walkSpeed, icon: Icons.directions_walk),
+              SpeedStepper(kmh: _speed, onChanged: _setSpeed),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          child: Text(
+            txt.savedForNextTime,
+            style: material.Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: material.Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    ),
   );
 
   Widget _results() {
@@ -635,8 +834,11 @@ class _Picking extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
     child: Row(
       children: [
-        RowLabel(text: endLabel(end), icon: endIcon(end)),
-        Expanded(child: Text('${endLabel(end)}: ${txt.tapMap}')),
+        SizedBox(
+          width: 76,
+          child: RowLabel(text: endLabel(end), icon: endIcon(end)),
+        ),
+        Expanded(child: Text(txt.tapMap)),
         IconButton(
           onPressed: onCancel,
           icon: const Icon(Icons.close),
@@ -673,7 +875,7 @@ class _Folded extends StatelessWidget {
               Expanded(child: Text(txt.plan, style: theme.titleMedium))
             else ...[
               Text(
-                txt.minutes(spanMinutes(j.arr - j.dep)),
+                txt.minutes(shownSpanMinutes(j.dep, j.arr)),
                 style: theme.titleMedium,
               ),
               const SizedBox(width: 8),

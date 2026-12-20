@@ -26,7 +26,7 @@ export function VehicleCard({
   /** The routes picked, by id */
   watching: Set<string>;
   onToggle: (id: string) => void;
-  /** The line, from the route chip's `›` */
+  /** The line, from the route chip's body */
   onRoute: (i: number) => void;
   /** Plans a journey from on board it */
   onAboard: (from: Aboard) => void;
@@ -85,7 +85,7 @@ export function VehicleCard({
             {t.stopsAhead}
           </h3>
           {route && (
-            <p className="flex items-center gap-1 text-xs text-slate-500">
+            <p className="flex items-center gap-1 text-xs text-slate-400">
               <span className="truncate">{route.long}</span>
               {said?.fleet && <span className="shrink-0">· {t.fleet(said.fleet)}</span>}
               {lowFloor && said?.low_floor && (
@@ -111,9 +111,9 @@ export function VehicleCard({
       </div>
 
       {calls === null && !gone && (
-        <p className="mt-2 text-sm text-slate-500">…</p>
+        <p className="mt-2 text-sm text-slate-400">…</p>
       )}
-      {gone && <p className="mt-2 text-sm text-slate-500">{t.vehicleGone}</p>}
+      {gone && <p className="mt-2 text-sm text-slate-400">{t.vehicleGone}</p>}
 
       <ul className="mt-2 max-h-64 overflow-y-auto">
         {(calls ?? []).map((c) => {

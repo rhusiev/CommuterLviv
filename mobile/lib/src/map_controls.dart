@@ -22,7 +22,7 @@ const webZoomOffset = 1.0;
 
 /// Where the map comes in to on where you are, close enough to read the streets
 /// around you: the web's `NEAR_ZOOM`.
-const nearZoom = 16.0 + webZoomOffset;
+const nearZoom = 14.0 + webZoomOffset;
 
 /// The thresholds below only apply with the gesture race on: without it every
 /// gesture runs at once and a pinch's incidental twist turns the map.
@@ -84,7 +84,15 @@ class _MapControlsState extends State<MapControls> {
 
   Future<void> _locate() async {
     final at = await widget.here.start(gpsOnly: widget.gpsOnly);
-    if (at == null || !mounted) return;
+    if (!mounted) return;
+    if (at == null) {
+      // Refused, or location is off: say so instead of doing nothing
+      if (widget.here.state == Locating.denied) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(txt.noLocation)));
+      }
+      return;
+    }
     widget.map.move(at, nearZoom);
     widget.onLocate?.call();
   }

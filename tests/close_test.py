@@ -51,7 +51,16 @@ def test_close_options_keep_every_option_of_a_search_without_them(planner):
     usual = planner.journeys(DOOR, end, arrivals, NOW, None, True)
     close = planner.journeys(DOOR, end, arrivals, NOW, None, True, close=True)
 
-    assert usual and all(j in close for j in usual)
+    # a backup is marked with its place in the list once it is listed itself,
+    # which close options can make it, so the marks are left out
+    assert usual and all(_unmarked(j) in map(_unmarked, close) for j in usual)
+
+
+def _unmarked(journey):
+    """`journey` with no backup marked as a listed option (`ranking._listed`)."""
+    return dataclasses.replace(journey, backups=tuple(
+        tuple(dataclasses.replace(b, option=-1) for b in backs)
+        for backs in journey.backups))
 
 
 def test_a_report_keeps_what_its_search_left_out_and_whether_it_was_close(tmp_path):

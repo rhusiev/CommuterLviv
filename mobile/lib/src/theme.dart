@@ -23,6 +23,7 @@ const floatingGap = 12.0;
 const topBarHeight = 48.0;
 const tabBarHeight = 52.0;
 
+/// Clear of the top bar: the title pill it sits under, plus the gaps around it
 double floatingTop(BuildContext context) =>
     MediaQuery.paddingOf(context).top + topBarHeight + floatingGap * 2;
 

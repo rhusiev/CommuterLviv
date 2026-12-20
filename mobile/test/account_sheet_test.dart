@@ -86,6 +86,7 @@ void main() {
       _sheet(hurry: null, onPassword: () => opened = true),
     );
 
+    await tester.scrollUntilVisible(find.text(txt.changePassword), 100);
     await tester.tap(find.text(txt.changePassword));
 
     expect(opened, isTrue);

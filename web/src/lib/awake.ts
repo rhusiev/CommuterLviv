@@ -5,7 +5,12 @@ import { useEffect } from "react";
  *  is keep the screen from locking - asked for, as it costs battery */
 const key = "commuterlviv.awake";
 
-export const canKeepAwake = () => "wakeLock" in navigator;
+/** Only where a screen locking is a thing: desktop browsers offer the wake
+ *  lock too, and there the switch would be phone furniture on a desktop */
+export const canKeepAwake = () =>
+  "wakeLock" in navigator &&
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(pointer: coarse)").matches;
 
 export const heldAwake = () => localStorage.getItem(key) === "1";
 

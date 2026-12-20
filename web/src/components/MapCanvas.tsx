@@ -59,7 +59,7 @@ const TAG_H = 18;
 const TAG_LIFT = 10;
 /** Where the map comes in to on a place it is sent to, close enough to read the
  * streets around it */
-const NEAR_ZOOM = 16;
+const NEAR_ZOOM = 14;
 const FLY_SPEED = 1.6;
 
 const HIT = 14;
@@ -805,8 +805,8 @@ export function MapCanvas(props: Props) {
       <div ref={under} className="absolute h-full w-full" />
       <canvas ref={canvas} className="pointer-events-none absolute inset-0" />
       {styleFailed && !priv && (
-        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2">
-          <p className="panel px-3 py-1.5 text-center text-sm text-slate-300">{t.mapFailed}</p>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 px-3">
+          <p className="panel max-w-sm px-3 py-1.5 text-center text-sm text-slate-300">{t.mapFailed}</p>
           <button onClick={() => location.reload()} className="btn-quiet pointer-events-auto">
             {t.tryAgain}
           </button>
@@ -824,7 +824,7 @@ export function MapCanvas(props: Props) {
         }}
         title={locating === "denied" ? t.noFix.refused : t.whereAmI}
         aria-label={locating === "denied" ? t.noFix.refused : t.whereAmI}
-        className={`fab absolute ${privateMode ? "right-16 top-31 lg:right-3 lg:top-19" : "right-3 top-19"} z-10 ${covered ? "max-sm:hidden" : ""} ${
+        className={`fab mapfab absolute ${privateMode ? "right-16 top-31 lg:right-3 lg:top-19" : "right-3 top-19"} z-10 ${covered ? "max-sm:hidden" : ""} ${
           locating === "denied"
             ? "text-slate-600"
             : locating === "on"
