@@ -461,7 +461,7 @@ class Profile {
         }
       }
       if (bestN != -1) {
-        out.add(ways[bestN]);
+        out.add(_reboarded(access, now, ways[bestN].$1, ways[bestN].$2));
         for (final (c, _, _) in out.last.$2) {
           taken.add(hops.trip[c]);
         }
@@ -470,9 +470,10 @@ class Profile {
     return out;
   }
 
-  /// Per stop the origin walks to, its own soonest ways, as [options] gives
-  /// them, soonest first, each kept where it rides no vehicle one of
-  /// [found] or one kept before it rides.
+  /// Per stop the origin walks to, its own soonest ways on vehicles no way of
+  /// [found] rides ([_soonestFree]), soonest first, each kept where it rides
+  /// no vehicle one kept before it rides, and boarded where the origin walks
+  /// least to ([_reboarded]).
   List<(PJourney, List<(int, int, double)>)> close(
     Map<int, double> access,
     double now,
@@ -484,7 +485,7 @@ class Profile {
     };
     final ways = <(PJourney, List<(int, int, double)>)>[];
     for (final e in access.entries) {
-      ways.addAll(options({e.key: e.value}, now));
+      ways.addAll(_soonestFree(e.key, e.value, now, taken));
     }
     // Python's `sorted` is stable; the index settles ties.
     final order = List<int>.generate(ways.length, (i) => i)
@@ -500,11 +501,84 @@ class Profile {
       final (j, way) = ways[i];
       final trips = {for (final (c, _, _) in way) hops.trip[c]};
       if (trips.isNotEmpty && trips.intersection(taken).isEmpty) {
-        out.add((j, way));
+        out.add(_reboarded(access, now, j, way));
         taken.addAll(trips);
       }
     }
     return out;
+  }
+
+  /// Per slot, the soonest way to the door from [u], [t] s away, riding no
+  /// trip of [taken], as [options] gives journeys.
+  List<(PJourney, List<(int, int, double)>)> _soonestFree(
+    int u,
+    double t,
+    double now,
+    Set<int> taken,
+  ) {
+    final prof = _profiles[u];
+    if (prof == null || prof.at[0] > -(now + t)) return [];
+    final slots = caps.where((cap) => t <= cap).length;
+    final open = <int>{for (var i = 0; i < slots * rounds; i++) i};
+    final ways = <String, List<(int, int, double)>>{};
+    final order = <String>[];
+    // `at` is latest first, so from the soonest departure catchable on
+    // towards later ones; a slot unreachable at one is unreachable at every
+    // later one
+    for (var k = _bisectRight(prof.at, -(now + t)) - 1;
+        k >= 0 && open.isNotEmpty;
+        k--) {
+      final door = prof.door[k];
+      final hop = prof.hop[k];
+      for (final i in open.toList()..sort()) {
+        if (door[i] == double.infinity) {
+          open.remove(i);
+          continue;
+        }
+        final way = chain(hop[i], i);
+        if (way.any((e) => taken.contains(hops.trip[e.$1]))) continue;
+        open.remove(i);
+        final key = _wayKey(way);
+        if (!ways.containsKey(key)) {
+          ways[key] = way;
+          order.add(key);
+        }
+      }
+    }
+    return [
+      for (final key in order) (_journey(u, t, now, ways[key]!), ways[key]!),
+    ];
+  }
+
+  /// Journey [j] on [way], its first vehicle boarded instead at the stop the
+  /// origin walks least to among those it calls at before it is left and
+  /// leaves after the walk there; as it was where no such stop walks less.
+  /// Mirrors `_Profile._reboarded`.
+  (PJourney, List<(int, int, double)>) _reboarded(
+    Map<int, double> access,
+    double now,
+    PJourney j,
+    List<(int, int, double)> way,
+  ) {
+    final (c, e, walked) = way.first;
+    final trip = hops.trip[c];
+    double? bestWalk;
+    var bestHop = -1;
+    for (final (u, d, h) in _boards) {
+      final walk = access[u];
+      if (hops.trip[h] != trip || walk == null) continue;
+      if (now + walk > d || d > hops.dep[e]) continue;
+      if (bestWalk == null ||
+          walk < bestWalk ||
+          (walk == bestWalk && h < bestHop)) {
+        bestWalk = walk;
+        bestHop = h;
+      }
+    }
+    if (bestWalk == null || bestWalk >= access[hops.from[c]]!) return (j, way);
+    final moved = [(bestHop, e, walked), ...way.skip(1)];
+    final got = _journey(hops.from[bestHop], bestWalk, now, moved);
+    return (PJourney(got.legs, got.backups, got.aboard, got.hurry, j.boards), moved);
   }
 
   /// Every way from a stop the origin walks to that is a near tie of one of

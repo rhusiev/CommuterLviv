@@ -6,6 +6,7 @@ import {
   journeyBackup,
   journeyBoards,
   journeyRides,
+  journeyTied,
   journeyWalking,
   type Backup,
   type Journey,
@@ -14,6 +15,10 @@ import {
 // s: a way whose first ride leaves at most this much before an option's and
 // reaches the door at most this much after it is an option too.
 export const NEAR_TIE = 300.0;
+// s: a way leaving earlier than that is still a near tie when it reaches the
+// door at most SAME_DOOR after the option and leaves at most LONG_TIE before it.
+export const SAME_DOOR = 60.0;
+export const LONG_TIE = 900.0;
 // s: with close options asked for, a journey beaten by one at most this much
 // sooner at the door, riding no fewer times, is offered too.
 export const CLOSE_S = 300.0;
@@ -54,7 +59,9 @@ export function listed(found: Journey[]): Journey[] {
 export function isNear(o: Journey, boards: number | null, arr: number): boolean {
   const ob = journeyBoards(o);
   if (ob === null || boards === null) return false;
-  return ob - NEAR_TIE <= boards && boards < ob && arr <= journeyArr(o) + NEAR_TIE;
+  if (!(boards < ob) || arr > journeyArr(o) + NEAR_TIE) return false;
+  const early = ob - boards;
+  return early <= NEAR_TIE || (early <= LONG_TIE && arr <= journeyArr(o) + SAME_DOOR);
 }
 
 /** Whether journey `j`, beaten by `o`, is beaten only narrowly. */
@@ -93,7 +100,7 @@ export function rank(found: Journey[], keep: number, walked: number | null, clos
           (isTimetable(o) && !isTimetable(j)) ||
           (journeyRides(j) > 0 &&
             journeyRides(o) > 0 &&
-            (isNear(o, journeyBoards(j), journeyArr(j)) || (close && isClose(o, j))))
+            (isNear(o, journeyTied(j), journeyArr(j)) || (close && isClose(o, j))))
         )
       ) {
         beaten = true;

@@ -364,33 +364,89 @@ export class Profile {
       });
       if (nearWays.length > 0) {
         nearWays.sort((a, b) => (a[0].h === b[0].h ? a[0].n - b[0].n : a[0].h - b[0].h));
-        const pick = nearWays[0]![1];
-        out.push(ways[pick]!);
-        for (const [c] of ways[pick]![1]) taken.add(tripOf[c]!);
+        const pick = this.reboarded(access, now, ...ways[nearWays[0]![1]]!);
+        out.push(pick);
+        for (const [c] of pick[1]) taken.add(tripOf[c]!);
       }
     }
     return out;
   }
 
-  /** Per stop the origin walks to, its own soonest ways. */
+  /** Per stop the origin walks to, its own soonest ways on vehicles no way
+   * of `found` rides, each kept where it rides no vehicle one kept before it
+   * rides, and boarded where the origin walks least to. */
   close(access: Map<number, number>, now: number, found: [Journey, Way][]): [Journey, Way][] {
     const tripOf = this.hops.tripOf;
     const taken = new Set<number>();
     for (const [, way] of found) for (const [c] of way) taken.add(tripOf[c]!);
     const ways: [Journey, Way][] = [];
     for (const [u, t] of access) {
-      for (const x of this.options(new Map([[u, t]]), now)) ways.push(x);
+      for (const x of this.soonestFree(u, t, now, taken)) ways.push(x);
     }
     ways.sort((a, b) => compareScore(scoreJourney(a[0]), scoreJourney(b[0])));
     const out: [Journey, Way][] = [];
     for (const [j, way] of ways) {
       const trips = new Set<number>(way.map(([c]) => tripOf[c]!));
       if (trips.size > 0 && [...trips].every((t) => !taken.has(t))) {
-        out.push([j, way]);
+        out.push(this.reboarded(access, now, j, way));
         for (const t of trips) taken.add(t);
       }
     }
     return out;
+  }
+
+  /** Per slot, the soonest way to the door from `u`, `t` s away, riding no
+   * trip of `taken`, as `options` gives journeys. */
+  private soonestFree(u: number, t: number, now: number, taken: Set<number>): [Journey, Way][] {
+    const at = this.deps.get(u);
+    if (at === undefined || at[0]! > -(now + t)) return [];
+    const tripOf = this.hops.tripOf;
+    let allowing = 0;
+    for (const cap of this.caps) {
+      if (t <= cap) allowing++;
+      else break;
+    }
+    const open = new Set<number>();
+    for (let i = 0; i < allowing * this.rounds; i++) open.add(i);
+    const ways = new Map<string, Way>();
+    // `at` is latest first, so from the soonest departure catchable on towards
+    // later ones; a slot unreachable at one is unreachable at every later one
+    const profile = this.profile.get(u)!;
+    for (let k = bisectRight(at, -(now + t)) - 1; k >= 0 && open.size > 0; k--) {
+      const { door, hop } = profile[k]!;
+      for (const i of [...open].sort((a, b) => a - b)) {
+        if (door[i] === Infinity) {
+          open.delete(i);
+          continue;
+        }
+        const way = this.chain(hop[i]!, i);
+        if (!way.some(([c]) => taken.has(tripOf[c]!))) {
+          open.delete(i);
+          const key = wayKey(way);
+          if (!ways.has(key)) ways.set(key, way);
+        }
+      }
+    }
+    return [...ways.values()].map((way) => [this.journey(u, t, now, way), way]);
+  }
+
+  /** Journey `j` on `way`, its first vehicle boarded instead at the stop the
+   * origin walks least to among those it calls at before it is left and
+   * leaves after the walk there; as it was where no such stop walks less.
+   * Mirrors `_Profile._reboarded`. */
+  private reboarded(access: Map<number, number>, now: number, j: Journey, way: Way): [Journey, Way] {
+    const { depS, depT, tripOf } = this.hops;
+    const [c, e, walked] = way[0]!;
+    const trip = tripOf[c]!;
+    let best: { walk: number; h: number } | null = null;
+    for (const { u, d, c: h } of this.boards) {
+      const walk = access.get(u);
+      if (tripOf[h] !== trip || walk === undefined || now + walk > d || d > depT[e]!) continue;
+      if (best === null || walk < best.walk || (walk === best.walk && h < best.h)) best = { walk, h };
+    }
+    if (best === null || best.walk >= access.get(depS[c]!)!) return [j, way];
+    const moved: Way = [[best.h, e, walked], ...way.slice(1)];
+    return [{ ...this.journey(depS[best.h]!, best.walk, now, moved), tiedAt: journeyBoards(j)! }, moved];
   }
 
   /** Every way from a stop the origin walks to that is a near tie of one of

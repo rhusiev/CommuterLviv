@@ -31,7 +31,7 @@ USUAL_KMH = footpaths.SPEED * 3.6   # the pace the footpaths are timed at, in km
 BUNDLE_VERSION = 2
 # the planner semantics the bundle's constants describe; a client that plans
 # from the bundle refuses one it does not know
-PLANNER_VERSION = 1
+PLANNER_VERSION = 2
 # a walk is drawn along the footpath found within its timed seconds times
 # DRAWN_SLACK, plus DRAWN_EXTRA s
 DRAWN_SLACK = 1.5
@@ -159,6 +159,8 @@ class Planner:
                     "grace": plan.GRACE,
                     "hurryWalkM": plan.HURRY_WALK_M,
                     "nearTie": plan.NEAR_TIE,
+                    "sameDoor": plan.SAME_DOOR,
+                    "longTie": plan.LONG_TIE,
                     "closeS": plan.CLOSE_S,
                     "detour": plan.DETOUR,
                     "firstWalk": plan.FIRST_WALK,

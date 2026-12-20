@@ -75,6 +75,10 @@ class Journey:
     aboard: bool = False
     # its first ride is caught only by hurrying to it (`_Profile.hurrying`)
     hurry: bool = False
+    # when its first vehicle left the stop it was found boarding at, where
+    # `_Profile._reboarded` moved it to a stop nearer the origin; None where
+    # it was not moved. `_rank` judges near ties by it
+    tied_at: float | None = None
 
     @property
     def backup(self):
@@ -104,6 +108,12 @@ class Journey:
     def boards(self):
         """When the first ride leaves, or None on a walk."""
         return next((leg.dep for leg in self.legs if leg.kind == "ride"), None)
+
+    @property
+    def tied(self):
+        """When the first ride leaves for judging a near tie (`_near`): from
+        the stop it was found boarding at (`tied_at`)."""
+        return self.boards if self.tied_at is None else self.tied_at
 
     @property
     def live(self):

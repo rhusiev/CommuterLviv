@@ -5,7 +5,7 @@ library;
 
 import '../transfers.dart';
 import '../walk.dart';
-import 'ranking.dart' show closeS, nearTie;
+import 'ranking.dart' show closeS, longTie, nearTie, sameDoor;
 import 'scan.dart'
     show backupWindow, changeAhead, changeSlack, grace, hurryWalkM;
 import 'search.dart'
@@ -18,7 +18,7 @@ const bundleVersion = 2;
 
 /// The planner semantics the bundle's constants describe; a client refuses
 /// one it does not know. Mirrors `live/journeys.py` (`PLANNER_VERSION`).
-const plannerVersion = 1;
+const plannerVersion = 2;
 
 /// How fast the footpaths are timed at, in km/h. Mirrors `live/journeys.py`
 /// (`USUAL_KMH`).
@@ -153,6 +153,8 @@ void _checkConstants(Map<String, dynamic> planner) {
   check('grace', constants['grace'], grace);
   check('hurryWalkM', constants['hurryWalkM'], hurryWalkM);
   check('nearTie', constants['nearTie'], nearTie);
+  check('sameDoor', constants['sameDoor'], sameDoor);
+  check('longTie', constants['longTie'], longTie);
   check('closeS', constants['closeS'], closeS);
   check('detour', constants['detour'], detour);
   check('firstWalk', constants['firstWalk'], firstWalk);

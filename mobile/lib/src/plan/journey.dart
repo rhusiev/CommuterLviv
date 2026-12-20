@@ -100,6 +100,7 @@ class PJourney {
     this.backups = const [],
     this.aboard = false,
     this.hurry = false,
+    this.tiedAt,
   ]);
 
   final List<PLeg> legs;
@@ -108,6 +109,11 @@ class PJourney {
   final List<List<PBackup>> backups;
   final bool aboard;
   final bool hurry;
+
+  /// When its first vehicle left the stop it was found boarding at, where
+  /// `_reboarded` moved it to a stop nearer the origin. `rank` judges near
+  /// ties by it.
+  final double? tiedAt;
 
   /// How many ways back up the weakest ride, for the ranking to prefer.
   int get backup {
@@ -128,6 +134,10 @@ class PJourney {
   double get dep => legs.first.dep;
   double get arr => legs.last.arr;
   int get rides => legs.where((l) => l.kind == 'ride').length;
+
+  /// When the first ride leaves for judging a near tie: from the stop it was
+  /// found boarding at ([tiedAt]).
+  double? get tied => tiedAt ?? boards;
 
   /// When the first ride leaves, or null on a walk.
   double? get boards {
@@ -173,5 +183,5 @@ class PJourney {
   }
 
   PJourney withBackups(List<List<PBackup>> backups) =>
-      PJourney(legs, backups, aboard, hurry);
+      PJourney(legs, backups, aboard, hurry, tiedAt);
 }
