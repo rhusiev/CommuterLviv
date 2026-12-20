@@ -76,7 +76,7 @@ class Journey:
     # its first ride is caught only by hurrying to it (`_Profile.hurrying`)
     hurry: bool = False
     # when its first vehicle left the stop it was found boarding at, where
-    # `_Profile._reboarded` moved it to a stop nearer the origin; None where
+    # `_Profile.reboarded` moved it to a stop nearer the origin; None where
     # it was not moved. `_rank` judges near ties by it
     tied_at: float | None = None
 

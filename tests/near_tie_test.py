@@ -12,6 +12,7 @@ from commuterlviv.plan.ranking import _rank
 from commuterlviv.plan.scan import _Profile
 
 from . import city
+from .streets import DOOR
 
 NOW = city.at(city.SEARCH_AT)
 END = city._point(city.LENGTH)
@@ -95,6 +96,28 @@ def test_a_close_option_is_a_free_bus_a_taken_one_overtakes(planner):
 
     assert _firsts(planner, BETWEEN, runs) == [(1, "s1")]
     assert _firsts(planner, BETWEEN, runs, close=True) == [(1, "s1"), (2, "s1")]
+
+
+def test_with_nothing_taken_a_stop_offers_what_the_scan_gives_from_it(
+        planner, monkeypatch):
+    # `_soonest_free` reads every boarding, `options` the profile: where no
+    # vehicle is taken they must agree, ways and order. Checked on each scan
+    # a close search builds, from each stop its origin walks to
+    real, seen = _Profile.close, []
+
+    def checked(scan, access, now, found):
+        for u, t in access.items():
+            assert scan._soonest_free(u, t, now, set()) == \
+                scan.options({u: t}, now)
+            seen.append(u)
+        return real(scan, access, now, found)
+
+    monkeypatch.setattr(_Profile, "close", checked)
+    arrivals = city.arrivals(planner.cat, NOW, city.SEARCH_VEH, 1, NOW + 300)
+    for origin in (BETWEEN, city._point(0.0), DOOR):
+        planner.journeys(origin, END, arrivals, NOW, None, True, close=True)
+
+    assert seen
 
 
 def test_a_ride_is_not_moved_to_board_past_where_it_is_left():

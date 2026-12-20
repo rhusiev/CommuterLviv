@@ -491,9 +491,9 @@ with the option's ride behind it. On the report of 2026-12-20 А51, leaving
 310 s before Тр38 and 15 s behind it at the door, was offered nowhere.
 
 A near tie, and a close option below, boards its first vehicle at the stop the
-origin walks least to among those it calls at in time (`_Profile.reboarded`),
-though it then leaves after the option: the door is reached as before, with
-less walking. It stays where it was found when the move would make it a bus
+origin walks least to among those it calls at before it is left and reaches in
+time (`_Profile.reboarded`), even where it then leaves after the option: the
+door is reached as before, with less walking. It stays where it was found when the move would make it a bus
 waited for with rides added, and in a search from on board, where the change
 onto the moved ride would need slack. On the report of 2026-12-17 А92 was
 offered from a stop a minute's walk away, though it called at the stop at hand

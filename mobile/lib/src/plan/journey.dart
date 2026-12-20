@@ -111,7 +111,7 @@ class PJourney {
   final bool hurry;
 
   /// When its first vehicle left the stop it was found boarding at, where
-  /// `_reboarded` moved it to a stop nearer the origin. `rank` judges near
+  /// `reboarded` moved it to a stop nearer the origin. `rank` judges near
   /// ties by it.
   final double? tiedAt;
 

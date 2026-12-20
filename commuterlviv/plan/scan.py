@@ -268,7 +268,7 @@ class _Profile:
         it rides no vehicle one kept before it rides: from a stop `options`
         passed over, on another vehicle, they are what `_rank` keeps when
         beaten narrowly. A stop whose soonest way rides an option's vehicle offers
-        its next one, as on the report of 2026-12-17: А47 the option at the
+        its next free one, as on the report of 2026-12-17: А47 the option at the
         stop at hand, А92 there two minutes later was offered nowhere."""
         trip_of = self.hops[4]
         taken = {trip_of[c] for _, way in found for c, *_ in way}
