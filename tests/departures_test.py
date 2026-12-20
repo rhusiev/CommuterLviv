@@ -32,7 +32,7 @@ def test_the_offline_bundle_answers_departures_like_the_planner(planner):
 
     bundle = json.loads(json.dumps(planner.bundle(NOW)))
     assert bundle["v"] == 2
-    assert bundle["planner"]["v"] == 1
+    assert bundle["planner"]["v"] == 2
     assert bundle["catalog"] == planner.cat.tag
 
     def runs(service, day):

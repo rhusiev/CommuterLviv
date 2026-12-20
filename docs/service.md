@@ -115,11 +115,14 @@ wall segments `wall`, and `secs`, each edge's seconds bent by Tobler
 slopes, so the phone needs no elevation). Coordinates are rounded to a
 centimetre, seconds to a hundredth. `planner` names the local planner's
 semantics (`v`, `walkKmh`) and the constants and tie-breaks it must keep
-(`constants`: change slack, backup window, grace, hurry distance, near tie,
-close window, detour bounds, rounds, walk caps, transfer cap, keep). A client
-that plans from the bundle refuses a `planner.v` it does not know, and checks
-the constants against its own. The phone answers departures from it exactly
-the way `Planner.departures` does from the timetable, and plans scheduled
+(`constants`: change slack, backup window, grace, hurry distance, near tie
+with its same-door and long windows, close window, detour bounds, rounds,
+walk caps, transfer cap, keep). A client that plans from the bundle refuses a `planner.v`
+it does not know, and checks the constants against its own. `planner.v` 2
+(2026-12-20) widened near ties and changed which stop near ties and close
+options board at, so an app built for 1 refuses a newer bundle. The phone
+answers departures from it exactly the way `Planner.departures` does from the
+timetable, and plans scheduled
 journeys from it without asking the service. The ETag hashes the body without
 its `built` stamp, so a renewal of the trips, the calendar, the format version
 or the planner's constants changes it; a match is a bodiless 304. Gzip is
@@ -481,17 +484,33 @@ the soonest at the door counting the minutes walked. It rides no vehicle an
 option or another near tie rides, since that is no other way should the vehicle
 be late, and it is not a bus waited for with rides added, as for backups. А10
 at 13:55 to the door at 14:13 is listed beside Тр38 at 13:56 to the door at
-14:11 this way.
+14:11 this way. A way at the door at most a minute after the option
+(`SAME_DOOR`) is a near tie when it leaves up to 15 minutes before it
+(`LONG_TIE`), both chosen, not derived: the earlier bus there at the same time,
+with the option's ride behind it. On the report of 2026-12-20 А51, leaving
+310 s before Тр38 and 15 s behind it at the door, was offered nowhere.
+
+A near tie, and a close option below, boards its first vehicle at the stop the
+origin walks least to among those it calls at before it is left and reaches in
+time (`_Profile.reboarded`), even where it then leaves after the option: the
+door is reached as before, with less walking. It stays where it was found when the move would make it a bus
+waited for with rides added, and in a search from on board, where the change
+onto the moved ride would need slack. On the report of 2026-12-17 А92 was
+offered from a stop a minute's walk away, though it called at the stop at hand
+12 s after А47.
 
 With `&close=1` a way another beats only narrowly is an option too: at the door
 at most 5 minutes after the one beating it (`CLOSE_S`, chosen, not derived),
 with no more rides (`ranking._close`). The usual scan cannot find most of them,
 as it keeps per slot only the soonest way from any stop in reach, so each stop
-the origin walks to adds its own soonest ways (`_Profile.close`), soonest first,
-each riding no vehicle a way found or kept before it rides. On the report of
-2026-11-02 that added А16 from a 549 m walk, at the door at 18:02, beside А27
-from a 377 m one at 18:01, which beats it on every count; the search took 250 ms
-against 237 (median of 5, on the dev server).
+the origin walks to adds its own soonest ways on vehicles no way found rides
+(`_Profile.close`), soonest first, each riding no vehicle a way kept before it
+rides. On the report of 2026-11-02 that added А16 from a 549 m walk, at the
+door at 18:02, beside А27 from a 377 m one at 18:01, which beats it on every
+count; the search took 250 ms against 237 (median of 5, on the dev server). A
+stop whose soonest way is an option's offers its next free one, read off every
+boarding there, as the scan keeps no departure a later one beats: on the
+report of 2026-12-17, А92 two minutes after А47 at the stop at hand.
 
 A journey resting on the timetable alone never beats one on tracked vehicles
 out of the list, however much sooner it arrives, and the best way on tracked

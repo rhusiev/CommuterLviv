@@ -9,6 +9,12 @@ import 'journey.dart';
 /// other beats it - whichever comes first. Chosen, not derived.
 const nearTie = 300.0;
 
+/// s: a way leaving earlier than that is still a near tie when it reaches the
+/// door at most [sameDoor] after the option and leaves at most [longTie]
+/// before it. Both chosen, not derived.
+const sameDoor = 60.0;
+const longTie = 900.0;
+
 /// s: with close options asked for, a journey beaten by one at most this much
 /// sooner at the door, riding no fewer times, is offered too. Chosen, not
 /// derived.
@@ -49,6 +55,7 @@ List<PJourney> listed(List<PJourney> found) {
         ],
         j.aboard,
         j.hurry,
+        j.tiedAt,
       ),
   ];
 }
@@ -64,11 +71,13 @@ String _bridesKey(PBackup b) =>
 
 /// Whether a way whose first ride leaves at [boards] and which reaches the
 /// door at [arr] is a near tie of journey [o]: leaving before its first ride
-/// by at most [nearTie] and arriving at most [nearTie] after it.
-bool near(PJourney o, double boards, double arr) =>
-    o.boards! - nearTie <= boards &&
-    boards < o.boards! &&
-    arr <= o.arr + nearTie;
+/// by at most [nearTie] and arriving at most [nearTie] after it, or by at most
+/// [longTie] and arriving at most [sameDoor] after it.
+bool near(PJourney o, double boards, double arr) {
+  if (!(boards < o.boards!) || arr > o.arr + nearTie) return false;
+  final early = o.boards! - boards;
+  return early <= nearTie || (early <= longTie && arr <= o.arr + sameDoor);
+}
 
 /// Whether journey [j], beaten by [o], is beaten only narrowly: at the door
 /// at most [closeS] after it, with no more rides.
@@ -113,7 +122,7 @@ List<PJourney> rank(
           !((o.timetable && !j.timetable) ||
               (j.rides > 0 &&
                   o.rides > 0 &&
-                  (near(o, j.boards!, j.arr) || (closeWays && close(o, j)))))) {
+                  (near(o, j.tied!, j.arr) || (closeWays && close(o, j)))))) {
         beaten = true;
         break;
       }

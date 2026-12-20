@@ -118,10 +118,13 @@ def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
             # a hurry option may ask for a dash, not a run: HURRY_WALK_M is in
             # metres, the walk's own seconds are paced
             cap = HURRY_WALK_M / footpaths.SPEED * walk.pace
-            more += scan.hurrying(access, hurry, start, found, cap,
-                                  math.inf if walked is None else walked)
-            if close:
-                more += scan.close(access, start, found + more)
+            hurried = scan.hurrying(access, hurry, start, found, cap,
+                                    math.inf if walked is None else walked)
+            closer = scan.close(access, start, found + more + hurried) \
+                if close else []
+            # in this order: `_rank` breaks ties by it
+            more = [*scan.reboarded(access, start, more), *hurried,
+                    *scan.reboarded(access, start, closer)]
         found = scan.backed(found + more)
         if trip is None:
             found += _only_walking(walked, now)

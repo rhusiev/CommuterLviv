@@ -74,7 +74,7 @@ def _cases():
 def fixture_data(planner):
     bundle = planner.bundle(NOW)
     assert bundle["v"] == 2
-    assert bundle["planner"]["v"] == 1
+    assert bundle["planner"]["v"] == 2
     constants = bundle["planner"]["constants"]
     assert constants == {
         "changeAhead": list(plan.CHANGE_AHEAD),
@@ -83,6 +83,8 @@ def fixture_data(planner):
         "grace": plan.GRACE,
         "hurryWalkM": plan.HURRY_WALK_M,
         "nearTie": plan.NEAR_TIE,
+        "sameDoor": plan.SAME_DOOR,
+        "longTie": plan.LONG_TIE,
         "closeS": plan.CLOSE_S,
         "detour": plan.DETOUR,
         "firstWalk": plan.FIRST_WALK,

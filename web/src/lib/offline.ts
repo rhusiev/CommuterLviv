@@ -5,7 +5,7 @@
  * else never opens the database, so an online page pays nothing for it. */
 
 import { BASE, catalogTag } from "./api";
-import { BUNDLE_VERSION, type BundleJson } from "./plan/bundle";
+import { BUNDLE_VERSION, PLANNER_VERSION, type BundleJson } from "./plan/bundle";
 import { LocalPlanner, type DayResolver } from "./plan/local";
 import type { Catalog } from "./types";
 
@@ -53,7 +53,7 @@ function known(bundle: unknown): bundle is BundleJson {
     typeof bundle === "object" &&
     bundle !== null &&
     (bundle as BundleJson).v === BUNDLE_VERSION &&
-    (bundle as BundleJson).planner?.v === 1
+    (bundle as BundleJson).planner?.v === PLANNER_VERSION
   );
 }
 

@@ -372,14 +372,16 @@ export class Profile {
     return out;
   }
 
-  /** Per stop the origin walks to, its own soonest ways. */
+  /** Per stop the origin walks to, its own soonest ways on vehicles no way
+   * of `found` rides, each kept where it rides no vehicle one kept before it
+   * rides. */
   close(access: Map<number, number>, now: number, found: [Journey, Way][]): [Journey, Way][] {
     const tripOf = this.hops.tripOf;
     const taken = new Set<number>();
     for (const [, way] of found) for (const [c] of way) taken.add(tripOf[c]!);
     const ways: [Journey, Way][] = [];
     for (const [u, t] of access) {
-      for (const x of this.options(new Map([[u, t]]), now)) ways.push(x);
+      for (const x of this.soonestFree(u, t, now, taken)) ways.push(x);
     }
     ways.sort((a, b) => compareScore(scoreJourney(a[0]), scoreJourney(b[0])));
     const out: [Journey, Way][] = [];
@@ -391,6 +393,92 @@ export class Profile {
       }
     }
     return out;
+  }
+
+  /** Per slot, the soonest way to the door from `u`, `t` s away, riding no
+   * trip of `taken`, as `options` gives journeys: read off every boarding at
+   * `u`, a tie at the door going to the later departure, then to the hop met
+   * first. Mirrors `_Profile._soonest_free`. */
+  private soonestFree(u: number, t: number, now: number, taken: Set<number>): [Journey, Way][] {
+    const tripOf = this.hops.tripOf;
+    const catchable = this.boardingAt(u).filter(({ d }) => d >= now + t);
+    let allowing = 0;
+    for (const cap of this.caps) {
+      if (t <= cap) allowing++;
+      else break;
+    }
+    const ways = new Map<string, Way>();
+    for (let i = 0; i < allowing * this.rounds; i++) {
+      const ranked = catchable
+        .map(({ d, c }) => ({ arr: this.via.get(c)!.door[i]!, d, c }))
+        .sort((a, b) => (a.arr !== b.arr ? a.arr - b.arr : a.d !== b.d ? b.d - a.d : a.c - b.c));
+      for (const { arr, c } of ranked) {
+        if (arr === Infinity) break;
+        const way = this.chain(c, i);
+        if (!way.some(([h]) => taken.has(tripOf[h]!))) {
+          const key = wayKey(way);
+          if (!ways.has(key)) ways.set(key, way);
+          break;
+        }
+      }
+    }
+    return [...ways.values()].map((way) => [this.journey(u, t, now, way), way]);
+  }
+
+  private atStop: Map<number, { d: number; c: number }[]> | null = null;
+
+  /** Every (departure, hop) boarded at stop `u`. */
+  private boardingAt(u: number): { d: number; c: number }[] {
+    if (this.atStop === null) {
+      this.atStop = new Map();
+      for (const { u: w, d, c } of this.boards) {
+        const got = this.atStop.get(w);
+        if (got) got.push({ d, c });
+        else this.atStop.set(w, [{ d, c }]);
+      }
+    }
+    return this.atStop.get(u) ?? [];
+  }
+
+  private onTrip: Map<number, { u: number; d: number; c: number }[]> | null = null;
+
+  /** Every (stop, departure, hop) boarded on `trip`. */
+  private tripBoards(trip: number): { u: number; d: number; c: number }[] {
+    if (this.onTrip === null) {
+      this.onTrip = new Map();
+      for (const b of this.boards) {
+        const t = this.hops.tripOf[b.c]!;
+        const got = this.onTrip.get(t);
+        if (got) got.push(b);
+        else this.onTrip.set(t, [b]);
+      }
+    }
+    return this.onTrip.get(trip) ?? [];
+  }
+
+  /** Each of `found`, its first vehicle boarded instead at the stop the
+   * origin walks least to among those it calls at before it is left and
+   * leaves after the walk there; as it was where none walks less, or where
+   * the move would make it a bus waited for with rides added. Mirrors
+   * `_Profile.reboarded`. */
+  reboarded(access: Map<number, number>, now: number, found: [Journey, Way][]): [Journey, Way][] {
+    const { depS } = this.hops;
+    const leaves = this.leaves();
+    return found.map(([j, way]) => {
+      const [c, e, walked] = way[0]!;
+      let best: { walk: number; h: number } | null = null;
+      // hops are latest first and a trip's later hop first on a tie, so its
+      // hops boarded no later than `e` are those from `e` on
+      for (const { u, d, c: h } of this.tripBoards(this.hops.tripOf[c]!)) {
+        const walk = access.get(u);
+        if (h < e || walk === undefined || now + walk > d) continue;
+        if (best === null || walk < best.walk || (walk === best.walk && h < best.h)) best = { walk, h };
+      }
+      if (best === null || best.walk >= access.get(depS[c]!)!) return [j, way];
+      const moved: Way = [[best.h, e, walked], ...way.slice(1)];
+      if (this.waits(moved, leaves)) return [j, way];
+      return [{ ...this.journey(depS[best.h]!, best.walk, now, moved), tiedAt: journeyBoards(j)! }, moved];
+    });
   }
 
   /** Every way from a stop the origin walks to that is a near tie of one of
