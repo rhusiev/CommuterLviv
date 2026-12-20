@@ -592,7 +592,10 @@ class _JourneyPanelState extends State<JourneyPanel> {
   Widget _when() => Row(
     children: [
       if (widget.aboard == null) ...[
-        RowLabel(text: txt.departAt, icon: Icons.schedule),
+        SizedBox(
+          width: 76,
+          child: RowLabel(text: txt.departAt, icon: Icons.schedule),
+        ),
         Tooltip(
           message: txt.leaveOn,
           child: ActionChip(

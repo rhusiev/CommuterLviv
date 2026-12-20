@@ -336,7 +336,7 @@ function Wait({ minutes }: { minutes: number | undefined }) {
 /** A row's lead: minutes after an icon, said in full by its title */
 function MinutesLead({ icon, minutes, said }: { icon: IconName; minutes: number; said: (m: number) => string }) {
   return (
-    <span title={said(minutes)} className="flex w-12 shrink-0 items-center gap-0.5 text-xs text-slate-400">
+    <span title={said(minutes)} className="flex w-14 shrink-0 items-center gap-0.5 whitespace-nowrap text-xs text-slate-400">
       <Icon name={icon} className="size-3.5" />
       {t.minutes(minutes)}
     </span>

@@ -706,7 +706,7 @@ export function App() {
           </span>
         )}
         <span
-          className="bar pointer-events-auto ml-auto flex h-10 items-center gap-2 px-3.5 text-xs text-slate-400"
+          className="bar pointer-events-auto ml-auto flex h-11 items-center gap-2 px-3.5 text-xs text-slate-400"
           title={`${t.connection[connection]} - ${t.vehicles(count)}`}
         >
           {/* Neutral at zero: a green dot over "0 vehicles" reads as healthy service */}
@@ -880,7 +880,7 @@ export function App() {
         <aside
           ref={panel}
           // A folded line is its title alone, so the map shows the line
-          className={`panel absolute left-3 ${panelTop} z-20 w-80 max-w-[calc(100vw-1.5rem)] p-3 ${route !== null && lineFolded ? "" : "bottom-20"}`}
+          className={`panel absolute left-3 ${panelTop} z-20 w-80 max-w-[calc(100vw-1.5rem)] p-3 ${route !== null && lineFolded ? "" : `h-fit ${tall}`}`}
         >
           {route === null ? (
             <LinesBrowse

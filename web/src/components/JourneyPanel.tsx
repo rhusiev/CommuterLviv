@@ -401,7 +401,7 @@ export function JourneyPanel({
         />
       )}
 
-      <div className="flex flex-col gap-2">
+      <div className="relative flex flex-col gap-2">
         <div className="flex gap-2">
           <button
             onClick={() => {
@@ -452,6 +452,7 @@ export function JourneyPanel({
           />
         )}
         {filtersOpen && (
+          <div className="absolute right-0 top-full z-30 mt-2">
           <FiltersPanel
             avoid={avoid}
             timetable={timetable}
@@ -480,6 +481,7 @@ export function JourneyPanel({
               if (found !== null) void search(next);
             }}
           />
+          </div>
         )}
       </div>
 
