@@ -521,9 +521,8 @@ class _JourneyPanelState extends State<JourneyPanel>
             _when(),
           ],
           if (_failed != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
+            _said(
+              Text(
                 _failed!,
                 style: TextStyle(
                   color: material.Theme.of(context).colorScheme.error,
@@ -890,6 +889,7 @@ class _JourneyPanelState extends State<JourneyPanel>
         if (note != null && n == 0) return note;
         final i = note == null ? n : n - 1;
         return JourneyOption(
+          key: ObjectKey(ranked[i]),
           journey: ranked[i],
           shown: ranked[i] == _shown,
           onShow: () =>

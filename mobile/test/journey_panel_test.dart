@@ -449,14 +449,14 @@ void main() {
     final api = await pump(
       tester,
       server: 'http://${server.address.host}:${server.port}',
-      leaveAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 2,
+      leaveAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 5,
       catalog: _twoLines,
       from: const LatLng(49.84, 24.03),
       to: const LatLng(49.81, 24.05),
     );
     expect(find.text(txt.now), findsNothing);
     // The panel reads the wall clock, which a test's fake one does not move
-    await tester.runAsync(() => Future.delayed(const Duration(seconds: 3)));
+    await tester.runAsync(() => Future.delayed(const Duration(seconds: 6)));
     await tester.tap(find.text(txt.findJourney));
     await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
 

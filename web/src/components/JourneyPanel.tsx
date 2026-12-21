@@ -526,7 +526,11 @@ export function JourneyPanel({
         )}
       </div>
 
-      {failed !== null && <p className="text-sm text-rose-300">{failed}</p>}
+      {failed !== null && (
+        <p role="alert" className="text-sm text-rose-300">
+          {failed}
+        </p>
+      )}
       {/* Why nothing to ride was found; with the timetable off also the way
           out, as it is never turned on unasked. Nothing is known to be missing
           until the search running answers. Always there, to be read out */}
