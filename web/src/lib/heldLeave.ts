@@ -7,24 +7,31 @@ export const AWAY_MS = 3_600_000;
  *  for a day long out of mind. */
 export class HeldLeave {
   private leave: number | null = null;
-  private seen = 0;
+  /** When the planner went out of sight; null while it is in sight */
+  private leftAt: number | null = null;
 
-  /** Unix seconds, or null for now. A time that has passed reads as null: the
-   *  service rejects a stale one */
-  at(): number | null {
-    const now = Date.now();
-    if (this.leave !== null && (this.leave * 1000 <= now || now - this.seen >= AWAY_MS)) this.leave = null;
+  /** Unix seconds, or null for now, for a planner just opened. A time that has
+   *  passed reads as null: the service rejects a stale one */
+  open(): number | null {
+    if (this.back() || (this.leave !== null && this.leave * 1000 <= Date.now())) this.leave = null;
     return this.leave;
   }
 
   hold(at: number | null) {
     this.leave = at;
-    this.seen = Date.now();
   }
 
   /** The planner goes out of sight */
   left() {
-    this.seen = Date.now();
+    this.leftAt = Date.now();
+  }
+
+  /** The planner is in sight again: whether it was gone too long for its leave
+   *  time to still be meant */
+  back(): boolean {
+    const left = this.leftAt;
+    this.leftAt = null;
+    return left !== null && Date.now() - left >= AWAY_MS;
   }
 }
 

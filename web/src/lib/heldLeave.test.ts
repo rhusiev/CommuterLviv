@@ -13,20 +13,23 @@ afterEach(() => vi.useRealTimers());
 
 test("a leave time outlasts a short look elsewhere", () => {
   held.hold(TOMORROW);
-  vi.setSystemTime(NOON + 3 * AWAY_MS);
   held.left();
-  vi.setSystemTime(NOON + 4 * AWAY_MS - 1);
-  expect(held.at()).toBe(TOMORROW);
+  vi.setSystemTime(NOON + AWAY_MS - 1);
+  expect(held.open()).toBe(TOMORROW);
+  // the time in sight since is not time away
+  vi.setSystemTime(NOON + 3 * AWAY_MS);
+  expect(held.back()).toBe(false);
 });
 
 test("a leave time is now again after an hour out of sight", () => {
   held.hold(TOMORROW);
+  held.left();
   vi.setSystemTime(NOON + AWAY_MS);
-  expect(held.at()).toBeNull();
+  expect(held.open()).toBeNull();
 });
 
-test("a leave time that has passed is now", () => {
+test("a planner opened past its leave time leaves now", () => {
   held.hold(NOON / 1000 + 300);
   vi.setSystemTime(NOON + 300_000);
-  expect(held.at()).toBeNull();
+  expect(held.open()).toBeNull();
 });

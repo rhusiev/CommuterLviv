@@ -48,7 +48,7 @@ Future<Api> pump(
   FlutterSecureStorage.setMockInitialValues({});
   final api = await Api.open();
   if (server != null) await api.setBase(server);
-  api.leave.hold(leaveAt, DateTime.now());
+  api.leave.hold(leaveAt);
   var folded = false;
   var asking = ask;
   await tester.pumpWidget(
@@ -356,6 +356,11 @@ void main() {
     await tester.pump();
     expect(clock, findsOneWidget);
 
+    // The notification shade: never out of sight, so no time away
+    go([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await tester.pump();
+    expect(clock, findsOneWidget);
+
     go(away);
     api.leave.leftAt(DateTime.now().subtract(HeldLeave.awayFor));
     go(back);
@@ -388,6 +393,28 @@ void main() {
     await pumpUntil(tester, () => asked.length > 1);
     expect(asked.last.queryParameters['timetable'], isNot('0'));
     await pumpUntil(tester, () => !tester.any(find.text(txt.offNoRide)));
+  });
+
+  testWidgets('leaving later than vehicles are tracked, the warning says so', (
+    tester,
+  ) async {
+    allowRealHttp();
+    final server = (await tester.runAsync(() => _serve([], walkOnly: true)))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      prefs: {'commuterlviv.timetable': false},
+      leaveAt:
+          DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch ~/
+          1000,
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => tester.any(find.text(txt.offTooFar)));
+    expect(find.text(txt.offNoRide), findsNothing);
   });
 
   testWidgets('a hurrying speed is sent once set, and flags an option', (

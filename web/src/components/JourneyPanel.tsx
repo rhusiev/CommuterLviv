@@ -32,6 +32,9 @@ import type { Aboard, Catalog, Journey, Place } from "../lib/types";
 import type { Plan } from "../lib/types";
 import type { Planner } from "../lib/planner";
 
+/** How far ahead a tracked vehicle is predicted (`replay.HORIZON`) */
+const TRACKED_MS = 45 * 60_000;
+
 /** `name` is what it was called where it was chosen, outside the planner */
 export type Point = { lat: number; lon: number; name?: string };
 /** Where a journey starts: a point, or on board a vehicle */
@@ -139,7 +142,9 @@ export function JourneyPanel({
    * turning the timetable off mid-search cannot be overwritten by it */
   const askSeq = useRef(0);
   /** Unix seconds, or null for now - which is what the service assumes */
-  const [at, setAt] = useState<number | null>(() => heldLeave.at());
+  const [at, setAt] = useState<number | null>(() => heldLeave.open());
+  /** The last search left later than any vehicle is tracked */
+  const [tooFar, setTooFar] = useState(false);
   const [prefer, setPrefer] = useState<Prefer>(heldPrefer);
   /** Whether this search may rest rides on the timetable alone */
   const [timetable, setTimetable] = useState(heldTimetable);
@@ -198,6 +203,7 @@ export function JourneyPanel({
     }
     const mine = ++askSeq.current;
     setSearched({ from, to });
+    setTooFar(!aboard && at !== null && at * 1000 - Date.now() > TRACKED_MS);
     setBusy(true);
     setFailure(null);
     setReportable(null);
@@ -251,8 +257,9 @@ export function JourneyPanel({
   // old one goes with it
   const looked = useEffectEvent(() => {
     if (document.hidden) heldLeave.left();
-    else if (at !== null && heldLeave.at() === null) {
+    else if (heldLeave.back() && at !== null) {
       setAt(null);
+      heldLeave.hold(null);
       forget();
     }
   });
@@ -512,7 +519,7 @@ export function JourneyPanel({
       {options !== null && !sameEnd && !timetable && options.every((j) => j.rides === 0) && (
         <div className="flex items-center gap-2 text-sm text-amber-300">
           <Icon name="siren" className="size-5 shrink-0" />
-          <span className="min-w-0 flex-1">{t.offNoRide}</span>
+          <span className="min-w-0 flex-1">{tooFar ? t.offTooFar : t.offNoRide}</span>
           <button onClick={() => allowTimetable(true)} className="btn-quiet h-11 shrink-0">
             {t.useTimetable}
           </button>

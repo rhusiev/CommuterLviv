@@ -682,7 +682,7 @@ def test_an_answer_with_nothing_to_ride_warns_that_the_timetable_is_off(page):
         _plan_to_town_hall(page)
     assert "timetable=0" in asked.value.url
     warning = page.get_by_text("the timetable is off")
-    playwright.expect(warning).to_be_visible()
+    playwright.expect(warning).to_have_text(re.compile("^No ride found"))
 
     with page.expect_request(lambda r: "/api/plan?" in r.url) as asked:
         page.get_by_role("button", name="Use the timetable", exact=True).click()

@@ -145,7 +145,7 @@ class _JourneyPanelState extends State<JourneyPanel>
   }
 
   /// Unix seconds to leave at; null is now, which is what the server assumes.
-  late int? _at = widget.api.leave.at(DateTime.now());
+  late int? _at = widget.api.leave.open(DateTime.now());
 
   late Prefer _prefer = widget.api.prefer;
   late Set<String> _avoid = widget.api.avoid;
@@ -181,8 +181,8 @@ class _JourneyPanelState extends State<JourneyPanel>
     final now = DateTime.now();
     if (state == AppLifecycleState.paused) widget.api.leave.leftAt(now);
     if (state == AppLifecycleState.resumed &&
-        _at != null &&
-        widget.api.leave.at(now) == null) {
+        widget.api.leave.back(now) &&
+        _at != null) {
       _leave(null);
     }
   }
@@ -243,7 +243,7 @@ class _JourneyPanelState extends State<JourneyPanel>
 
   void _leave(DateTime? at) => setState(() {
     _at = at == null ? null : at.millisecondsSinceEpoch ~/ 1000;
-    widget.api.leave.hold(_at, DateTime.now());
+    widget.api.leave.hold(_at);
     _forget();
   });
 
@@ -805,6 +805,13 @@ class _JourneyPanelState extends State<JourneyPanel>
     ),
   );
 
+  /// How far ahead a tracked vehicle is predicted (`replay.HORIZON`)
+  static const _tracked = Duration(minutes: 45);
+
+  /// Leaving later than any vehicle is tracked
+  bool get _isTooFar =>
+      widget.aboard == null && _leaving.difference(DateTime.now()) > _tracked;
+
   /// Nothing to ride with the timetable off: why, and the way out. It is
   /// never turned on unasked
   Widget _offNote() => Padding(
@@ -813,7 +820,7 @@ class _JourneyPanelState extends State<JourneyPanel>
       spacing: 8,
       children: [
         const Icon(Icons.warning_amber, color: Colors.amber, size: 20),
-        Expanded(child: Text(txt.offNoRide)),
+        Expanded(child: Text(_isTooFar ? txt.offTooFar : txt.offNoRide)),
         TextButton(
           onPressed: () => _toggleTimetable(true),
           child: Text(txt.useTimetable),
@@ -847,21 +854,23 @@ class _JourneyPanelState extends State<JourneyPanel>
       shrinkWrap: true,
       padding: EdgeInsets.zero,
       itemCount: ranked.length + (note ? 1 : 0),
-      itemBuilder: (_, i) => i == ranked.length
-          ? _offNote()
-          : JourneyOption(
-              journey: ranked[i],
-              shown: ranked[i] == _shown,
-              onShow: () =>
-                  setState(() => _show(ranked[i] == _shown ? null : ranked[i])),
-              prefer: _prefer,
-              place: (i) => ranked.indexOf(options[i]) + 1,
-              catalog: widget.catalog,
-              onStop: widget.onStop,
-              onLine: widget.onLine,
-              onWay: (pick) => _takeWay(ranked[i], pick),
-              onFollow: () => widget.onFollow(ranked[i]),
-            ),
+      itemBuilder: (_, n) {
+        if (note && n == 0) return _offNote();
+        final i = note ? n - 1 : n;
+        return JourneyOption(
+          journey: ranked[i],
+          shown: ranked[i] == _shown,
+          onShow: () =>
+              setState(() => _show(ranked[i] == _shown ? null : ranked[i])),
+          prefer: _prefer,
+          place: (i) => ranked.indexOf(options[i]) + 1,
+          catalog: widget.catalog,
+          onStop: widget.onStop,
+          onLine: widget.onLine,
+          onWay: (pick) => _takeWay(ranked[i], pick),
+          onFollow: () => widget.onFollow(ranked[i]),
+        );
+      },
     );
   }
 }
