@@ -9,9 +9,12 @@ import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:commuterlviv/src/api.dart';
+import 'package:commuterlviv/src/eta.dart';
 import 'package:commuterlviv/src/hurry_pill.dart';
 import 'package:commuterlviv/src/end_field.dart' show EndField;
+import 'package:commuterlviv/src/journey_option.dart';
 import 'package:commuterlviv/src/journey_panel.dart';
+import 'package:commuterlviv/src/leave.dart';
 import 'package:commuterlviv/src/models.dart';
 import 'package:commuterlviv/src/planner.dart';
 import 'package:commuterlviv/src/route_badge.dart';
@@ -19,7 +22,7 @@ import 'package:commuterlviv/src/strings.dart';
 
 import 'real_server.dart';
 
-Future<void> pump(
+Future<Api> pump(
   WidgetTester tester, {
   End? picking,
   void Function(End? which)? onPick,
@@ -39,12 +42,14 @@ Future<void> pump(
   void Function(int stop)? onStop,
   void Function(int route)? onLine,
   bool ask = false,
+  int? leaveAt,
   VoidCallback? onAsked,
 }) async {
   SharedPreferences.setMockInitialValues(prefs);
   FlutterSecureStorage.setMockInitialValues({});
   final api = await Api.open();
   if (server != null) await api.setBase(server);
+  api.leave.hold(leaveAt);
   var folded = false;
   var asking = ask;
   await tester.pumpWidget(
@@ -82,6 +87,7 @@ Future<void> pump(
       ),
     ),
   );
+  return api;
 }
 
 /// A walk of 45 m north: hurried to a ride leaving 60 s after it sets off, with
@@ -157,7 +163,10 @@ Future<HttpServer> _serve(
   String confidence = 'live',
   int wait = 0,
   bool failLater = false,
+  bool walkOnly = false,
+  bool nothing = false,
   Future<void> Function()? holdFirst,
+  Future<void> Function()? holdSecond,
 }) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final later = _ride(1, 900);
@@ -173,30 +182,46 @@ Future<HttpServer> _serve(
       return;
     }
     if (holdFirst != null && asked.length == 1) await holdFirst();
+    if (holdSecond != null && asked.length == 2) await holdSecond();
     final body = switch (req.uri.path) {
       '/api/plan' => {
         't': 0,
         'report': 'r1',
         'options': [
-          _journey(
-            _ride(
-              route,
-              60 + wait,
-              arr: 660,
-              confidence: confidence,
-              backups: [
-                {
-                  'rides': [later],
-                  'arr': 1560,
-                  'walk': 120,
-                  'option': -1,
-                },
+          if (nothing)
+            ...[]
+          else if (walkOnly)
+            {
+              'dep': 0,
+              'arr': 3060,
+              'rides': 0,
+              'live': false,
+              'confidence': 'live',
+              'backup': 0,
+              'legs': [
+                {'kind': 'walk', 'dep': 0, 'arr': 3060, 'a': -1, 'b': -1},
               ],
+            }
+          else
+            _journey(
+              _ride(
+                route,
+                60 + wait,
+                arr: 660,
+                confidence: confidence,
+                backups: [
+                  {
+                    'rides': [later],
+                    'arr': 1560,
+                    'walk': 120,
+                    'option': -1,
+                  },
+                ],
+              ),
+              backup: 1,
+              hurry: true,
+              walk: _walk45m,
             ),
-            backup: 1,
-            hurry: true,
-            walk: _walk45m,
-          ),
         ],
       },
       _ => _journey(later),
@@ -312,6 +337,190 @@ void main() {
     await tester.tap(find.byIcon(Icons.tune));
     await tester.pump();
     expect(find.text(txt.kmh(walkKmh.usual)), findsOneWidget);
+  });
+
+  testWidgets('a leave time is now again after long out of sight', (
+    tester,
+  ) async {
+    final at = DateTime.now().add(const Duration(days: 1));
+    final api = await pump(tester, leaveAt: at.millisecondsSinceEpoch ~/ 1000);
+    final clock = find.text(clockTime(at.millisecondsSinceEpoch ~/ 1000));
+    void go(List<AppLifecycleState> states) =>
+        states.forEach(tester.binding.handleAppLifecycleStateChanged);
+    const away = [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ];
+    const back = [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ];
+
+    go([...away, ...back]);
+    await tester.pump();
+    expect(clock, findsOneWidget);
+
+    // The notification shade does not put the planner out of sight, so no
+    // time away is counted from it
+    go([AppLifecycleState.inactive]);
+    expect(api.leave.back(DateTime.now().add(HeldLeave.awayFor)), isFalse);
+    go([AppLifecycleState.resumed]);
+    await tester.pump();
+    expect(clock, findsOneWidget);
+
+    go(away);
+    api.leave.leftAt(DateTime.now().subtract(HeldLeave.awayFor));
+    go(back);
+    await tester.pump();
+    expect(clock, findsNothing);
+    expect(find.text(txt.now), findsOneWidget);
+  });
+
+  testWidgets('a walk alone with the timetable off warns, and turns it on only '
+      'when asked', (tester) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final server = (await tester.runAsync(
+      () => _serve(asked, walkOnly: true),
+    ))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      prefs: {'commuterlviv.timetable': false},
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => tester.any(find.text(txt.offNoRide)));
+    expect(asked.single.queryParameters['timetable'], '0');
+
+    await tester.tap(find.widgetWithText(TextButton, txt.useTimetable));
+    await pumpUntil(tester, () => asked.length > 1);
+    expect(asked.last.queryParameters['timetable'], isNot('0'));
+    // The timetable has no ride either, which the rider is told
+    await pumpUntil(tester, () => tester.any(find.text(txt.onNoRide)));
+    expect(find.text(txt.offNoRide), findsNothing);
+  });
+
+  testWidgets('nothing found with the timetable off is said in little room, '
+      'and not while a search runs', (tester) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final gate = Completer<void>();
+    final server = (await tester.runAsync(
+      () => _serve(asked, nothing: true, holdFirst: () => gate.future),
+    ))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      prefs: {
+        'commuterlviv.timetable': false,
+        'commuterlviv.avoid': ['tram'],
+      },
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    final before = tester.getSize(find.byType(JourneyPanel)).height;
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => asked.isNotEmpty);
+    final note = find.textContaining(txt.offNoRide);
+    expect(note, findsNothing);
+    gate.complete();
+    await pumpUntil(tester, () => tester.any(note));
+
+    // The types left out may be why, so they are named
+    final trams = txt.leftOut(txt.kinds['tram']!);
+    expect(find.text('${txt.offNoRide}. $trams'), findsOneWidget);
+    expect(find.text(txt.noJourney), findsNothing);
+    final grown = tester.getSize(find.byType(JourneyPanel)).height - before;
+    expect(grown, lessThan(3 * kMinInteractiveDimension));
+  });
+
+  testWidgets('a search repeated hides the warning and moves no option', (
+    tester,
+  ) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final gate = Completer<void>();
+    final server = (await tester.runAsync(
+      () => _serve(asked, walkOnly: true, holdSecond: () => gate.future),
+    ))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      prefs: {'commuterlviv.timetable': false},
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findJourney));
+    final button = find.widgetWithText(TextButton, txt.useTimetable);
+    await pumpUntil(tester, () => tester.any(button));
+    final option = find.byType(JourneyOption);
+    final before = tester.getRect(option);
+
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => asked.length == 2);
+    expect(button.hitTestable(), findsNothing);
+    expect(tester.getRect(option), before);
+
+    gate.complete();
+    await pumpUntil(tester, () => tester.any(button.hitTestable()));
+    expect(tester.getRect(option), before);
+  });
+
+  testWidgets('a leave time that passed meanwhile is searched as now', (
+    tester,
+  ) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final server = (await tester.runAsync(() => _serve(asked)))!;
+    addTearDown(() => server.close(force: true));
+    final api = await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      leaveAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 5,
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    expect(find.text(txt.now), findsNothing);
+    // The panel reads the wall clock, which a test's fake one does not move
+    await tester.runAsync(() => Future.delayed(const Duration(seconds: 6)));
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
+
+    expect(asked.single.queryParameters['at'], isNull);
+    expect(api.leave.open(DateTime.fromMillisecondsSinceEpoch(0)), isNull);
+  });
+
+  testWidgets('leaving later than vehicles are tracked, the warning says so', (
+    tester,
+  ) async {
+    allowRealHttp();
+    final server = (await tester.runAsync(() => _serve([], walkOnly: true)))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      prefs: {'commuterlviv.timetable': false},
+      leaveAt:
+          DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch ~/
+          1000,
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => tester.any(find.text(txt.offTooFar)));
+    expect(find.text(txt.offNoRide), findsNothing);
   });
 
   testWidgets('a hurrying speed is sent once set, and flags an option', (

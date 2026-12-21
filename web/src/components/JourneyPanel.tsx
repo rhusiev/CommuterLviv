@@ -3,14 +3,13 @@ import { api, ApiError } from "../lib/api";
 import { PrivateRequest, searchMode } from "../lib/mode";
 import { pointLabel } from "../lib/catalog";
 import { spanMins } from "../lib/eta";
+import { heldLeave } from "../lib/heldLeave";
 import { t } from "../lib/i18n";
 import { samePlace } from "../lib/places";
 import {
   heldAvoid,
   heldClose,
-  heldLeaveAt,
   heldTimetable,
-  holdLeaveAt,
   heldPrefer,
   holdAvoid,
   holdPrefer,
@@ -32,6 +31,9 @@ import { StopSearch } from "./StopSearch";
 import type { Aboard, Catalog, Journey, Place } from "../lib/types";
 import type { Plan } from "../lib/types";
 import type { Planner } from "../lib/planner";
+
+/** How far ahead a tracked vehicle is predicted (`replay.HORIZON`) */
+const TRACKED_MS = 45 * 60_000;
 
 /** `name` is what it was called where it was chosen, outside the planner */
 export type Point = { lat: number; lon: number; name?: string };
@@ -140,7 +142,13 @@ export function JourneyPanel({
    * turning the timetable off mid-search cannot be overwritten by it */
   const askSeq = useRef(0);
   /** Unix seconds, or null for now - which is what the service assumes */
-  const [at, setAt] = useState<number | null>(heldLeaveAt);
+  const [at, setAt] = useState<number | null>(() => heldLeave.open());
+  /** The last search left later than any vehicle is tracked */
+  const [tooFar, setTooFar] = useState(false);
+  /** The last search was asked for by the warning's button */
+  const [askedByNote, setAskedByNote] = useState(false);
+  /** Where what was found is said in words */
+  const said = useRef<HTMLDivElement>(null);
   const [prefer, setPrefer] = useState<Prefer>(heldPrefer);
   /** Whether this search may rest rides on the timetable alone */
   const [timetable, setTimetable] = useState(heldTimetable);
@@ -189,8 +197,13 @@ export function JourneyPanel({
     Math.abs(start.lat - to.lat) < 0.0001 &&
     Math.abs(start.lon - to.lon) < 0.0001;
 
+  /** The types left out, which may be why nothing was found */
+  const without = avoid.length ? `. ${t.leftOut(avoid.map((m) => t.kinds[m]!).join(", "))}` : "";
+  /** Answered with nothing to ride */
+  const bare = options !== null && !sameEnd && options.every((j) => j.rides === 0);
+
   /** `leaving` out these types, the ones held unless just changed */
-  const search = async (leaving: Mode[] = avoid, useTimetable: boolean = timetable) => {
+  const search = async (leaving: Mode[] = avoid, useTimetable: boolean = timetable, byNote = false) => {
     if (!from || !to) return;
     if (sameEnd) {
       setSearched({ from, to });
@@ -199,6 +212,14 @@ export function JourneyPanel({
     }
     const mine = ++askSeq.current;
     setSearched({ from, to });
+    // Set before it passed, it is no time to leave at any more
+    const leave = at !== null && at * 1000 > Date.now() ? at : null;
+    if (leave !== at) {
+      setAt(null);
+      heldLeave.hold(null);
+    }
+    setTooFar(!aboard && leave !== null && leave * 1000 - Date.now() > TRACKED_MS);
+    setAskedByNote(byNote);
     setBusy(true);
     setFailure(null);
     setReportable(null);
@@ -209,7 +230,7 @@ export function JourneyPanel({
       const got = await planner.plan(
         "veh" in from ? { veh: from.veh } : [from.lat, from.lon],
         [to.lat, to.lon],
-        aboard ? null : at,
+        aboard ? null : leave,
         speed,
         heldHurry(),
         leaving,
@@ -236,6 +257,35 @@ export function JourneyPanel({
       if (mine === askSeq.current) setBusy(false);
     }
   };
+
+  const allowTimetable = (next: boolean, byNote = false) => {
+    setTimetable(next);
+    // The same switch as in Settings: one state, kept in both
+    holdTimetable(next);
+    // Shown options may rest on what is now left out: ask again, and
+    // supersede a search still in flight that was asked with it on. The
+    // filters stay open, as they do for a vehicle type, so the change can be
+    // taken back without reopening them
+    if (found !== null || busy) void search(avoid, next, byNote);
+  };
+
+  // Long out of sight, the leave time is now again, and what was found, for it
+  // or for a now long gone, goes with it
+  const looked = useEffectEvent(() => {
+    if (document.hidden) heldLeave.left();
+    else if (heldLeave.back()) {
+      setAt(null);
+      heldLeave.hold(null);
+      forget();
+    }
+  });
+  useEffect(() => {
+    document.addEventListener("visibilitychange", looked);
+    return () => {
+      document.removeEventListener("visibilitychange", looked);
+      heldLeave.left();
+    };
+  }, []);
 
   // Only a new ask or new ends search; `search` reads the rest as it is
   const searchAsked = useEffectEvent(() => {
@@ -395,7 +445,7 @@ export function JourneyPanel({
           at={at}
           onAt={(v) => {
             setAt(v);
-            holdLeaveAt(v);
+            heldLeave.hold(v);
             forget();
           }}
         />
@@ -464,16 +514,7 @@ export function JourneyPanel({
               // At another pace the shown options are another search's
               forget();
             }}
-            onTimetable={(next) => {
-              setTimetable(next);
-              // The same switch as in Settings: one state, kept in both
-              holdTimetable(next);
-              // Shown options may rest on what is now left out: ask again, and
-              // supersede a search still in flight that was asked with it on.
-              // The panel stays open, as it does for a vehicle type, so the
-              // change can be taken back without reopening it
-              if (found !== null || busy) void search(avoid, next);
-            }}
+            onTimetable={(next) => allowTimetable(next)}
             onAvoid={(next) => {
               setAvoid(next);
               holdAvoid(next);
@@ -485,10 +526,43 @@ export function JourneyPanel({
         )}
       </div>
 
-      {failed !== null && <p className="text-sm text-rose-300">{failed}</p>}
-      {options !== null && options.length === 0 && (
-        <p className="text-sm text-slate-400">{sameEnd ? t.alreadyThere : t.noJourney}</p>
+      {failed !== null && (
+        <p role="alert" className="text-sm text-rose-300">
+          {failed}
+        </p>
       )}
+      {/* Why nothing to ride was found; with the timetable off also the way
+          out, as it is never turned on unasked. Nothing is known to be missing
+          until the search running answers, so the warning hides meanwhile, and
+          keeps its room for the options not to jump. Always there, to be read
+          out */}
+      <div ref={said} role="status" tabIndex={-1} className="text-sm outline-none empty:-mt-2">
+        {options !== null && sameEnd && <p className="text-slate-400">{t.alreadyThere}</p>}
+        {bare && (!timetable || (busy && askedByNote)) && (
+          <div className={`flex flex-col gap-1 pr-0.5 pb-0.5 text-amber-300 ${busy ? "invisible" : ""}`}>
+            <div className="flex items-center gap-2">
+              <Icon name="warning" className="size-5 shrink-0" />
+              <span>
+                {tooFar ? t.offTooFar : t.offNoRide}
+                {without}
+              </span>
+            </div>
+            <button
+              onClick={() => {
+                // The button goes, so focus stays where the answer will be said
+                said.current?.focus();
+                allowTimetable(true, true);
+              }}
+              className="btn h-11 self-end"
+            >
+              {t.useTimetable}
+            </button>
+          </div>
+        )}
+        {bare && !busy && timetable && (askedByNote || options.length === 0) && (
+          <p className="text-slate-400">{askedByNote ? t.onNoRide + without : t.noJourney}</p>
+        )}
+      </div>
 
       {options &&
         order.map((j) => (

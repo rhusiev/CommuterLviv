@@ -10,6 +10,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'leave.dart';
 import 'map_theme.dart';
 import 'models.dart';
 import 'searched.dart';
@@ -105,6 +106,9 @@ class Api {
   }
 
   final SharedPreferences _prefs;
+
+  /// When the planner leaves, for as long as the app runs.
+  final leave = HeldLeave();
   final HttpClient _http = HttpClient();
   final Map<String, String> _cookies;
   String _base;
@@ -646,21 +650,6 @@ class Api {
             _prefs.setDouble(lonKey, at.longitude),
           ]);
   }
-
-  /// The leave time held over a restart, unix seconds; null is now. One
-  /// already past is cleared and reads as null: the service rejects a
-  /// stale leave time, and the rider would otherwise search into that error
-  int? get leaveAt {
-    final at = _prefs.getInt('commuterlviv.leaveAt');
-    if (at == null) return null;
-    if (at > DateTime.now().millisecondsSinceEpoch ~/ 1000) return at;
-    _prefs.remove('commuterlviv.leaveAt');
-    return null;
-  }
-
-  Future<void> setLeaveAt(int? at) => at == null
-      ? _prefs.remove('commuterlviv.leaveAt')
-      : _prefs.setInt('commuterlviv.leaveAt', at);
 
   /// Whether a search also offers ways another beats only narrowly.
   bool get closeOptions => _setting('close', false);

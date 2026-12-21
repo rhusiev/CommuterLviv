@@ -633,6 +633,144 @@ def test_the_ends_are_the_same_shape_as_the_time_to_leave(page):
     assert end.evaluate(radius) == leave.evaluate(radius)
 
 
+def _answer_a_walk(page):
+    """Answers every search with the walk alone."""
+    page.route("**/api/plan?**", lambda route: route.fulfill(json={
+        "t": 0, "options": [{"dep": 60, "arr": 3120, "rides": 0, "live": False,
+                             "confidence": "live", "backup": 0, "legs": [
+                                 {"kind": "walk", "dep": 60, "arr": 3120, "a": -1,
+                                  "b": -1, "pts": []}]}]}))
+
+
+def _leave_tomorrow(page):
+    """Sets the planner's time to leave to this time tomorrow; its field."""
+    leave = page.locator("aside input[type=datetime-local]")
+    leave.fill(time.strftime("%Y-%m-%dT%H:%M", time.localtime(time.time() + 86400)))
+    leave.blur()
+    return leave
+
+
+def test_a_leave_time_is_not_remembered_by_a_reload(page):
+    _register(page, "planner")
+    _plan_to_town_hall(page)
+    playwright.expect(_leave_tomorrow(page)).not_to_have_value("")
+
+    page.reload()
+
+    playwright.expect(page.locator("aside input[type=datetime-local]")).to_have_value("")
+
+
+def test_a_leave_time_is_now_again_after_long_out_of_sight(page):
+    _register(page, "sleeper")
+    _answer_a_walk(page)
+    _plan_to_town_hall(page)
+    leave = _leave_tomorrow(page)
+    page.get_by_role("button", name="Find a journey").click()
+    found = page.get_by_text("Walk all the way")
+    playwright.expect(found).to_be_visible()
+    look = """(hidden) => {
+        Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+    }"""
+    page.evaluate(look, True)
+    page.evaluate(look, False)
+    playwright.expect(leave).not_to_have_value("")
+    playwright.expect(found).to_be_visible()
+
+    page.evaluate(look, True)
+    page.evaluate("() => { const now = Date.now; Date.now = () => now() + 3600e3; }")
+    page.evaluate(look, False)
+
+    playwright.expect(leave).to_have_value("")
+    # what was found was for the old time
+    playwright.expect(found).to_have_count(0)
+
+
+def test_an_answer_with_nothing_to_ride_warns_that_the_timetable_is_off(page):
+    _register(page, "stroller")
+    _answer_a_walk(page)
+    page.evaluate("localStorage.setItem('commuterlviv.timetable', '0')")
+    with page.expect_request(lambda r: "/api/plan?" in r.url) as asked:
+        _plan_to_town_hall(page)
+    assert "timetable=0" in asked.value.url
+    warning = page.get_by_text("The timetable is off")
+    playwright.expect(warning).to_have_text(re.compile("^No tracked ride found"))
+
+    with page.expect_request(lambda r: "/api/plan?" in r.url) as asked:
+        page.get_by_role("button", name="Use the timetable", exact=True).click()
+
+    assert "timetable=0" not in asked.value.url
+    playwright.expect(warning).to_have_count(0)
+    # the timetable has no ride either: said where the focus is kept
+    said = page.locator("aside [role=status]")
+    playwright.expect(said).to_have_text("No ride on the timetable either")
+    playwright.expect(said).to_be_focused()
+
+
+def test_a_search_running_says_nothing_of_what_it_finds(page):
+    _register(page, "waiter")
+    page.evaluate("localStorage.setItem('commuterlviv.timetable', '0')")
+    held = []
+    page.route("**/api/plan?**", lambda route: held.append(route)
+               if held or "timetable=0" not in route.request.url
+               else route.fulfill(json={"t": 0, "options": []}))
+    _plan_to_town_hall(page)
+    said = page.locator("aside [role=status]")
+    playwright.expect(said).to_contain_text("The timetable is off")
+
+    room = said.bounding_box()["height"]
+    page.get_by_role("button", name="Use the timetable", exact=True).click()
+    playwright.expect(page.get_by_role("button", name="Looking for a")).to_be_visible()
+    # hidden, with its room kept: what is below moves once, by the answer
+    playwright.expect(page.get_by_text("The timetable is off")).not_to_be_visible()
+    assert said.bounding_box()["height"] == room
+
+    held[0].fulfill(json={"t": 0, "options": []})
+    playwright.expect(said).to_have_text("No ride on the timetable either")
+
+
+def test_a_search_repeated_moves_no_option_under_the_warning(page):
+    _register(page, "repeater")
+    page.evaluate("localStorage.setItem('commuterlviv.timetable', '0')")
+    _answer_a_walk(page)
+    _plan_to_town_hall(page)
+    warning = page.get_by_text("The timetable is off")
+    playwright.expect(warning).to_be_visible()
+    walk = page.get_by_text("Walk all the way")
+    before = walk.bounding_box()
+    page.route("**/api/plan?**", lambda route: None)
+
+    page.get_by_role("button", name="Find a journey").click()
+
+    playwright.expect(warning).not_to_be_visible()
+    assert walk.bounding_box() == before
+
+
+def test_a_leave_time_that_passed_meanwhile_is_searched_as_now(page):
+    _register(page, "late")
+    _answer_a_walk(page)
+    _plan_to_town_hall(page)
+    leave = _leave_tomorrow(page)
+    page.evaluate("() => { const now = Date.now; Date.now = () => now() + 2 * 86400e3; }")
+
+    with page.expect_request(lambda r: "/api/plan?" in r.url) as asked:
+        page.get_by_role("button", name="Find a journey").click()
+
+    assert "&at=" not in asked.value.url
+    playwright.expect(leave).to_have_value("")
+
+
+def test_a_warning_for_tomorrow_says_it_is_too_early_to_track(page):
+    _register(page, "early")
+    _answer_a_walk(page)
+    page.evaluate("localStorage.setItem('commuterlviv.timetable', '0')")
+    _plan_to_town_hall(page)
+    _leave_tomorrow(page)
+    page.get_by_role("button", name="Find a journey").click()
+
+    playwright.expect(page.get_by_text(re.compile(r"tracked only about 45\smin ahead"))).to_be_visible()
+
+
 def test_tapping_to_while_from_results_open_opens_the_to_field(page):
     _register(page, "tapper")
     page.get_by_role("button", name="Journey").click()
