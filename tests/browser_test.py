@@ -701,6 +701,43 @@ def test_an_answer_with_nothing_to_ride_warns_that_the_timetable_is_off(page):
 
     assert "timetable=0" not in asked.value.url
     playwright.expect(warning).to_have_count(0)
+    # the timetable has no ride either: said where the focus is kept
+    said = page.locator("aside [role=status]")
+    playwright.expect(said).to_have_text("No ride on the timetable either")
+    playwright.expect(said).to_be_focused()
+
+
+def test_a_search_running_says_nothing_of_what_it_finds(page):
+    _register(page, "waiter")
+    page.evaluate("localStorage.setItem('commuterlviv.timetable', '0')")
+    held = []
+    page.route("**/api/plan?**", lambda route: held.append(route)
+               if held or "timetable=0" not in route.request.url
+               else route.fulfill(json={"t": 0, "options": []}))
+    _plan_to_town_hall(page)
+    said = page.locator("aside [role=status]")
+    playwright.expect(said).to_contain_text("The timetable is off")
+
+    page.get_by_role("button", name="Use the timetable", exact=True).click()
+    playwright.expect(page.get_by_role("button", name="Looking for a")).to_be_visible()
+    playwright.expect(said).to_have_text("")
+
+    held[0].fulfill(json={"t": 0, "options": []})
+    playwright.expect(said).to_have_text("No ride on the timetable either")
+
+
+def test_a_leave_time_that_passed_meanwhile_is_searched_as_now(page):
+    _register(page, "late")
+    _answer_a_walk(page)
+    _plan_to_town_hall(page)
+    leave = _leave_tomorrow(page)
+    page.evaluate("() => { const now = Date.now; Date.now = () => now() + 2 * 86400e3; }")
+
+    with page.expect_request(lambda r: "/api/plan?" in r.url) as asked:
+        page.get_by_role("button", name="Find a journey").click()
+
+    assert "&at=" not in asked.value.url
+    playwright.expect(leave).to_have_value("")
 
 
 def test_a_warning_for_tomorrow_says_it_is_too_early_to_track(page):
@@ -711,7 +748,7 @@ def test_a_warning_for_tomorrow_says_it_is_too_early_to_track(page):
     _leave_tomorrow(page)
     page.get_by_role("button", name="Find a journey").click()
 
-    playwright.expect(page.get_by_text("tracked only about 45 min ahead")).to_be_visible()
+    playwright.expect(page.get_by_text(re.compile(r"tracked only about 45\smin ahead"))).to_be_visible()
 
 
 def test_tapping_to_while_from_results_open_opens_the_to_field(page):

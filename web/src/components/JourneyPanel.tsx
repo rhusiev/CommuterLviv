@@ -145,6 +145,10 @@ export function JourneyPanel({
   const [at, setAt] = useState<number | null>(() => heldLeave.open());
   /** The last search left later than any vehicle is tracked */
   const [tooFar, setTooFar] = useState(false);
+  /** The last search was asked for by the warning's button */
+  const [askedByNote, setAskedByNote] = useState(false);
+  /** Where what was found is said in words */
+  const said = useRef<HTMLDivElement>(null);
   const [prefer, setPrefer] = useState<Prefer>(heldPrefer);
   /** Whether this search may rest rides on the timetable alone */
   const [timetable, setTimetable] = useState(heldTimetable);
@@ -193,8 +197,13 @@ export function JourneyPanel({
     Math.abs(start.lat - to.lat) < 0.0001 &&
     Math.abs(start.lon - to.lon) < 0.0001;
 
+  /** The types left out, which may be why nothing was found */
+  const without = avoid.length ? `. ${t.leftOut(avoid.map((m) => t.kinds[m]!).join(", "))}` : "";
+  /** Answered with nothing to ride */
+  const bare = options !== null && !busy && !sameEnd && options.every((j) => j.rides === 0);
+
   /** `leaving` out these types, the ones held unless just changed */
-  const search = async (leaving: Mode[] = avoid, useTimetable: boolean = timetable) => {
+  const search = async (leaving: Mode[] = avoid, useTimetable: boolean = timetable, byNote = false) => {
     if (!from || !to) return;
     if (sameEnd) {
       setSearched({ from, to });
@@ -203,7 +212,14 @@ export function JourneyPanel({
     }
     const mine = ++askSeq.current;
     setSearched({ from, to });
-    setTooFar(!aboard && at !== null && at * 1000 - Date.now() > TRACKED_MS);
+    // Set before it passed, it is no time to leave at any more
+    const leave = at !== null && at * 1000 > Date.now() ? at : null;
+    if (leave !== at) {
+      setAt(null);
+      heldLeave.hold(null);
+    }
+    setTooFar(!aboard && leave !== null && leave * 1000 - Date.now() > TRACKED_MS);
+    setAskedByNote(byNote);
     setBusy(true);
     setFailure(null);
     setReportable(null);
@@ -214,7 +230,7 @@ export function JourneyPanel({
       const got = await planner.plan(
         "veh" in from ? { veh: from.veh } : [from.lat, from.lon],
         [to.lat, to.lon],
-        aboard ? null : at,
+        aboard ? null : leave,
         speed,
         heldHurry(),
         leaving,
@@ -242,7 +258,7 @@ export function JourneyPanel({
     }
   };
 
-  const allowTimetable = (next: boolean) => {
+  const allowTimetable = (next: boolean, byNote = false) => {
     setTimetable(next);
     // The same switch as in Settings: one state, kept in both
     holdTimetable(next);
@@ -250,14 +266,14 @@ export function JourneyPanel({
     // supersede a search still in flight that was asked with it on. The
     // filters stay open, as they do for a vehicle type, so the change can be
     // taken back without reopening them
-    if (found !== null || busy) void search(avoid, next);
+    if (found !== null || busy) void search(avoid, next, byNote);
   };
 
-  // Long out of sight, the leave time is now again, and what was found for the
-  // old one goes with it
+  // Long out of sight, the leave time is now again, and what was found, for it
+  // or for a now long gone, goes with it
   const looked = useEffectEvent(() => {
     if (document.hidden) heldLeave.left();
-    else if (heldLeave.back() && at !== null) {
+    else if (heldLeave.back()) {
       setAt(null);
       heldLeave.hold(null);
       forget();
@@ -498,7 +514,7 @@ export function JourneyPanel({
               // At another pace the shown options are another search's
               forget();
             }}
-            onTimetable={allowTimetable}
+            onTimetable={(next) => allowTimetable(next)}
             onAvoid={(next) => {
               setAvoid(next);
               holdAvoid(next);
@@ -511,22 +527,36 @@ export function JourneyPanel({
       </div>
 
       {failed !== null && <p className="text-sm text-rose-300">{failed}</p>}
-      {options !== null && options.length === 0 && (sameEnd || timetable) && (
-        <p className="text-sm text-slate-400">{sameEnd ? t.alreadyThere : t.noJourney}</p>
-      )}
-      {/* Nothing to ride with the timetable off: why, and the way out. It is
-          never turned on unasked */}
-      {options !== null && !sameEnd && !timetable && options.every((j) => j.rides === 0) && (
-        <div className="flex flex-col gap-1 text-sm text-amber-300">
-          <div className="flex items-center gap-2">
-            <Icon name="warning" className="size-5 shrink-0" />
-            <span>{tooFar ? t.offTooFar : t.offNoRide}</span>
+      {/* Why nothing to ride was found; with the timetable off also the way
+          out, as it is never turned on unasked. Nothing is known to be missing
+          until the search running answers. Always there, to be read out */}
+      <div ref={said} role="status" tabIndex={-1} className="text-sm outline-none empty:-mt-2">
+        {options !== null && sameEnd && <p className="text-slate-400">{t.alreadyThere}</p>}
+        {bare && !timetable && (
+          <div className="flex flex-col gap-1 pr-0.5 pb-0.5 text-amber-300">
+            <div className="flex items-center gap-2">
+              <Icon name="warning" className="size-5 shrink-0" />
+              <span>
+                {tooFar ? t.offTooFar : t.offNoRide}
+                {without}
+              </span>
+            </div>
+            <button
+              onClick={() => {
+                // The button goes, so focus stays where the answer will be said
+                said.current?.focus();
+                allowTimetable(true, true);
+              }}
+              className="btn h-11 self-end"
+            >
+              {t.useTimetable}
+            </button>
           </div>
-          <button onClick={() => allowTimetable(true)} className="btn-quiet h-11 self-end">
-            {t.useTimetable}
-          </button>
-        </div>
-      )}
+        )}
+        {bare && timetable && (askedByNote || options.length === 0) && (
+          <p className="text-slate-400">{askedByNote ? t.onNoRide + without : t.noJourney}</p>
+        )}
+      </div>
 
       {options &&
         order.map((j) => (

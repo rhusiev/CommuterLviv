@@ -265,7 +265,8 @@ const en = {
   useTimetableHint:
     "On: rides on the timetable are offered too. Off: only rides on vehicles tracked now are offered, the walk stands alone, and a followed journey is searched again without the timetable",
   offNoRide: "No tracked ride found. The timetable is off",
-  offTooFar: "Vehicles are tracked only about 45 min ahead. The timetable is off",
+  offTooFar: "No ride found. Vehicles are tracked only about 45\u00a0min ahead, and the timetable is off",
+  onNoRide: "No ride on the timetable either",
   closeOptions: "Show close options",
   closeOptionsHint:
     "Also offer journeys that arrive only a few minutes after the best one, from another stop or on another line",
@@ -591,7 +592,8 @@ const uk: Strings = {
   useTimetableHint:
     "Увімкнено: пропонуються також поїздки за розкладом. Вимкнено: пропонуються лише поїздки транспорту, який зараз відстежується; залишається сама прогулянка, а супроведуваний шлях шукається знову без розкладу",
   offNoRide: "Відстежуваних поїздок не знайдено. Розклад вимкнено",
-  offTooFar: "Транспорт відстежується лише приблизно на 45 хв наперед. Розклад вимкнено",
+  offTooFar: "Поїздок не знайдено. Транспорт відстежується лише приблизно на 45\u00a0хв наперед, а розклад вимкнено",
+  onNoRide: "За розкладом поїздок теж немає",
   closeOptions: "Показувати близькі варіанти",
   closeOptionsHint:
     "Пропонувати також шлях, який лише трохи гірший за інший - на кілька хвилин пізніше, з іншої зупинки чи іншою лінією",

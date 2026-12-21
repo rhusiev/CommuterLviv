@@ -180,9 +180,7 @@ class _JourneyPanelState extends State<JourneyPanel>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final now = DateTime.now();
     if (state == AppLifecycleState.paused) widget.api.leave.leftAt(now);
-    if (state == AppLifecycleState.resumed &&
-        widget.api.leave.back(now) &&
-        _at != null) {
+    if (state == AppLifecycleState.resumed && widget.api.leave.back(now)) {
       _leave(null);
     }
   }
@@ -293,13 +291,13 @@ class _JourneyPanelState extends State<JourneyPanel>
     widget.api.setPrefer(p);
   }
 
-  void _toggleTimetable(bool on) {
+  void _toggleTimetable(bool on, {bool byNote = false}) {
     setState(() => _timetable = on);
     // The same switch as in Settings: one state, kept in both
     unawaited(widget.api.setUseTimetable(on));
     // Shown options may rest on what is now left out: ask again, and
     // supersede a search still in flight that was asked with it on
-    if (_options != null || _busy) unawaited(_search());
+    if (_options != null || _busy) unawaited(_search(byNote: byNote));
   }
 
   void _toggleMode(String mode) {
@@ -311,7 +309,7 @@ class _JourneyPanelState extends State<JourneyPanel>
     if (_options != null) unawaited(_search());
   }
 
-  Future<void> _search() async {
+  Future<void> _search({bool byNote = false}) async {
     final from = widget.from;
     final aboard = widget.aboard;
     final to = widget.to;
@@ -332,6 +330,12 @@ class _JourneyPanelState extends State<JourneyPanel>
     setState(() {
       _busy = true;
       _failed = null;
+      _isAskedByNote = byNote;
+      // Set before it passed, it is no time to leave at any more
+      if (_at != null && !_leaving.isAfter(DateTime.now())) {
+        _at = null;
+        widget.api.leave.hold(null);
+      }
       _isTooFar =
           aboard == null && _leaving.difference(DateTime.now()) > _tracked;
     });
@@ -813,26 +817,50 @@ class _JourneyPanelState extends State<JourneyPanel>
   /// The last search left later than any vehicle is tracked
   bool _isTooFar = false;
 
-  /// Nothing to ride with the timetable off: why, and the way out. It is
-  /// never turned on unasked
-  Widget _offNote() => Padding(
-    padding: const EdgeInsets.only(top: 8),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Row(
-          spacing: 8,
-          children: [
-            const Icon(Icons.warning_amber, color: Colors.amber, size: 20),
-            Expanded(child: Text(_isTooFar ? txt.offTooFar : txt.offNoRide)),
-          ],
-        ),
-        TextButton(
-          onPressed: () => _toggleTimetable(true),
-          child: Text(txt.useTimetable),
-        ),
-      ],
-    ),
+  /// The last search was asked for by the warning's button
+  bool _isAskedByNote = false;
+
+  /// Why nothing to ride was found, if there is more to say than that. With
+  /// the timetable off, also the way out: it is never turned on unasked
+  Widget? _note() {
+    if (_busy || _options!.any((j) => j.rides > 0)) return null;
+    final without = _avoid.isEmpty
+        ? ''
+        : '. ${txt.leftOut([for (final m in _avoid) txt.kinds[m] ?? m].join(', '))}';
+    if (_timetable) {
+      return _isAskedByNote ? _said(Text('${txt.onNoRide}$without')) : null;
+    }
+    const amber = TextStyle(color: Colors.amber);
+    return _said(
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Row(
+            spacing: 8,
+            children: [
+              const Icon(Icons.warning_amber, color: Colors.amber, size: 20),
+              Expanded(
+                child: Text(
+                  '${_isTooFar ? txt.offTooFar : txt.offNoRide}$without',
+                  style: amber,
+                ),
+              ),
+            ],
+          ),
+          TextButton(
+            onPressed: () => _toggleTimetable(true, byNote: true),
+            child: Text(txt.useTimetable),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// [child], read out as it appears
+  Widget _said(Widget child) => Semantics(
+    liveRegion: true,
+    child: Padding(padding: const EdgeInsets.only(top: 8), child: child),
   );
 
   Widget _results() {
@@ -845,24 +873,22 @@ class _JourneyPanelState extends State<JourneyPanel>
           to != null &&
           (from.latitude - to.latitude).abs() < 0.0001 &&
           (from.longitude - to.longitude).abs() < 0.0001;
-      return Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: sameEnd
-            ? Text(txt.alreadyThere)
-            : _timetable
-            ? Text(txt.noJourney)
-            : _offNote(),
+      if (sameEnd) return _said(Text(txt.alreadyThere));
+      // Nothing is known to be missing until the search running answers
+      if (_busy) return const SizedBox.shrink();
+      return SingleChildScrollView(
+        child: _note() ?? _said(Text(txt.noJourney)),
       );
     }
     final ranked = _prefer.ranked(options);
-    final note = !_timetable && options.every((j) => j.rides == 0);
+    final note = _note();
     return ListView.builder(
       shrinkWrap: true,
       padding: EdgeInsets.zero,
-      itemCount: ranked.length + (note ? 1 : 0),
+      itemCount: ranked.length + (note == null ? 0 : 1),
       itemBuilder: (_, n) {
-        if (note && n == 0) return _offNote();
-        final i = note ? n - 1 : n;
+        if (note != null && n == 0) return note;
+        final i = note == null ? n : n - 1;
         return JourneyOption(
           journey: ranked[i],
           shown: ranked[i] == _shown,

@@ -163,6 +163,7 @@ Future<HttpServer> _serve(
   int wait = 0,
   bool failLater = false,
   bool walkOnly = false,
+  bool nothing = false,
   Future<void> Function()? holdFirst,
 }) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -184,7 +185,9 @@ Future<HttpServer> _serve(
         't': 0,
         'report': 'r1',
         'options': [
-          if (walkOnly)
+          if (nothing)
+            ...[]
+          else if (walkOnly)
             {
               'dep': 0,
               'arr': 3060,
@@ -395,7 +398,70 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, txt.useTimetable));
     await pumpUntil(tester, () => asked.length > 1);
     expect(asked.last.queryParameters['timetable'], isNot('0'));
-    await pumpUntil(tester, () => !tester.any(find.text(txt.offNoRide)));
+    // The timetable has no ride either, which the rider is told
+    await pumpUntil(tester, () => tester.any(find.text(txt.onNoRide)));
+    expect(find.text(txt.offNoRide), findsNothing);
+  });
+
+  testWidgets('nothing found with the timetable off is said in little room, '
+      'and not while a search runs', (tester) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final gate = Completer<void>();
+    final server = (await tester.runAsync(
+      () => _serve(asked, nothing: true, holdFirst: () => gate.future),
+    ))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      prefs: {
+        'commuterlviv.timetable': false,
+        'commuterlviv.avoid': ['tram'],
+      },
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    final before = tester.getSize(find.byType(JourneyPanel)).height;
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => asked.isNotEmpty);
+    final note = find.textContaining(txt.offNoRide);
+    expect(note, findsNothing);
+    gate.complete();
+    await pumpUntil(tester, () => tester.any(note));
+
+    // The types left out may be why, so they are named
+    final trams = txt.leftOut(txt.kinds['tram']!);
+    expect(find.text('${txt.offNoRide}. $trams'), findsOneWidget);
+    expect(find.text(txt.noJourney), findsNothing);
+    final grown = tester.getSize(find.byType(JourneyPanel)).height - before;
+    expect(grown, lessThan(3 * kMinInteractiveDimension));
+  });
+
+  testWidgets('a leave time that passed meanwhile is searched as now', (
+    tester,
+  ) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final server = (await tester.runAsync(() => _serve(asked)))!;
+    addTearDown(() => server.close(force: true));
+    final api = await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      leaveAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 2,
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    expect(find.text(txt.now), findsNothing);
+    // The panel reads the wall clock, which a test's fake one does not move
+    await tester.runAsync(() => Future.delayed(const Duration(seconds: 3)));
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
+
+    expect(asked.single.queryParameters['at'], isNull);
+    expect(api.leave.open(DateTime.fromMillisecondsSinceEpoch(0)), isNull);
   });
 
   testWidgets('leaving later than vehicles are tracked, the warning says so', (
