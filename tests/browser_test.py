@@ -726,6 +726,23 @@ def test_a_search_running_says_nothing_of_what_it_finds(page):
     playwright.expect(said).to_have_text("No ride on the timetable either")
 
 
+def test_a_search_repeated_moves_no_option_under_the_warning(page):
+    _register(page, "repeater")
+    page.evaluate("localStorage.setItem('commuterlviv.timetable', '0')")
+    _answer_a_walk(page)
+    _plan_to_town_hall(page)
+    warning = page.get_by_text("The timetable is off")
+    playwright.expect(warning).to_be_visible()
+    walk = page.get_by_text("Walk all the way")
+    before = walk.bounding_box()
+    page.route("**/api/plan?**", lambda route: None)
+
+    page.get_by_role("button", name="Find a journey").click()
+
+    playwright.expect(warning).not_to_be_visible()
+    assert walk.bounding_box() == before
+
+
 def test_a_leave_time_that_passed_meanwhile_is_searched_as_now(page):
     _register(page, "late")
     _answer_a_walk(page)

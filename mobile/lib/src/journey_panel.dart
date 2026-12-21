@@ -820,38 +820,48 @@ class _JourneyPanelState extends State<JourneyPanel>
   bool _isAskedByNote = false;
 
   /// Why nothing to ride was found, if there is more to say than that. With
-  /// the timetable off, also the way out: it is never turned on unasked
+  /// the timetable off, also the way out: it is never turned on unasked.
+  /// Nothing is known to be missing until the search running answers, so the
+  /// warning hides meanwhile, and keeps its room for the options not to jump
   Widget? _note() {
-    if (_busy || _options!.any((j) => j.rides > 0)) return null;
+    if (_options!.any((j) => j.rides > 0)) return null;
     final without = _avoid.isEmpty
         ? ''
         : '. ${txt.leftOut([for (final m in _avoid) txt.kinds[m] ?? m].join(', '))}';
     if (_timetable) {
-      return _isAskedByNote ? _said(Text('${txt.onNoRide}$without')) : null;
+      return _isAskedByNote && !_busy
+          ? _said(Text('${txt.onNoRide}$without'))
+          : null;
     }
     const amber = TextStyle(color: Colors.amber);
-    return _said(
-      Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Row(
-            spacing: 8,
-            children: [
-              const Icon(Icons.warning_amber, color: Colors.amber, size: 20),
-              Expanded(
-                child: Text(
-                  '${_isTooFar ? txt.offTooFar : txt.offNoRide}$without',
-                  style: amber,
+    return Visibility(
+      visible: !_busy,
+      maintainSize: true,
+      maintainAnimation: true,
+      maintainState: true,
+      child: _said(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Row(
+              spacing: 8,
+              children: [
+                const Icon(Icons.warning_amber, color: Colors.amber, size: 20),
+                Expanded(
+                  child: Text(
+                    '${_isTooFar ? txt.offTooFar : txt.offNoRide}$without',
+                    style: amber,
+                  ),
                 ),
-              ),
-            ],
-          ),
-          TextButton(
-            onPressed: () => _toggleTimetable(true, byNote: true),
-            child: Text(txt.useTimetable),
-          ),
-        ],
+              ],
+            ),
+            TextButton(
+              onPressed: () => _toggleTimetable(true, byNote: true),
+              child: Text(txt.useTimetable),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -873,10 +883,10 @@ class _JourneyPanelState extends State<JourneyPanel>
           (from.latitude - to.latitude).abs() < 0.0001 &&
           (from.longitude - to.longitude).abs() < 0.0001;
       if (sameEnd) return _said(Text(txt.alreadyThere));
-      // Nothing is known to be missing until the search running answers
-      if (_busy) return const SizedBox.shrink();
       return SingleChildScrollView(
-        child: _note() ?? _said(Text(txt.noJourney)),
+        child:
+            _note() ??
+            (_busy ? const SizedBox.shrink() : _said(Text(txt.noJourney))),
       );
     }
     final ranked = _prefer.ranked(options);

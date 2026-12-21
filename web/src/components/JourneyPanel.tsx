@@ -200,7 +200,7 @@ export function JourneyPanel({
   /** The types left out, which may be why nothing was found */
   const without = avoid.length ? `. ${t.leftOut(avoid.map((m) => t.kinds[m]!).join(", "))}` : "";
   /** Answered with nothing to ride */
-  const bare = options !== null && !busy && !sameEnd && options.every((j) => j.rides === 0);
+  const bare = options !== null && !sameEnd && options.every((j) => j.rides === 0);
 
   /** `leaving` out these types, the ones held unless just changed */
   const search = async (leaving: Mode[] = avoid, useTimetable: boolean = timetable, byNote = false) => {
@@ -533,11 +533,13 @@ export function JourneyPanel({
       )}
       {/* Why nothing to ride was found; with the timetable off also the way
           out, as it is never turned on unasked. Nothing is known to be missing
-          until the search running answers. Always there, to be read out */}
+          until the search running answers, so the warning hides meanwhile, and
+          keeps its room for the options not to jump. Always there, to be read
+          out */}
       <div ref={said} role="status" tabIndex={-1} className="text-sm outline-none empty:-mt-2">
         {options !== null && sameEnd && <p className="text-slate-400">{t.alreadyThere}</p>}
         {bare && !timetable && (
-          <div className="flex flex-col gap-1 pr-0.5 pb-0.5 text-amber-300">
+          <div className={`flex flex-col gap-1 pr-0.5 pb-0.5 text-amber-300 ${busy ? "invisible" : ""}`}>
             <div className="flex items-center gap-2">
               <Icon name="warning" className="size-5 shrink-0" />
               <span>
@@ -557,7 +559,7 @@ export function JourneyPanel({
             </button>
           </div>
         )}
-        {bare && timetable && (askedByNote || options.length === 0) && (
+        {bare && !busy && timetable && (askedByNote || options.length === 0) && (
           <p className="text-slate-400">{askedByNote ? t.onNoRide + without : t.noJourney}</p>
         )}
       </div>
