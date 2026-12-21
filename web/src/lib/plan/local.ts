@@ -15,6 +15,10 @@ import type { Catalog, Journey, Plan } from "../types";
 import { Walk } from "./walk";
 import { HURRIED, wireJourney, type WireContext } from "./wire";
 
+/** How far ahead vehicles are tracked, seconds. Mirrors `replay.py`
+ * (`HORIZON`). */
+const HORIZON = 45 * 60;
+
 /** The service day a search runs on: the unix seconds its midnight starts at
  * and its yesterday/today/tomorrow as ISO dates. */
 export interface ServiceDay {
@@ -148,7 +152,11 @@ export class LocalPlanner implements Planner {
     timetable = true,
   ): Promise<Plan> {
     if (!Array.isArray(from)) throw new Error("planning from on board stays on the server in this release");
-    const now = at ?? this.clock();
+    const asked = this.clock();
+    const now = at ?? asked;
+    // With the timetable off, only departures no vehicle can be tracked for yet
+    // are its own, and those only for a journey leaving later than now
+    const timetableFrom = timetable ? -Infinity : now > asked ? asked + HORIZON : Infinity;
     // The service day is resolved per search: a tab kept open over midnight
     // plans on the new day, and a departure weeks out on its own.
     const day = this.dayOf(now);
@@ -164,7 +172,7 @@ export class LocalPlanner implements Planner {
       to,
       now,
       (route) => this.routeType.get(route),
-      { hurry: hurryShare(speed, hurry), avoid: new Set(avoid), close, timetable },
+      { hurry: hurryShare(speed, hurry), avoid: new Set(avoid), close, timetableFrom },
     );
     const options = found.map((j) => wireJourney(j, ctx));
     const plan: Plan = { t: now, options };

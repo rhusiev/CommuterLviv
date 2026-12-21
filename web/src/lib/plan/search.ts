@@ -40,16 +40,17 @@ export interface SearchOpts {
   hurry: number;
   avoid?: ReadonlySet<string>;
   close?: boolean;
-  /** Scheduled planner: with this off nothing is ridden, so the walk alone
-   * stands. Kept for the seam's sake; live rides stay on the server */
-  timetable?: boolean;
+  /** The earliest departure to ride, unix seconds: with the timetable off,
+   * when vehicles stop being tracked, and Infinity for a journey leaving now */
+  timetableFrom?: number;
 }
 
 /** Ranked scheduled journeys from `origin` to `dest` (both lat/lon) leaving
  * at `now`, on the service day starting at `midnight`. `walk` and `transfers`
  * come paced to the traveller; `hurry` is the share of that walk's time the
  * walk to the first stop takes hurrying. Nothing of a vehicle type in `avoid`
- * is ridden. */
+ * is ridden, and no ride leaves before `timetableFrom`: every one here rests
+ * on the timetable alone. */
 export function journeys(
   tt: DayTimetable,
   midnight: number,
@@ -61,9 +62,9 @@ export function journeys(
   routeType: (route: string) => string | undefined,
   opts: SearchOpts,
 ): Journey[] {
-  const { hurry, avoid = new Set(), close = false, timetable = true } = opts;
+  const { hurry, avoid = new Set(), close = false, timetableFrom = -Infinity } = opts;
   const { walked, seen, here } = walkThrough(walk, origin, dest);
-  if (!timetable) return onlyWalking(walked, now);
+  if (timetableFrom === Infinity) return onlyWalking(walked, now);
   const limit = walked ?? TRANSFER_CAP * walk.pace;
   const access = atStops(seen, transfers.stands, limit, here);
   const there = walk.attach(dest[0], dest[1]);
@@ -77,7 +78,7 @@ export function journeys(
   const hi = now + BACKUP_WINDOW + (walked !== null ? 2 * walked : LONGEST_WALK);
   const soonest = quickest(access, hurry);
   const starts: [number, number][] = [...soonest.entries()].map(([u, t]) => [u, now + t]);
-  const hops = connections(tt, midnight, now, hi, routeType, avoid);
+  const hops = connections(tt, midnight, now, hi, routeType, avoid, timetableFrom);
   const cut = corridor(hops, transfers, egress, caps[0]!, starts, hi);
   const scan = new Profile(cut, cut.trips, transfers, egress, caps, ROUNDS, now);
   const found = scan.options(access, now);

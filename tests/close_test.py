@@ -3,8 +3,8 @@ and a report that keeps whether it was."""
 import dataclasses
 from types import SimpleNamespace
 
-from commuterlviv import plan
-from commuterlviv.live import reports
+from commuterlviv import plan, replay
+from commuterlviv.live import journeys, reports
 from commuterlviv.live.state import Arrivals
 from commuterlviv.plan.ranking import CLOSE_S, _rank
 
@@ -112,5 +112,41 @@ def test_without_the_timetable_no_ride_rests_on_it(planner):
     rides = [leg for option in found["options"] for leg in option["legs"]
              if leg["kind"] == "ride"]
     # tracked rides are still offered; only timetable ones are gone
+    assert rides
+    assert all(leg["confidence"] in ("live", "terminus") for leg in rides)
+
+
+def _ridden(planner, monkeypatch, wait):
+    """The rides offered without the timetable to somebody leaving `wait` s
+    after NOW, one vehicle being tracked then."""
+    monkeypatch.setattr(journeys.time, "time", lambda: NOW)
+    arrivals = city.arrivals(planner.cat, NOW, city.SEARCH_VEH, 1, NOW + 300)
+
+    found, _ = planner.search(DOOR, city._point(city.LENGTH), arrivals,
+                              NOW + wait if wait else None, timetable=False)
+
+    assert found["options"]
+    return [leg for option in found["options"] for leg in option["legs"]
+            if leg["kind"] == "ride"]
+
+
+def test_a_later_day_rides_the_timetable_though_it_is_off(planner, monkeypatch):
+    rides = _ridden(planner, monkeypatch, 24 * 3600)
+
+    assert rides
+    assert {leg["confidence"] for leg in rides} == {"schedule"}
+
+
+def test_leaving_later_rides_the_timetable_only_past_the_predictions(
+        planner, monkeypatch):
+    rides = _ridden(planner, monkeypatch, 40 * 60)
+
+    assert rides
+    assert all(leg["live"] or leg["dep"] >= NOW + replay.HORIZON for leg in rides)
+
+
+def test_leaving_now_never_rides_the_timetable_when_it_is_off(planner, monkeypatch):
+    rides = _ridden(planner, monkeypatch, 0)
+
     assert rides
     assert all(leg["confidence"] in ("live", "terminus") for leg in rides)

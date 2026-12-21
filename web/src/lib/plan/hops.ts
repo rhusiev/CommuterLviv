@@ -36,8 +36,8 @@ const isAvoided = (routeType: (route: string) => string | undefined, avoid: Read
 };
 
 /** Scheduled connections leaving at `now` or later and arriving by `hi`,
- * latest first. Ties keep a trip's later hop first, which a hop of no running
- * time needs. */
+ * latest first, none leaving before `timetableFrom`. Ties keep a trip's later
+ * hop first, which a hop of no running time needs. */
 export function connections(
   tt: DayTimetable,
   midnight: number,
@@ -45,7 +45,9 @@ export function connections(
   hi: number,
   routeType: (route: string) => string | undefined,
   avoid: ReadonlySet<string> = new Set(),
+  timetableFrom = -Infinity,
 ): Hops {
+  const soonest = Math.max(now, timetableFrom);
   const avoided = isAvoided(routeType, avoid);
   const depS: number[] = [];
   const arrS: number[] = [];
@@ -57,7 +59,7 @@ export function connections(
     if (avoided(pat.route)) continue;
     for (let r = 0; r < pat.times.length; r++) {
       const row = pat.times[r]!;
-      if (row[0]! + midnight > hi || row[row.length - 1]! + midnight < now) continue;
+      if (row[0]! + midnight > hi || row[row.length - 1]! + midnight < soonest) continue;
       const trip = trips.length;
       trips.push(pat.route);
       for (let c = 0; c < pat.stops.length - 1; c++) {
@@ -72,7 +74,7 @@ export function connections(
   if (depS.length === 0) return emptyHops();
   const keep: number[] = [];
   for (let c = 0; c < depS.length; c++) {
-    if (depT[c]! >= now && arrT[c]! <= hi) keep.push(c);
+    if (depT[c]! >= soonest && arrT[c]! <= hi) keep.push(c);
   }
   // Latest first; ties keep a trip's later hop first.
   keep.sort((a, b) => (depT[a] === depT[b] ? b - a : depT[b]! - depT[a]!));

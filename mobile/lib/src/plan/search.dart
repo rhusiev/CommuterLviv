@@ -46,7 +46,8 @@ const transferCap = 900.0;
 /// [walk], [transfers] and [stands] are paced to the traveller; [hurry] is
 /// the share of that walk's time the walk to the first stop takes when they
 /// hurry, 1 for not at all. Nothing of a vehicle type in [avoid] is ridden.
-/// With [closeWays], a way beaten only narrowly is offered too.
+/// With [closeWays], a way beaten only narrowly is offered too. No ride
+/// leaves before [timetableFrom]: every one here rests on the timetable alone.
 List<PJourney> planJourneys({
   required List<Pattern> patterns,
   required Walk walk,
@@ -60,11 +61,10 @@ List<PJourney> planJourneys({
   double hurry = 1.0,
   Set<String> avoid = const {},
   bool closeWays = false,
-  bool timetable = true,
+  double timetableFrom = double.negativeInfinity,
 }) {
   final (walked, seen, here) = _walkThrough(walk, origin, dest);
-  // Scheduled only: with the timetable off nothing can be ridden here
-  if (!timetable) return _onlyWalking(walked, now);
+  if (timetableFrom == double.infinity) return _onlyWalking(walked, now);
   final limit = walked ?? transferCap * walk.pace;
   final access = _atStops(seen, stands, limit, here);
   final there = walk.attach(dest.latitude, dest.longitude);
@@ -95,6 +95,7 @@ List<PJourney> planJourneys({
       midnight,
       hi,
       avoid,
+      timetableFrom: timetableFrom,
     );
     final cut = hops.corridor(
       foundHops,

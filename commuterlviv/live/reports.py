@@ -26,6 +26,7 @@ DIR = gtfs.DATA / "reports"
 KEEP = 1800.0       # s a search can still be reported after it was made
 HELD = 300          # searches held at once, city-wide
 FILES = 200         # reports kept before new ones are refused
+LATER = 30.0        # s after it was asked that a search leaves later, not now
 NOTE = 1000         # characters of a note
 
 
@@ -141,7 +142,8 @@ def main(argv):
         print("the feed has changed since: stops and trips may differ")
     found = planner.journeys(r["from"], r["to"], r["arrivals"], r["t"],
                              r["speed"], r["t"] <= r["asked"] + replay.HORIZON,
-                             r.get("hurry"), avoid, close, timetable)
+                             r.get("hurry"), avoid, close, timetable,
+                             later=r["t"] > r["asked"] + LATER)
     for title, options in (("served", r["answer"]["options"]),
                            ("here", [planner.wire(j) for j in found])):
         print(f"\n== {title}: {len(options)} options")
