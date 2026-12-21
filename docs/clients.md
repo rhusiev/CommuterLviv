@@ -280,8 +280,7 @@ every search for ways another beats only narrowly as well (`&close=1`,
 docs/service.md); they are listed among the others, by arrival. Beside it,
 "Use the timetable", on unless turned off and kept on the device too, may be
 left out for one search in the order menu (`&timetable=0`): off, no ride rests
-on the timetable alone, only on vehicles being tracked - save, for a later
-leave time, the departures too far ahead to be tracked yet. A ride on timetable
+on the timetable alone, only on vehicles being tracked. A ride on timetable
 times is said in amber ("Timetable", "Next trip"), a line nothing has been
 seen on in red ("Line unseen"), and a journey on tracked vehicles is always
 listed beside a faster timetable one. "Keep the journey

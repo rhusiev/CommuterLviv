@@ -4,8 +4,6 @@
 /// always empty.
 library;
 
-import 'dart:math';
-
 import 'timetable.dart';
 
 /// Every hop between consecutive stops leaving at [now] or later and arriving
@@ -30,8 +28,7 @@ class Hops {
 /// each trip's feed route id. Routes nothing has been seen on are only ever
 /// read with `quiet`, and none of a vehicle type in [avoid]: filtered where
 /// the hops are made, so it costs nothing. [routeType] maps a feed route id
-/// to its vehicle type (`bus`, `tram`, `trolleybus`). None leaves before
-/// [timetableFrom].
+/// to its vehicle type (`bus`, `tram`, `trolleybus`).
 ///
 /// Ties keep a trip's later hop first, which a hop of no running time needs.
 (Hops, List<String>) connections(
@@ -40,10 +37,8 @@ class Hops {
   double now,
   double midnight,
   double hi,
-  Set<String> avoid, {
-  double timetableFrom = double.negativeInfinity,
-}) {
-  final soonest = max(now, timetableFrom);
+  Set<String> avoid,
+) {
   final from = <int>[];
   final to = <int>[];
   final dep = <double>[];
@@ -54,7 +49,7 @@ class Hops {
     if (avoid.contains(routeType[pat.route])) continue;
     for (var r = 0; r < pat.times.length; r++) {
       final row = pat.times[r];
-      if (row.first + midnight > hi || row.last + midnight < soonest) continue;
+      if (row.first + midnight > hi || row.last + midnight < now) continue;
       routes.add(pat.route);
       final t = routes.length - 1;
       for (var k = 0; k + 1 < pat.stops.length; k++) {
@@ -68,7 +63,7 @@ class Hops {
   }
   final keep = <int>[];
   for (var i = 0; i < from.length; i++) {
-    if (dep[i] >= soonest && arr[i] <= hi) keep.add(i);
+    if (dep[i] >= now && arr[i] <= hi) keep.add(i);
   }
   // Latest departure first; ties keep the later hop first. Python's
   // `lexsort((-keep, -dep))` is stable, so the index settles the rest.

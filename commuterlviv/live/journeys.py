@@ -13,7 +13,6 @@ import datetime
 import gzip
 import hashlib
 import json
-import math
 import time
 from itertools import zip_longest
 
@@ -91,11 +90,10 @@ class Planner:
         model's horizon there are none left and the timetable takes over, which
         is also where judging a route quiet stops meaning anything.
         """
-        asked = time.time()
-        now = asked if now is None else now
+        now = time.time() if now is None else now
         found = self.journeys(origin, dest, arrivals, now, speed,
-                              now <= asked + replay.HORIZON, hurry, avoid,
-                              close, timetable, later=now > asked)
+                              now <= time.time() + replay.HORIZON, hurry, avoid,
+                              close, timetable)
         path, between = self._drawing(origin, dest, arrivals, speed, hurry)
         options = [self.wire(j, path, between) for j in found]
         return {"t": now, "options": options}, found
@@ -258,21 +256,14 @@ class Planner:
         return path, between
 
     def journeys(self, origin, dest, arrivals, now, speed, assess, hurry=None,
-                 avoid=frozenset(), close=False, timetable=True, later=False):
+                 avoid=frozenset(), close=False, timetable=True):
         """`plan.journeys` for somebody walking at `speed`, and at `hurry` to
-        catch a bus. With `timetable` off, only tracked vehicles are ridden,
-        except on a journey leaving `later` than now: no vehicle can be tracked
-        yet for a departure past the predictions, so those are the timetable's.
-        """
+        catch a bus. With `timetable` off, only tracked vehicles are ridden."""
         walk, transfers = self._paced(speed)
-        timetable_from = -math.inf
-        if not timetable:
-            timetable_from = math.inf if not later else replay.HORIZON + (
-                time.time() if arrivals is None else arrivals.t)
         return plan.journeys(self.tt, walk, transfers, origin, dest, now,
                              arrivals=arrivals, catalog=self.cat, assess=assess,
                              hurry=_hurry(speed, hurry), avoid=avoid,
-                             close=close, timetable_from=timetable_from)
+                             close=close, timetable=timetable)
 
     def _paced(self, speed):
         if speed is None:

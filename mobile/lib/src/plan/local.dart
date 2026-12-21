@@ -19,10 +19,6 @@ import 'search.dart' as search;
 import 'timetable.dart';
 import 'wire.dart';
 
-/// How far ahead vehicles are tracked, seconds. Mirrors `replay.py`
-/// (`HORIZON`).
-const _horizon = 45 * 60.0;
-
 /// Plans scheduled journeys from the offline bundle.
 class LocalPlanner implements Planner {
   LocalPlanner._(
@@ -31,7 +27,6 @@ class LocalPlanner implements Planner {
     this.routeTypes,
     this.ctx,
     this._dayOf,
-    this._clock,
   );
 
   final Catalog catalog;
@@ -45,11 +40,6 @@ class LocalPlanner implements Planner {
   /// How a search's instant names its service day. Null is the device's local
   /// one; a test injects the city's, so nothing depends on the runner's zone.
   final ({int midnight, List<String> days}) Function(double now)? _dayOf;
-
-  /// The unix seconds it is; a test sets its own.
-  final double Function() _clock;
-
-  static double _wallClock() => DateTime.now().millisecondsSinceEpoch / 1000;
 
   /// The last answer's journeys, kept for [backup], by answer identity. A
   /// follower searches every half minute, so only the newest few are kept.
@@ -70,7 +60,6 @@ class LocalPlanner implements Planner {
     required int midnight,
     required List<String> days,
     ({int midnight, List<String> days}) Function(double now)? dayOf,
-    double Function() clock = _wallClock,
   }) {
     final data = readBundle(bundle);
     final planner = LocalPlanner._(
@@ -88,7 +77,6 @@ class LocalPlanner implements Planner {
         ],
       ),
       dayOf,
-      clock,
     );
     planner._days[midnight] = dayPatterns(data, days);
     return planner;
@@ -142,15 +130,7 @@ class LocalPlanner implements Planner {
         'aboard searches ride a tracked vehicle: live planning stays on the server in this release',
       );
     }
-    final asked = _clock();
-    final now = (at ?? asked).toDouble();
-    // With the timetable off, only departures no vehicle can be tracked for
-    // yet are its own, and those only for a journey leaving later than now
-    final timetableFrom = timetable
-        ? double.negativeInfinity
-        : now > asked
-        ? asked + _horizon
-        : double.infinity;
+    final now = (at ?? DateTime.now().millisecondsSinceEpoch / 1000).toDouble();
     final (midnight, day) = _on(now);
     final pace = usualKmh / speed;
     final pacedStands = _pacedStands(data.stands, pace);
@@ -167,7 +147,7 @@ class LocalPlanner implements Planner {
       hurry: hurry == null ? 1.0 : (speed / hurry).clamp(0.0, 1.0),
       avoid: avoid,
       closeWays: close,
-      timetableFrom: timetableFrom,
+      timetable: timetable,
     );
     final options = [
       for (final j in found) Journey.fromJson(wireJourney(j, ctx)),

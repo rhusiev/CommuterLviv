@@ -47,29 +47,27 @@ def _corridor(hops, transfers, egress, cap, starts, hi):
 
 
 def _connections(tt, live, trust, now, midnight, hi, quiet, avoid=frozenset(),
-                 timetable_from=-math.inf):
+                 live_only=False):
     """Every hop between consecutive stops leaving at `now` or later and
     arriving by `hi`, latest first, as lists of (from, to, departure, arrival,
     trip), with each trip's (route, vehicle, `LiveTrip.turns`) - the
     timetable's have no vehicle.
     Routes nothing has been seen on only with `quiet`, and none of a vehicle
-    type in `avoid`. No timetable trip is boarded before `timetable_from`, only
-    trips of vehicles being tracked. Ties keep a trip's later hop first, which a
-    hop of no running time needs."""
+    type in `avoid`. With `live_only` no timetable trip is ridden at all:
+    only trips of vehicles being tracked. Ties keep a trip's later hop first,
+    which a hop of no running time needs."""
     def avoided(route):
         return tt.net.routes.get(route, {}).get("type") in avoid
 
-    soonest = max(now, timetable_from)
     parts, trips = [], []
-    for pat in tt.patterns:
+    for pat in (() if live_only else tt.patterns):
         if not quiet and trust.get(pat.route) == "quiet" or avoided(pat.route):
             continue
         times = pat.times + midnight
-        rows = np.flatnonzero((times[:, 0] <= hi) & (times[:, -1] >= soonest))
+        rows = np.flatnonzero((times[:, 0] <= hi) & (times[:, -1] >= now))
         if len(rows):
             parts.append(_hops(pat.stops, times[rows], len(trips)))
             trips += [(pat.route, None, math.inf)] * len(rows)
-    scheduled = len(trips)
     for trip in live:
         if avoided(trip.route):
             continue
@@ -78,8 +76,7 @@ def _connections(tt, live, trust, now, midnight, hi, quiet, avoid=frozenset(),
     if not parts:
         return ([],) * 5, trips
     cols = [np.concatenate(x) for x in zip(*parts)]
-    opens = np.where(cols[4] < scheduled, soonest, now)
-    keep = np.flatnonzero((cols[2] >= opens) & (cols[3] <= hi))
+    keep = np.flatnonzero((cols[2] >= now) & (cols[3] <= hi))
     order = keep[np.lexsort((-keep, -cols[2][keep]))]
     return [x[order].tolist() for x in cols], trips
 

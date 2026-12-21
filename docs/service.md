@@ -519,10 +519,7 @@ ground a ride can stand on, so a slower way that rides vehicles being watched
 is offered beside the faster timetable one. With `&timetable=0` no ride rests
 on the timetable at all - only trips of vehicles being tracked are ridden
 (`terminus` rides among them, their vehicle being seen) - which may leave the
-walk alone. A journey with an `at` ahead of now still rides timetable departures
-later than the predictions reach, 45 minutes from now: no vehicle can be tracked
-for those yet, so leaving them out would leave a journey on another day the walk
-alone. Clients keep that choice as a device setting and per search.
+walk alone. Clients keep that choice as a device setting and per search.
 
 A ride leg lists the departure ridden, not the ones after it. Later
 departures are computed on the client from the offline bundle, so the server

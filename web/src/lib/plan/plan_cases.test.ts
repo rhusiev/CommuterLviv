@@ -168,31 +168,3 @@ describe("plan cases", () => {
     }
   });
 });
-
-describe("with the timetable off", () => {
-  const c = fixture.cases.find((x) => x.answer.options.some((o) => o.rides > 0))!;
-  const rides = async (clock: number, at: number | null) => {
-    const local = LocalPlanner.fromBundle(fixture.bundle, fixtureCatalog(), { clock: () => clock, dayOf });
-    const { options } = await local.plan(c.from, c.to, at, c.speed, c.hurry, c.avoid, c.close, false);
-    return options.flatMap((o) => o.legs.filter((leg) => leg.kind === "ride"));
-  };
-
-  test("a journey leaving now rides nothing, as no vehicle is tracked here", async () => {
-    expect(await rides(c.at, null)).toEqual([]);
-  });
-
-  test("a later one rides what leaves after vehicles could be tracked", async () => {
-    const got = await rides(c.at - 40 * 60, c.at);
-    expect(got.length).toBeGreaterThan(0);
-    expect(got.every((leg) => leg.dep >= c.at + 5 * 60)).toBe(true);
-  });
-
-  test("one on another day answers as with the timetable on", async () => {
-    const local = LocalPlanner.fromBundle(fixture.bundle, fixtureCatalog(), {
-      clock: () => c.at - 86400,
-      dayOf,
-    });
-    const got = await local.plan(c.from, c.to, c.at, c.speed, c.hurry, c.avoid, c.close, false);
-    expect(stripPts(got)).toEqual(stripPts(c.answer));
-  });
-});

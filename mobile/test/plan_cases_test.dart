@@ -114,13 +114,12 @@ void main() {
     );
   }
 
-  LocalPlanner makePlanner({double? clock}) => LocalPlanner.fromBundle(
+  LocalPlanner makePlanner() => LocalPlanner.fromBundle(
     bundle,
     catalog,
     midnight: (fixture['midnight'] as num).toInt(),
     days: [for (final d in fixture['days'] as List) d as String],
     dayOf: dayOf,
-    clock: () => clock ?? (fixture['now'] as num).toDouble(),
   );
 
   LatLng latLng(List<dynamic> p) =>
@@ -145,60 +144,6 @@ void main() {
         reason: caseMap['name'] as String,
       );
     }
-  });
-
-  group('with the timetable off', () {
-    late Map<String, dynamic> asked;
-    late double at;
-
-    setUp(() {
-      asked = (fixture['cases'] as List)
-          .cast<Map<String, dynamic>>()
-          .firstWhere(
-            (c) => ((c['answer'] as Map)['options'] as List).any(
-              (o) => ((o as Map)['rides'] as num) > 0,
-            ),
-          );
-      at = (asked['at'] as num).toDouble();
-    });
-
-    Future<List<Journey>> options(double clock, {required bool later}) async {
-      final answer = await makePlanner(clock: clock).plan(
-        latLng(asked['from'] as List),
-        latLng(asked['to'] as List),
-        at: later ? at : null,
-        speed: (asked['speed'] as num).toDouble(),
-        hurry: (asked['hurry'] as num?)?.toDouble(),
-        avoid: {for (final a in asked['avoid'] as List) a as String},
-        close: asked['close'] as bool,
-        timetable: false,
-      );
-      return answer.options;
-    }
-
-    test('a journey leaving now rides nothing', () async {
-      final got = await options(at, later: false);
-      expect(got, isNotEmpty);
-      expect(got.every((j) => j.rides == 0), isTrue);
-    });
-
-    test('a later one rides what leaves after vehicles are tracked', () async {
-      final got = await options(at - 40 * 60, later: true);
-      final rides = [
-        for (final j in got)
-          for (final leg in j.legs)
-            if (leg.kind == 'ride') leg.dep,
-      ];
-      expect(rides, isNotEmpty);
-      expect(rides.every((dep) => dep >= at + 5 * 60), isTrue);
-    });
-
-    test('one on another day answers as with the timetable on', () async {
-      expect(
-        _answerJson(await options(at - 86400, later: true)),
-        equals((asked['answer'] as Map)['options']),
-      );
-    });
   });
 
   test('departures come from the bundle the way they do on the server', () {
