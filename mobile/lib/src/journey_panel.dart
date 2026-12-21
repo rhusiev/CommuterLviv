@@ -103,7 +103,8 @@ class JourneyPanel extends StatefulWidget {
   State<JourneyPanel> createState() => _JourneyPanelState();
 }
 
-class _JourneyPanelState extends State<JourneyPanel> {
+class _JourneyPanelState extends State<JourneyPanel>
+    with WidgetsBindingObserver {
   List<Journey>? _options;
 
   /// The ends folded to one summary row: results get the panel's height
@@ -144,7 +145,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
   }
 
   /// Unix seconds to leave at; null is now, which is what the server assumes.
-  late int? _at = widget.api.leaveAt;
+  late int? _at = widget.api.leave.at(DateTime.now());
 
   late Prefer _prefer = widget.api.prefer;
   late Set<String> _avoid = widget.api.avoid;
@@ -164,7 +165,26 @@ class _JourneyPanelState extends State<JourneyPanel> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _askIfReady();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.api.leave.leftAt(DateTime.now());
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final now = DateTime.now();
+    if (state == AppLifecycleState.paused) widget.api.leave.leftAt(now);
+    if (state == AppLifecycleState.resumed &&
+        _at != null &&
+        widget.api.leave.at(now) == null) {
+      _leave(null);
+    }
   }
 
   @override
@@ -223,7 +243,7 @@ class _JourneyPanelState extends State<JourneyPanel> {
 
   void _leave(DateTime? at) => setState(() {
     _at = at == null ? null : at.millisecondsSinceEpoch ~/ 1000;
-    unawaited(widget.api.setLeaveAt(_at));
+    widget.api.leave.hold(_at, DateTime.now());
     _forget();
   });
 
@@ -785,6 +805,23 @@ class _JourneyPanelState extends State<JourneyPanel> {
     ),
   );
 
+  /// Nothing to ride with the timetable off: why, and the way out. It is
+  /// never turned on unasked
+  Widget _offNote() => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Row(
+      spacing: 8,
+      children: [
+        const Icon(Icons.warning_amber, color: Colors.amber, size: 20),
+        Expanded(child: Text(txt.offNoRide)),
+        TextButton(
+          onPressed: () => _toggleTimetable(true),
+          child: Text(txt.useTimetable),
+        ),
+      ],
+    ),
+  );
+
   Widget _results() {
     final options = _options!;
     if (options.isEmpty) {
@@ -797,27 +834,34 @@ class _JourneyPanelState extends State<JourneyPanel> {
           (from.longitude - to.longitude).abs() < 0.0001;
       return Padding(
         padding: const EdgeInsets.only(top: 12),
-        child: Text(sameEnd ? txt.alreadyThere : txt.noJourney),
+        child: sameEnd
+            ? Text(txt.alreadyThere)
+            : _timetable
+            ? Text(txt.noJourney)
+            : _offNote(),
       );
     }
     final ranked = _prefer.ranked(options);
+    final note = !_timetable && options.every((j) => j.rides == 0);
     return ListView.builder(
       shrinkWrap: true,
       padding: EdgeInsets.zero,
-      itemCount: ranked.length,
-      itemBuilder: (_, i) => JourneyOption(
-        journey: ranked[i],
-        shown: ranked[i] == _shown,
-        onShow: () =>
-            setState(() => _show(ranked[i] == _shown ? null : ranked[i])),
-        prefer: _prefer,
-        place: (i) => ranked.indexOf(options[i]) + 1,
-        catalog: widget.catalog,
-        onStop: widget.onStop,
-        onLine: widget.onLine,
-        onWay: (pick) => _takeWay(ranked[i], pick),
-        onFollow: () => widget.onFollow(ranked[i]),
-      ),
+      itemCount: ranked.length + (note ? 1 : 0),
+      itemBuilder: (_, i) => i == ranked.length
+          ? _offNote()
+          : JourneyOption(
+              journey: ranked[i],
+              shown: ranked[i] == _shown,
+              onShow: () =>
+                  setState(() => _show(ranked[i] == _shown ? null : ranked[i])),
+              prefer: _prefer,
+              place: (i) => ranked.indexOf(options[i]) + 1,
+              catalog: widget.catalog,
+              onStop: widget.onStop,
+              onLine: widget.onLine,
+              onWay: (pick) => _takeWay(ranked[i], pick),
+              onFollow: () => widget.onFollow(ranked[i]),
+            ),
     );
   }
 }

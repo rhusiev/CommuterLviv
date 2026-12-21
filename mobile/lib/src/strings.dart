@@ -191,6 +191,7 @@ class Strings {
     required this.hurrySpeedHint,
     required this.useTimetable,
     required this.useTimetableHint,
+    required this.offNoRide,
     required this.off,
     required this.closeOptions,
     required this.closeOptionsHint,
@@ -510,6 +511,9 @@ class Strings {
   final String hurrySpeedHint;
   final String useTimetable;
   final String useTimetableHint;
+
+  /// No ride found because the timetable is off
+  final String offNoRide;
   final String off;
   final String closeOptions;
   final String closeOptionsHint;
@@ -837,6 +841,7 @@ const _en = Strings(
   hurrySpeedHint: 'How fast you would walk to catch a bus. On: a bus you would miss by seconds is offered as one to hurry for. Off: it is not',
   useTimetable: 'Use the timetable',
   useTimetableHint: 'On: rides on the timetable are offered too. Off: only rides on vehicles tracked now are offered, the walk stands alone, and a followed journey is searched again without the timetable',
+  offNoRide: 'No ride found: the timetable is off, and vehicles are tracked only about 45 min ahead',
   off: 'off',
   closeOptions: 'Show close options',
   closeOptionsHint: 'Also offer journeys that arrive only a few minutes after the best one, from another stop or on another line',
@@ -1202,6 +1207,7 @@ const _uk = Strings(
   hurrySpeedHint: 'Як швидко ви йшли б, щоб встигнути на автобус. Увімкнено - пропонуємо поспішити на той автобус, що ви пропустили б на секунди. Вимкнено - ні',
   useTimetable: 'Використовувати розклад',
   useTimetableHint: 'Увімкнено: пропонуються також поїздки за розкладом. Вимкнено: пропонуються лише поїздки транспорту, який зараз відстежується; залишається сама прогулянка, а супроведуваний шлях шукається знову без розкладу',
+  offNoRide: 'Поїздок не знайдено: розклад вимкнено, а транспорт відстежується лише приблизно на 45 хв наперед',
   off: 'вимкнено',
   closeOptions: 'Показувати близькі варіанти',
   closeOptionsHint: 'Пропонувати також шлях, який лише трохи гірший за інший - на кілька хвилин пізніше, з іншої зупинки чи іншою лінією',

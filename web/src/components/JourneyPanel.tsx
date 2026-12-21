@@ -3,14 +3,13 @@ import { api, ApiError } from "../lib/api";
 import { PrivateRequest, searchMode } from "../lib/mode";
 import { pointLabel } from "../lib/catalog";
 import { spanMins } from "../lib/eta";
+import { heldLeave } from "../lib/heldLeave";
 import { t } from "../lib/i18n";
 import { samePlace } from "../lib/places";
 import {
   heldAvoid,
   heldClose,
-  heldLeaveAt,
   heldTimetable,
-  holdLeaveAt,
   heldPrefer,
   holdAvoid,
   holdPrefer,
@@ -140,7 +139,7 @@ export function JourneyPanel({
    * turning the timetable off mid-search cannot be overwritten by it */
   const askSeq = useRef(0);
   /** Unix seconds, or null for now - which is what the service assumes */
-  const [at, setAt] = useState<number | null>(heldLeaveAt);
+  const [at, setAt] = useState<number | null>(() => heldLeave.at());
   const [prefer, setPrefer] = useState<Prefer>(heldPrefer);
   /** Whether this search may rest rides on the timetable alone */
   const [timetable, setTimetable] = useState(heldTimetable);
@@ -236,6 +235,34 @@ export function JourneyPanel({
       if (mine === askSeq.current) setBusy(false);
     }
   };
+
+  const allowTimetable = (next: boolean) => {
+    setTimetable(next);
+    // The same switch as in Settings: one state, kept in both
+    holdTimetable(next);
+    // Shown options may rest on what is now left out: ask again, and
+    // supersede a search still in flight that was asked with it on. The
+    // filters stay open, as they do for a vehicle type, so the change can be
+    // taken back without reopening them
+    if (found !== null || busy) void search(avoid, next);
+  };
+
+  // Long out of sight, the leave time is now again, and what was found for the
+  // old one goes with it
+  const looked = useEffectEvent(() => {
+    if (document.hidden) heldLeave.left();
+    else if (at !== null && heldLeave.at() === null) {
+      setAt(null);
+      forget();
+    }
+  });
+  useEffect(() => {
+    document.addEventListener("visibilitychange", looked);
+    return () => {
+      document.removeEventListener("visibilitychange", looked);
+      heldLeave.left();
+    };
+  }, []);
 
   // Only a new ask or new ends search; `search` reads the rest as it is
   const searchAsked = useEffectEvent(() => {
@@ -395,7 +422,7 @@ export function JourneyPanel({
           at={at}
           onAt={(v) => {
             setAt(v);
-            holdLeaveAt(v);
+            heldLeave.hold(v);
             forget();
           }}
         />
@@ -464,16 +491,7 @@ export function JourneyPanel({
               // At another pace the shown options are another search's
               forget();
             }}
-            onTimetable={(next) => {
-              setTimetable(next);
-              // The same switch as in Settings: one state, kept in both
-              holdTimetable(next);
-              // Shown options may rest on what is now left out: ask again, and
-              // supersede a search still in flight that was asked with it on.
-              // The panel stays open, as it does for a vehicle type, so the
-              // change can be taken back without reopening it
-              if (found !== null || busy) void search(avoid, next);
-            }}
+            onTimetable={allowTimetable}
             onAvoid={(next) => {
               setAvoid(next);
               holdAvoid(next);
@@ -486,8 +504,19 @@ export function JourneyPanel({
       </div>
 
       {failed !== null && <p className="text-sm text-rose-300">{failed}</p>}
-      {options !== null && options.length === 0 && (
+      {options !== null && options.length === 0 && (sameEnd || timetable) && (
         <p className="text-sm text-slate-400">{sameEnd ? t.alreadyThere : t.noJourney}</p>
+      )}
+      {/* Nothing to ride with the timetable off: why, and the way out. It is
+          never turned on unasked */}
+      {options !== null && !sameEnd && !timetable && options.every((j) => j.rides === 0) && (
+        <div className="flex items-center gap-2 text-sm text-amber-300">
+          <Icon name="siren" className="size-5 shrink-0" />
+          <span className="min-w-0 flex-1">{t.offNoRide}</span>
+          <button onClick={() => allowTimetable(true)} className="btn-quiet h-11 shrink-0">
+            {t.useTimetable}
+          </button>
+        </div>
       )}
 
       {options &&
