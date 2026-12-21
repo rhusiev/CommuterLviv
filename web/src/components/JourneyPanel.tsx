@@ -538,7 +538,7 @@ export function JourneyPanel({
           out */}
       <div ref={said} role="status" tabIndex={-1} className="text-sm outline-none empty:-mt-2">
         {options !== null && sameEnd && <p className="text-slate-400">{t.alreadyThere}</p>}
-        {bare && !timetable && (
+        {bare && (!timetable || (busy && askedByNote)) && (
           <div className={`flex flex-col gap-1 pr-0.5 pb-0.5 text-amber-300 ${busy ? "invisible" : ""}`}>
             <div className="flex items-center gap-2">
               <Icon name="warning" className="size-5 shrink-0" />

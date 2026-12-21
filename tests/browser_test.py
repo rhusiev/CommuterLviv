@@ -718,9 +718,12 @@ def test_a_search_running_says_nothing_of_what_it_finds(page):
     said = page.locator("aside [role=status]")
     playwright.expect(said).to_contain_text("The timetable is off")
 
+    room = said.bounding_box()["height"]
     page.get_by_role("button", name="Use the timetable", exact=True).click()
     playwright.expect(page.get_by_role("button", name="Looking for a")).to_be_visible()
-    playwright.expect(said).to_have_text("")
+    # hidden, with its room kept: what is below moves once, by the answer
+    playwright.expect(page.get_by_text("The timetable is off")).not_to_be_visible()
+    assert said.bounding_box()["height"] == room
 
     held[0].fulfill(json={"t": 0, "options": []})
     playwright.expect(said).to_have_text("No ride on the timetable either")
