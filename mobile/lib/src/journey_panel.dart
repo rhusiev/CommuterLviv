@@ -332,6 +332,8 @@ class _JourneyPanelState extends State<JourneyPanel>
     setState(() {
       _busy = true;
       _failed = null;
+      _isTooFar =
+          aboard == null && _leaving.difference(DateTime.now()) > _tracked;
     });
     try {
       final got = await widget.planner.plan(
@@ -808,19 +810,23 @@ class _JourneyPanelState extends State<JourneyPanel>
   /// How far ahead a tracked vehicle is predicted (`replay.HORIZON`)
   static const _tracked = Duration(minutes: 45);
 
-  /// Leaving later than any vehicle is tracked
-  bool get _isTooFar =>
-      widget.aboard == null && _leaving.difference(DateTime.now()) > _tracked;
+  /// The last search left later than any vehicle is tracked
+  bool _isTooFar = false;
 
   /// Nothing to ride with the timetable off: why, and the way out. It is
   /// never turned on unasked
   Widget _offNote() => Padding(
     padding: const EdgeInsets.only(top: 8),
-    child: Row(
-      spacing: 8,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        const Icon(Icons.warning_amber, color: Colors.amber, size: 20),
-        Expanded(child: Text(_isTooFar ? txt.offTooFar : txt.offNoRide)),
+        Row(
+          spacing: 8,
+          children: [
+            const Icon(Icons.warning_amber, color: Colors.amber, size: 20),
+            Expanded(child: Text(_isTooFar ? txt.offTooFar : txt.offNoRide)),
+          ],
+        ),
         TextButton(
           onPressed: () => _toggleTimetable(true),
           child: Text(txt.useTimetable),

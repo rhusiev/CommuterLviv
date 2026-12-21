@@ -517,10 +517,12 @@ export function JourneyPanel({
       {/* Nothing to ride with the timetable off: why, and the way out. It is
           never turned on unasked */}
       {options !== null && !sameEnd && !timetable && options.every((j) => j.rides === 0) && (
-        <div className="flex items-center gap-2 text-sm text-amber-300">
-          <Icon name="siren" className="size-5 shrink-0" />
-          <span className="min-w-0 flex-1">{tooFar ? t.offTooFar : t.offNoRide}</span>
-          <button onClick={() => allowTimetable(true)} className="btn-quiet h-11 shrink-0">
+        <div className="flex flex-col gap-1 text-sm text-amber-300">
+          <div className="flex items-center gap-2">
+            <Icon name="warning" className="size-5 shrink-0" />
+            <span>{tooFar ? t.offTooFar : t.offNoRide}</span>
+          </div>
+          <button onClick={() => allowTimetable(true)} className="btn-quiet h-11 self-end">
             {t.useTimetable}
           </button>
         </div>

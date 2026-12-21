@@ -282,12 +282,13 @@ docs/service.md); they are listed among the others, by arrival. Beside it,
 left out for one search in the order menu (`&timetable=0`): off, no ride rests
 on the timetable alone, only on vehicles being tracked, which reach some 45
 minutes ahead. It is never turned on unasked: an answer with nothing to ride
-warns that it is off, with a button to turn it on. The time to leave is never
-stored (`HeldLeave` in `leave.dart` and `heldLeave.ts`): it is now again after a
-restart, or once the planner has been out of sight for an hour. A ride on
-timetable times is said in amber ("Timetable", "Next trip"), a line nothing has
-been seen on in red ("Line unseen"), and a journey on tracked vehicles is always
-listed beside a faster timetable one. "Keep the journey
+warns that it is off, with a button to turn it on - and, leaving later than
+that, that it is too early to track any. The time to leave is never stored
+(`HeldLeave` in `leave.dart` and `heldLeave.ts`): it is now again after a
+restart, once the planner has been out of sight for an hour, or when the planner
+is opened past it. A ride on timetable times is said in amber ("Timetable",
+"Next trip"), a line nothing has been seen on in red ("Line unseen"), and a
+journey on tracked vehicles is always listed beside a faster timetable one. "Keep the journey
 updated", off until turned on and kept on the device too, searches a followed
 journey again every 30 s (the follow card above). In the
 app that is a sheet; on the web it takes the lists' place until it is pressed

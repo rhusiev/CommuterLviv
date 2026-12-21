@@ -356,8 +356,11 @@ void main() {
     await tester.pump();
     expect(clock, findsOneWidget);
 
-    // The notification shade: never out of sight, so no time away
-    go([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    // The notification shade does not put the planner out of sight, so no
+    // time away is counted from it
+    go([AppLifecycleState.inactive]);
+    expect(api.leave.back(DateTime.now().add(HeldLeave.awayFor)), isFalse);
+    go([AppLifecycleState.resumed]);
     await tester.pump();
     expect(clock, findsOneWidget);
 
