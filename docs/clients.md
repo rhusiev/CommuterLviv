@@ -278,8 +278,8 @@ signing out below a rule so it is never the tap next to anything else. Under the
 speeds, "Show close options", off until turned on and kept on the device, asks
 every search for ways another beats only narrowly as well (`&close=1`,
 docs/service.md); they are listed among the others, by arrival. Beside it,
-"Use the timetable", on unless turned off and kept on the device too, may be
-left out for one search in the order menu (`&timetable=0`): off, no ride rests
+"Use the timetable", on unless turned off and kept on the device too, is
+the same switch as in the planner's filters (`&timetable=0`): off, no ride rests
 on the timetable alone, only on vehicles being tracked, which reach some 45
 minutes ahead. It is never turned on unasked: an answer with nothing to ride
 warns that it is off, with a button to turn it on - and, leaving later than
