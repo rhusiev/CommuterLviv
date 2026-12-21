@@ -12,6 +12,7 @@ import 'package:commuterlviv/src/api.dart';
 import 'package:commuterlviv/src/eta.dart';
 import 'package:commuterlviv/src/hurry_pill.dart';
 import 'package:commuterlviv/src/end_field.dart' show EndField;
+import 'package:commuterlviv/src/journey_option.dart';
 import 'package:commuterlviv/src/journey_panel.dart';
 import 'package:commuterlviv/src/leave.dart';
 import 'package:commuterlviv/src/models.dart';
@@ -165,6 +166,7 @@ Future<HttpServer> _serve(
   bool walkOnly = false,
   bool nothing = false,
   Future<void> Function()? holdFirst,
+  Future<void> Function()? holdSecond,
 }) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final later = _ride(1, 900);
@@ -180,6 +182,7 @@ Future<HttpServer> _serve(
       return;
     }
     if (holdFirst != null && asked.length == 1) await holdFirst();
+    if (holdSecond != null && asked.length == 2) await holdSecond();
     final body = switch (req.uri.path) {
       '/api/plan' => {
         't': 0,
@@ -437,6 +440,40 @@ void main() {
     expect(find.text(txt.noJourney), findsNothing);
     final grown = tester.getSize(find.byType(JourneyPanel)).height - before;
     expect(grown, lessThan(3 * kMinInteractiveDimension));
+  });
+
+  testWidgets('a search repeated hides the warning and moves no option', (
+    tester,
+  ) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final gate = Completer<void>();
+    final server = (await tester.runAsync(
+      () => _serve(asked, walkOnly: true, holdSecond: () => gate.future),
+    ))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      prefs: {'commuterlviv.timetable': false},
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findJourney));
+    final button = find.widgetWithText(TextButton, txt.useTimetable);
+    await pumpUntil(tester, () => tester.any(button));
+    final option = find.byType(JourneyOption);
+    final before = tester.getRect(option);
+
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => asked.length == 2);
+    expect(button.hitTestable(), findsNothing);
+    expect(tester.getRect(option), before);
+
+    gate.complete();
+    await pumpUntil(tester, () => tester.any(button.hitTestable()));
+    expect(tester.getRect(option), before);
   });
 
   testWidgets('a leave time that passed meanwhile is searched as now', (
