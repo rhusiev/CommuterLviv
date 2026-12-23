@@ -39,6 +39,13 @@ GRACE = 10.0
 # route they would never take with time to spare. Chosen, not derived
 HURRY_WALK_M = 800.0
 
+# s a tracked vehicle may be predicted to have reached a stop before the search
+# and still be caught by somebody within AT_STOP_M of that stop: a prediction is
+# up to a minute old when searched with, and a bus stands at its stop a while.
+# Caught only by hurrying, all the same. Both chosen, not derived
+AT_STOP_S = 20.0
+AT_STOP_M = 20.0
+
 
 def _worth_hurrying(walk_s, cap_s, hurry, duration, ceiling):
     """Whether a journey only hurrying catches is offered.
@@ -63,6 +70,13 @@ def _quickest(access, hurry):
     """`access`, stop -> seconds walked, as soon as hurrying and waving to the
     driver (GRACE) could get there."""
     return {u: max(t * hurry - GRACE, 0.0) for u, t in access.items()}
+
+
+def _beside(access, at_stop):
+    """The stops of `access` at most `at_stop` seconds away, each reached
+    AT_STOP_S before now: a bus predicted there that recently may still stand
+    at it."""
+    return {u: -AT_STOP_S for u, t in access.items() if t <= at_stop}
 
 
 class _Profile:
@@ -208,7 +222,7 @@ class _Profile:
                 found[(u, way)] = self._journey(u, t, now, way), way
         return list(found.values())
 
-    def hurrying(self, access, hurry, now, found, cap, ceiling):
+    def hurrying(self, access, hurry, now, found, cap, ceiling, at_stop):
         """The options only hurrying to the first stop catches, as `options`
         gives them: read at the stops reached at `hurry` times the walk of
         `access`, and GRACE sooner, then kept where the first ride leaves
@@ -221,11 +235,16 @@ class _Profile:
         usual pace and the journey would still beat walking the whole way
         (`ceiling`) unhurried (`_worth_hurrying`). A ride only GRACE catches
         is the same walk ten seconds short, so neither rules it out - unless
-        the walk itself is hurried, when it is a dash like any other.
+        the walk itself is hurried, when it is a dash like any other. So is
+        one standing at a stop somebody is beside, at most `at_stop` seconds
+        away, which may be predicted there a little before `now` (`_beside`).
+        Those are searched apart: as the soonest at the door from any stop,
+        a way only the usual walk catches would hide them.
         """
         taken = {way for _, way in found}
         out = []
-        for j, way in self.options(_quickest(access, hurry), now):
+        for j, way in [*self.options(_quickest(access, hurry), now),
+                       *self.options(_beside(access, at_stop), now)]:
             walk, ride, *rest = j.legs
             quick = now + access[walk.b] * hurry
             if way in taken or ride.dep >= now + access[walk.b]:
@@ -240,6 +259,7 @@ class _Profile:
             elif not worth:
                 continue
             walk = dataclasses.replace(walk, arr=quick)
+            taken.add(way)
             out.append((dataclasses.replace(j, legs=(walk, ride, *rest),
                                             hurry=True), way))
         return out

@@ -33,10 +33,12 @@ class LiveTrip:
         self.turns = turns
 
 
-def live_trips(tt, arrivals, catalog, now, horizon=replay.HORIZON):
+def live_trips(tt, arrivals, catalog, now, horizon=replay.HORIZON, since=None):
     """Every tracked vehicle as a one-trip pattern, plus the last time one calls
     at each (stop, route) pair. Scheduled departures up to then are the ones
-    those vehicles are running, so the caller should suppress them."""
+    those vehicles are running, so the caller should suppress them. Calls
+    predicted before `since` (`now` by default) are left out."""
+    since = now if since is None else since
     trips, covered = [], {}
     if arrivals is None or not len(arrivals.eta):
         return trips, covered
@@ -45,7 +47,7 @@ def live_trips(tt, arrivals, catalog, now, horizon=replay.HORIZON):
         stops, times, turns = [], [], math.inf
         for r in rows:
             when = float(r["t"])
-            if when < now or when > now + horizon:
+            if when < since or when > now + horizon:
                 continue
             sid = catalog.stops[int(r["stop"])]
             i = tt.stop_i.get(sid)

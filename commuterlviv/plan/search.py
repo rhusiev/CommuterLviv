@@ -8,8 +8,8 @@ from .. import walk as footpaths
 from .hops import _connections, _corridor
 from .journey import Aboard, Journey, Leg
 from .ranking import _listed, _rank
-from .scan import (BACKUP_WINDOW, HURRY_WALK_M, _Profile, _quickest,
-                   change_slack)
+from .scan import (AT_STOP_M, AT_STOP_S, BACKUP_WINDOW, HURRY_WALK_M,
+                   _Profile, _beside, _quickest, change_slack)
 from .timetable import _seconds_since_midnight
 from .tracked import live_trips, route_confidence
 from .transfers import TRANSFER_CAP, _at_stops, _reach
@@ -67,8 +67,11 @@ def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
     """
     sod, midnight = _seconds_since_midnight(now)
     tt = tt.on(midnight)
+    # a bus predicted at a stop a little before now may still stand there for
+    # somebody beside it (`_quickest`); one already ridden has left it
+    since = now if isinstance(origin, Aboard) else now - AT_STOP_S
     live, covered = ([], {}) if arrivals is None else \
-        live_trips(tt, arrivals, catalog, now)
+        live_trips(tt, arrivals, catalog, now, since=since)
     if isinstance(origin, Aboard):
         trip = next((x for x in live if x.veh == origin.veh), None)
         if trip is None:
@@ -104,7 +107,10 @@ def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
     # after a ride the whole walk bounds, and rides no slower than that walk
     hi = now + BACKUP_WINDOW + \
         (2 * walked if walked is not None else LONGEST_WALK)
-    soonest = access if trip else _quickest(access, hurry)
+    # somebody this many seconds from a stop is beside it (`scan._beside`)
+    at_stop = AT_STOP_M / footpaths.SPEED * walk.pace
+    soonest = access if trip else \
+        {**_quickest(access, hurry), **_beside(access, at_stop)}
     for quiet in (False, True):
         hops, trips = _connections(tt, live, trust, now, midnight, hi, quiet,
                                    avoid, live_only=not timetable)
@@ -119,7 +125,8 @@ def journeys(tt, walk, transfers, origin, dest, now, arrivals=None,
             # metres, the walk's own seconds are paced
             cap = HURRY_WALK_M / footpaths.SPEED * walk.pace
             hurried = scan.hurrying(access, hurry, start, found, cap,
-                                    math.inf if walked is None else walked)
+                                    math.inf if walked is None else walked,
+                                    at_stop)
             closer = scan.close(access, start, found + more + hurried) \
                 if close else []
             # in this order: `_rank` breaks ties by it

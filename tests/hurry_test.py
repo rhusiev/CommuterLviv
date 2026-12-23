@@ -81,6 +81,39 @@ def test_a_bus_missed_by_more_than_the_grace_needs_a_hurry_pace(planner):
     assert walk["arr"] <= ride["dep"]
 
 
+AT_MIDDLE = city._point(MIDDLE * city.GAP_M)
+
+
+def _due_at_middle(planner, ago_s, origin):
+    """The options on the wire from `origin` with VEH predicted at the middle
+    stop `ago_s` before the search."""
+    found, _ = planner.search(origin, END,
+                              _arrivals(planner.cat, int(NOW - ago_s)), NOW,
+                              USUAL_KMH, None)
+    return found["options"]
+
+
+def test_a_bus_due_at_the_stop_just_before_the_search_is_offered_beside_it(
+        planner):
+    caught = _on_veh(_due_at_middle(planner, plan.AT_STOP_S / 2, AT_MIDDLE))
+
+    assert caught and all(o.get("hurry") for o in caught)
+    walk, ride = caught[0]["legs"][:2]
+    assert ride["dep"] < NOW and walk["dep"] <= walk["arr"] <= NOW
+
+
+def test_a_bus_due_at_the_stop_longer_ago_is_gone(planner):
+    late = _due_at_middle(planner, plan.AT_STOP_S + plan.GRACE, AT_MIDDLE)
+
+    assert _on_veh(late) == []
+
+
+def test_a_bus_due_at_the_stop_just_before_the_search_is_gone_further_off(
+        planner):
+    # the door is a side street's walk from the middle stop
+    assert _on_veh(_due_at_middle(planner, plan.AT_STOP_S / 2, DOOR)) == []
+
+
 class _Stub:
     """Just the `options` call `hurrying` makes on the profile."""
     def __init__(self, j):
@@ -106,14 +139,14 @@ def test_a_wave_at_the_end_of_a_long_run_is_not_a_hurry_option():
     j = _waved(walk_s=1000.0, hurry=0.5, ride_dep=495.0)
 
     assert scan._Profile.hurrying(_Stub(j), {7: 1000.0}, 0.5, 0.0, [], 576.0,
-                                  math.inf) == []
+                                  math.inf, 0.0) == []
 
 
 def test_a_wave_at_the_end_of_a_short_run_is_still_a_hurry_option():
     j = _waved(walk_s=400.0, hurry=0.5, ride_dep=195.0)
 
     got = scan._Profile.hurrying(_Stub(j), {7: 400.0}, 0.5, 0.0, [], 576.0,
-                                 math.inf)
+                                 math.inf, 0.0)
 
     assert len(got) == 1 and got[0][0].hurry
 
@@ -123,7 +156,7 @@ def test_a_wave_without_a_hurry_pace_keeps_the_long_walk():
     j = _waved(walk_s=1000.0, hurry=1.0, ride_dep=995.0)
 
     got = scan._Profile.hurrying(_Stub(j), {7: 1000.0}, 1.0, 0.0, [], 576.0,
-                                 math.inf)
+                                 math.inf, 0.0)
 
     assert len(got) == 1 and got[0][0].hurry
 

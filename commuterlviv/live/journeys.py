@@ -279,7 +279,9 @@ class Planner:
         if j.hurry:
             # at the stop as the bus leaves, should GRACE be what catches it
             walk, ride = legs[0], legs[HURRIED]
-            legs = (dataclasses.replace(walk, arr=min(walk.arr, ride.dep)),
+            # or before now, for one standing there (`plan.AT_STOP_S`)
+            legs = (dataclasses.replace(
+                walk, arr=max(walk.dep, min(walk.arr, ride.dep))),
                     *legs[1:])
         out = {"dep": int(j.dep), "arr": int(j.arr), "rides": j.rides,
                "live": j.live, "confidence": j.confidence,

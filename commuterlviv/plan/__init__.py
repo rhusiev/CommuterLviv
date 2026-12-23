@@ -24,8 +24,8 @@ from .cache import load
 from .cli import _clock, main
 from .journey import CONFIDENCE, Aboard, Backup, Journey, Leg
 from .ranking import CLOSE_S, LONG_TIE, NEAR_TIE, SAME_DOOR
-from .scan import (BACKUP_WINDOW, CHANGE_AHEAD, CHANGE_SLACK, GRACE,
-                   HURRY_WALK_M, _Profile, change_slack)
+from .scan import (AT_STOP_M, AT_STOP_S, BACKUP_WINDOW, CHANGE_AHEAD,
+                   CHANGE_SLACK, GRACE, HURRY_WALK_M, _Profile, change_slack)
 from .search import (DETOUR, FIRST_WALK, KEEP, LONGEST_WALK, ROUNDS, WALK_CAPS,
                      _rushed, journeys)
 # `Pattern` too: a timetable cached before the split names it as `plan.Pattern`
