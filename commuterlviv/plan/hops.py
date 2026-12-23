@@ -48,10 +48,11 @@ def _corridor(hops, transfers, egress, cap, starts, hi):
 
 def _connections(tt, live, trust, now, midnight, hi, quiet, avoid=frozenset(),
                  live_only=False):
-    """Every hop between consecutive stops leaving at `now` or later and
-    arriving by `hi`, latest first, as lists of (from, to, departure, arrival,
-    trip), with each trip's (route, vehicle, `LiveTrip.turns`) - the
-    timetable's have no vehicle.
+    """Every hop between consecutive stops leaving at `now` or later - a
+    tracked vehicle's from where `live` starts it - and arriving by `hi`,
+    latest first, as lists of (from, to, departure, arrival, trip), with each
+    trip's (route, vehicle, `LiveTrip.turns`) - the timetable's have no
+    vehicle.
     Routes nothing has been seen on only with `quiet`, and none of a vehicle
     type in `avoid`. With `live_only` no timetable trip is ridden at all:
     only trips of vehicles being tracked. Ties keep a trip's later hop first,
@@ -68,6 +69,7 @@ def _connections(tt, live, trust, now, midnight, hi, quiet, avoid=frozenset(),
         if len(rows):
             parts.append(_hops(pat.stops, times[rows], len(trips)))
             trips += [(pat.route, None, math.inf)] * len(rows)
+    scheduled = len(trips)
     for trip in live:
         if avoided(trip.route):
             continue
@@ -76,7 +78,10 @@ def _connections(tt, live, trust, now, midnight, hi, quiet, avoid=frozenset(),
     if not parts:
         return ([],) * 5, trips
     cols = [np.concatenate(x) for x in zip(*parts)]
-    keep = np.flatnonzero((cols[2] >= now) & (cols[3] <= hi))
+    # a tracked vehicle's hops are kept from where `live` starts it, which may
+    # be a little before now: one standing at a stop (`scan._beside`)
+    keep = np.flatnonzero(((cols[2] >= now) | (cols[4] >= scheduled))
+                          & (cols[3] <= hi))
     order = keep[np.lexsort((-keep, -cols[2][keep]))]
     return [x[order].tolist() for x in cols], trips
 

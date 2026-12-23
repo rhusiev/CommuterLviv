@@ -544,6 +544,14 @@ time to spare, and running should not put it under somebody's nose. A ride only
 waving catches is the same walk ten seconds short when nobody hurries, so
 neither applies then; one reached at the hurry pace is a dash like any other,
 and both apply.
+Somebody within 20 m of a stop (`AT_STOP_M`) is beside it: a tracked vehicle
+predicted there up to 20 s before the search (`AT_STOP_S`, both chosen, not
+derived) is a hurry option too, as a prediction is up to a minute old when
+searched with and a bus stands at its stop a while. The planner keeps tracked
+calls from that long before the search (`live_trips`' `since`), except for a
+vehicle being ridden, and reads the options at the stops somebody is beside
+apart (`scan._beside`), so a way only the usual walk catches does not hide
+them. The walk is sent as ending at once.
 From [49.8187, 24.0310] at 20:09 at 5.5 km/h, westbound А16 left
 Енергетична 7 s before the walk got there and reached the door at 20:33; the
 calm option, А16 the other way and a change to А41, at 20:43.
