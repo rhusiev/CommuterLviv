@@ -13,6 +13,7 @@ its stop or route.
 Needs the built web app (`npm run build` in `web/`), Playwright for Python and a
 Chromium. Skipped when any of them is missing."""
 import contextlib
+import datetime
 import json
 import math
 import os
@@ -1154,10 +1155,10 @@ def test_a_time_passed_says_so_before_the_ends_are_set(page):
     _register(page, "passer")
     page.get_by_role("button", name="Journey", exact=True).click()
     panel = page.locator("aside")
-    hour_ago = time.localtime(time.time() - 3600)
-    if hour_ago.tm_mday != time.localtime().tm_mday:
-        pytest.skip("an hour ago was yesterday")
-    _leave_field(page).fill(f"{hour_ago.tm_hour:02d}:{hour_ago.tm_min:02d}")
+    # at noon, so an hour ago is today whenever the suite runs
+    noon = datetime.datetime.now().replace(hour=12, minute=0, second=0, microsecond=0)
+    page.clock.set_system_time(noon)
+    _leave_field(page).fill("11:00")
     _leave_field(page).blur()
     playwright.expect(panel.get_by_text("That time has passed today")).to_be_visible()
 
@@ -2372,6 +2373,40 @@ def test_back_on_a_phone_leaves_choosing_on_the_map_not_the_site(page):
     page.wait_for_function("!(history.state && history.state.layer)")
 
 
+def test_two_layers_closing_at_once_step_back_once_within_the_site(page):
+    page.set_viewport_size(PHONE)
+    _register(page, "twofold")
+    site = page.url
+    _, length = _plan_a_ride(page, "live")
+    length.click()
+    assert _layer(page) == 1
+    panel = page.locator("aside")
+    panel.get_by_role("button", name="Edit", exact=True).click()
+    panel.get_by_role("button", name=re.compile("^From: ")).click()
+    page.get_by_role("button", name="Choose on the map", exact=True).click()
+    playwright.expect(page.get_by_text("Tap the map")).to_be_visible()
+
+    # the point picked closes the choice and the option shown, in one render
+    page.mouse.click(PHONE["width"] / 2, 200)
+    playwright.expect(page.get_by_text("Tap the map")).to_have_count(0)
+    page.wait_for_function("!(history.state && history.state.layer)")
+    page.wait_for_timeout(500)
+    assert page.url.startswith(site.split("?")[0].rstrip("/")), page.url
+    assert _layer(page) == 0
+
+
+def test_an_option_kept_under_another_tab_holds_no_back(page):
+    page.set_viewport_size(PHONE)
+    _register(page, "hidden")
+    _, length = _plan_a_ride(page, "live")
+    length.click()
+    assert _layer(page) == 1
+    page.get_by_role("button", name="Map", exact=True).click()
+    page.wait_for_function("!(history.state && history.state.layer)")
+    page.get_by_role("button", name="Journey", exact=True).click()
+    page.wait_for_function("history.state && history.state.layer === 1")
+
+
 def test_a_phones_end_search_hides_the_journey_panel_under_it(page):
     page.set_viewport_size(PHONE)
     _register(page, "underneath")
@@ -2474,7 +2509,8 @@ def test_a_phones_map_attribution_stands_clear_of_the_search_and_the_tabs(page):
     playwright.expect(info).to_be_visible(timeout=SEE_MS)
 
     box = info.bounding_box()
-    for chrome in (page.locator(".field-bar").first, page.locator("nav")):
+    for chrome in (page.locator(".field-bar:visible").first, page.locator("nav")):
+        playwright.expect(chrome).to_be_visible()
         other = chrome.bounding_box()
         assert (box["y"] + box["height"] <= other["y"] or other["y"] + other["height"] <= box["y"]
                 or box["x"] + box["width"] <= other["x"] or other["x"] + other["width"] <= box["x"])

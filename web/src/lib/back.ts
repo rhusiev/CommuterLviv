@@ -20,10 +20,17 @@ const stack: Layer[] = [];
 
 const depth = () => ((history.state as { layer?: number } | null)?.layer ?? 0);
 
+/** A `back()` asked for and not yet landed: `history.state` keeps the old
+ *  depth until its popstate, so two layers closing in one render would each
+ *  ask for one, and the popstate for another, stepping off the site */
+let going = false;
+
 /** Drops entries no open layer holds; one step at a time, as each `back()`
  *  lands later, in its own popstate */
 const sync = () => {
-  if (depth() > stack.length) history.back();
+  if (going || depth() <= stack.length) return;
+  going = true;
+  history.back();
 };
 
 /** The address the app last wrote. Each entry keeps the address it had when
@@ -37,6 +44,7 @@ export const noteAddress = (url: string) => {
 };
 
 const popped = () => {
+  going = false;
   if (address !== null && address !== location.pathname + location.search)
     history.replaceState(history.state, "", address);
   while (stack.length > depth()) stack.pop()!.close();
@@ -57,8 +65,11 @@ function start() {
 export function useBackCloses(open: boolean, close: () => void) {
   const onBack = useEffectEvent(close);
   useEffect(() => {
-    if (!open) return;
+    // Listening from the first render, not the first layer: a Back before
+    // then still puts the app's address back, and a reload's leftover
+    // entries are known
     start();
+    if (!open) return;
     const layer: Layer = { close: () => onBack() };
     stack.push(layer);
     if (depth() < stack.length) history.pushState({ ...(history.state as object), layer: stack.length }, "");

@@ -152,9 +152,11 @@ export function JourneyPanel({
     onShow(j);
   };
   // Back folds an option open back into the list, not away from the site
-  useBackCloses(shown !== null, () => show(null));
+  // Only while the planner is in sight: kept under another tab, a Back there
+  // would close what the rider cannot see
+  useBackCloses(inSight && shown !== null, () => show(null));
   // and leaves choosing an end on the map, as the bar's cross does
-  useBackCloses(picking !== null, () => onPick(null));
+  useBackCloses(inSight && picking !== null, () => onPick(null));
   // Leaving the planner takes its journey off the map
   useEffect(() => () => onShow(null), [onShow]);
   const [busy, setBusy] = useState(false);
