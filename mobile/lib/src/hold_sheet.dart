@@ -36,7 +36,11 @@ class HoldSheet extends StatefulWidget {
 
 /// Owns the name field, so it is disposed with the sheet.
 class _HoldSheetState extends State<HoldSheet> {
-  final _name = TextEditingController();
+  late final _name = () {
+    final was = stopNameAt(widget.catalog, widget.at);
+    return TextEditingController(text: was)
+      ..selection = TextSelection(baseOffset: 0, extentOffset: was.length);
+  }();
   bool _naming = false;
 
   @override
@@ -67,7 +71,7 @@ class _HoldSheetState extends State<HoldSheet> {
                 txt.thisPlace,
                 style: material.Theme.of(context).textTheme.titleLarge,
               ),
-              subtitle: Text(pointLabel(widget.catalog, widget.at)),
+              subtitle: Text(placeLabel(widget.catalog, widget.at)),
             ),
             if (_naming) _nameField() else ..._actions(),
           ],
@@ -83,14 +87,14 @@ class _HoldSheetState extends State<HoldSheet> {
       onTap: () => setState(() => _naming = true),
     ),
     ListTile(
-      leading: const Icon(Icons.directions),
-      title: Text(txt.toHere),
-      onTap: widget.onTo,
-    ),
-    ListTile(
       leading: const Icon(Icons.trip_origin),
       title: Text(txt.fromHere),
       onTap: widget.onFrom,
+    ),
+    ListTile(
+      leading: const Icon(Icons.place_outlined),
+      title: Text(txt.toHere),
+      onTap: widget.onTo,
     ),
     ListTile(
       leading: const Icon(Icons.directions_bus_outlined),
@@ -99,30 +103,34 @@ class _HoldSheetState extends State<HoldSheet> {
     ),
   ];
 
+  /// "Name this place" as everywhere else: the title, then the field and a
+  /// filled Save on one row, the stop's name proposed where it stands at one
   Widget _nameField() => Padding(
     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
     child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          controller: _name,
-          autofocus: true,
-          decoration: InputDecoration(labelText: txt.namePlace),
-          textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _save(),
+        Text(
+          txt.namePlace,
+          style: material.Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 8),
         Row(
-          mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(txt.cancel),
+            Expanded(
+              child: TextField(
+                controller: _name,
+                autofocus: true,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _save(),
+              ),
             ),
+            const SizedBox(width: 8),
             ListenableBuilder(
               listenable: _name,
               builder: (context, _) => FilledButton(
                 onPressed: _name.text.trim().isEmpty ? null : _save,
-                child: Text(txt.saveHere),
+                child: Text(txt.save),
               ),
             ),
           ],

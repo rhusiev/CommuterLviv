@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { t } from "../lib/i18n";
+import { number } from "../lib/sprites";
 import type { Route } from "../lib/types";
 import { RouteBadge } from "./RouteBadge";
 import { Icon } from "./Icon";
@@ -32,7 +33,7 @@ export function RouteChip({
     >
       <button
         onClick={onLine}
-        aria-label={t.lineOf(route.short)}
+        aria-label={t.lineOf(route.type, number(route.short))}
         title={t.showLine}
         className="flex min-w-0 flex-1 items-center gap-1.5 py-1 pl-1.5 pr-2 hover:bg-raised"
       >
@@ -49,12 +50,12 @@ export function RouteChip({
       <button
         onClick={onWatch}
         aria-pressed={watched}
-        aria-label={watched ? t.unwatchRoute(route.short) : t.watchRoute(route.short)}
-        title={watched ? t.unwatchRoute(route.short) : t.watchRoute(route.short)}
+        aria-label={watched ? t.unwatchRoute(route.type, number(route.short)) : t.watchRoute(route.type, number(route.short))}
+        title={watched ? t.unwatchRoute(route.type, number(route.short)) : t.watchRoute(route.type, number(route.short))}
         className="flex w-11 shrink-0 items-center justify-center border-l border-hair text-slate-400 hover:bg-raised hover:text-slate-100"
       >
         <Icon
-          name="eye"
+          name={watched ? "eye" : "eyeOff"}
           className={`size-4 ${watched ? "text-accent" : ""}`}
         />
       </button>

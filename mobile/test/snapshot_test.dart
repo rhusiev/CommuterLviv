@@ -121,6 +121,25 @@ void main() {
     expect(at5[0].doubt, Doubt.silent);
   });
 
+  test('an arrival row says it ends its trip only when bit 4 is set', () {
+    final s = decodeSnapshot(
+      _body(
+        stops: const {
+          3: [
+            [0, 7, 60, 16 | 1],
+            [0, 7, 90, 2],
+          ],
+        },
+      ),
+    );
+
+    final at3 = s.arrivals[3]!;
+    expect(at3[0].ends, isTrue);
+    expect(at3[0].planned, isTrue);
+    expect(at3[1].ends, isFalse);
+    expect(decodeSnapshot(_body()).arrivals[3]!.any((a) => a.ends), isFalse);
+  });
+
   test('a snapshot with no vehicles or stops decodes to empty maps', () {
     final s = decodeSnapshot(_body(veh: const [], stops: const {}));
 

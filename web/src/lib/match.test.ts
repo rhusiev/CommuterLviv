@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { fold, score, words } from "./match";
+import { fold, score, within, words } from "./match";
 
 /** What NFKD folds each Latin and Cyrillic letter to, which the app's
  * hand-written folding is checked against too (`tests/fold_test.py`) */
@@ -38,5 +38,15 @@ describe("match", () => {
 
   test("every letter folds as the app folds it", () => {
     expect(FOLDS.map(([c]) => [c, fold(c)])).toEqual(FOLDS);
+  });
+
+  test("a list looked through keeps its own order, narrowed from the first letter", () => {
+    const kept = ["Робота", "Ринок", "Рясне"];
+    const same = (s: string) => s;
+
+    expect(within(kept, "", same)).toEqual(kept);
+    expect(within(kept, "р", same)).toEqual(kept);
+    expect(within(kept, "ри", same)).toEqual(["Ринок"]);
+    expect(within(kept, "xyz", same)).toEqual([]);
   });
 });

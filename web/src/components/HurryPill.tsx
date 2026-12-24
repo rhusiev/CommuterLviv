@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { Icon } from "./Icon";
 
-const PILL =
+/** The amber pill hurrying is drawn as, wherever it is said */
+export const HURRY_PILL =
   "inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-400/15 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-amber-300 ring-1 ring-amber-400/50";
 
 /** Hurrying asked for, in amber with a runner. With `onWhy` it is a button
@@ -18,7 +19,7 @@ export function HurryPill({
 }) {
   if (!onWhy)
     return (
-      <span className={PILL}>
+      <span className={HURRY_PILL}>
         <Icon name="run" className="size-3.5" />
         {children}
       </span>
@@ -31,7 +32,7 @@ export function HurryPill({
         onWhy();
       }}
       title={hint}
-      className={PILL}
+      className={HURRY_PILL}
     >
       <Icon name="run" className="size-3.5" />
       {children}

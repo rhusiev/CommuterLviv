@@ -289,13 +289,15 @@ export function useSession(linked: string[] | null) {
     },
     create: async (name: string) => {
       if (priv || guest) {
+        const id = `local-${Date.now()}`;
         keepSets(
-          [...sets, { id: `local-${Date.now()}`, name, routes: [...picked], ord: sets.length }],
-          active,
+          [...sets, { id, name, routes: [...picked], ord: sets.length }],
+          id,
         );
         return;
       }
-      await api.createSet(name, [...picked]);
+      const made = await api.createSet(name, [...picked]);
+      await api.activateSet(made.id);
       await refreshSets();
     },
     update: async (s: RouteSet) => {
@@ -307,6 +309,18 @@ export function useSession(linked: string[] | null) {
         return;
       }
       await api.updateSet(s.id, s.name, [...picked]);
+      await refreshSets();
+    },
+    /** The set keeps its routes, whatever is watched now */
+    rename: async (s: RouteSet, name: string) => {
+      if (priv || guest) {
+        keepSets(
+          sets.map((was) => (was.id === s.id ? { ...was, name } : was)),
+          active,
+        );
+        return;
+      }
+      await api.updateSet(s.id, name, s.routes);
       await refreshSets();
     },
     remove: async (s: RouteSet) => {

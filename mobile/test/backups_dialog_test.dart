@@ -5,6 +5,7 @@ import 'package:commuterlviv/src/backups_dialog.dart';
 import 'package:commuterlviv/src/eta.dart';
 import 'package:commuterlviv/src/models.dart';
 import 'package:commuterlviv/src/strings.dart';
+import 'package:commuterlviv/src/theme.dart';
 
 const _catalog = Catalog(
   routes: [
@@ -79,6 +80,23 @@ Future<List<WayPick?>> _open(WidgetTester tester, {String? failure}) async {
 }
 
 void main() {
+  testWidgets('the sheet ends above the tab bar, as the web\'s does', (
+    tester,
+  ) async {
+    await _open(tester);
+
+    final card = tester.getRect(
+      find
+          .ancestor(of: find.text(txt.backups), matching: find.byType(Material))
+          .first,
+    );
+    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+    expect(
+      card.bottom,
+      lessThanOrEqualTo(screen.height - tabBarHeight - 2 * floatingGap),
+    );
+  });
+
   testWidgets('a backup is picked by its leg and its place among them', (
     tester,
   ) async {
@@ -88,7 +106,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(picked, [(leg: 1, n: 0)]);
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text(txt.backups), findsNothing);
   });
 
   testWidgets('the planned way picks the journey itself', (tester) async {
@@ -110,6 +128,39 @@ void main() {
 
     expect(picked, [(leg: 1, n: 1)]);
     expect(find.text(txt.searchAgain), findsOneWidget);
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text(txt.backups), findsOneWidget);
   });
+
+  testWidgets(
+    'the backups float with nothing dimmed, no OK, rows tall enough to tap '
+    'and the why behind a hint that names only what is drawn',
+    (tester) async {
+      await _open(tester);
+
+      expect(
+        find.text(
+          MaterialLocalizations.of(tester.element(find.text(txt.backups)))
+              .okButtonLabel,
+        ),
+        findsNothing,
+      );
+      expect(find.text(txt.backupsWhy), findsNothing);
+      final barriers = tester.widgetList<ModalBarrier>(
+        find.byType(ModalBarrier),
+      );
+      expect(barriers.every((b) => b.color == null || b.color!.a == 0), isTrue);
+      for (final at in [clockTime(100), clockTime(400), clockTime(700)]) {
+        final row = find.ancestor(
+          of: find.text(at),
+          matching: find.byType(InkWell),
+        );
+        expect(tester.getSize(row.first).height, greaterThanOrEqualTo(48));
+      }
+
+      await tester.tap(find.byTooltip(txt.backupsWhy));
+      await tester.pumpAndSettle();
+      expect(find.text(txt.backupsWhy), findsOneWidget);
+      expect(find.textContaining(txt.backupsOutline), findsNothing);
+    },
+  );
 }

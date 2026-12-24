@@ -51,6 +51,8 @@ pump(WidgetTester tester) async {
             here: here,
             gpsOnly: false,
             onLocate: tracking.start,
+            onLayers: () {},
+            layered: false,
           ),
         ],
       ),

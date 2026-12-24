@@ -2,7 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/semantics.dart' show SemanticsAction;
+import 'package:flutter/services.dart' show FontLoader;
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
@@ -11,10 +16,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:commuterlviv/src/api.dart';
 import 'package:commuterlviv/src/eta.dart';
 import 'package:commuterlviv/src/hurry_pill.dart';
-import 'package:commuterlviv/src/end_field.dart' show EndField;
+import 'package:commuterlviv/src/end_field.dart' show EndField, endIcon;
+import 'package:commuterlviv/src/search_field.dart';
 import 'package:commuterlviv/src/journey_option.dart';
+import 'package:commuterlviv/src/journey_options.dart';
 import 'package:commuterlviv/src/journey_panel.dart';
 import 'package:commuterlviv/src/leave.dart';
+import 'package:commuterlviv/src/leave_picker.dart';
 import 'package:commuterlviv/src/models.dart';
 import 'package:commuterlviv/src/planner.dart';
 import 'package:commuterlviv/src/route_badge.dart';
@@ -44,44 +52,56 @@ Future<Api> pump(
   bool ask = false,
   int? leaveAt,
   VoidCallback? onAsked,
+  ValueListenable<bool>? inSight,
+  Journey? following,
+  Journey? followingLive,
 }) async {
   SharedPreferences.setMockInitialValues(prefs);
   FlutterSecureStorage.setMockInitialValues({});
   final api = await Api.open();
   if (server != null) await api.setBase(server);
-  api.leave.hold(leaveAt);
+  api.leave.hold(leaveAt == null ? null : _leavingAt(leaveAt));
   var folded = false;
   var asking = ask;
   await tester.pumpWidget(
     MaterialApp(
+      // As the app's own: Flutter's words localize in its own locale
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      supportedLocales: const [Locale('en'), Locale('en', 'GB'), Locale('uk')],
       home: Scaffold(
-        body: StatefulBuilder(
-          builder: (context, setState) => JourneyPanel(
-            api: api,
-            planner: ServerPlanner(api),
-            catalog: catalog,
-            from: from,
-            aboard: aboard,
-            to: to,
-            picking: picking,
-            onPick: onPick ?? (_) {},
-            folded: folded,
-            onFold: (to) => setState(() => folded = to),
-            onSwap: () {},
-            onHere: (_) {},
-            onStop: onStop ?? (_) {},
-            onLine: onLine ?? (_) {},
-            places: const [],
-            named: named,
-            onSave: (_, _) {},
-            onPlace: (_, _) {},
-            onShow: onShow ?? (_) {},
-            onFollow: (_) {},
-            ask: asking,
-            onAsked: () => setState(() {
-              asking = false;
-              onAsked?.call();
-            }),
+        body: ValueListenableBuilder<bool>(
+          valueListenable: inSight ?? ValueNotifier(true),
+          builder: (context, shown, _) => StatefulBuilder(
+            builder: (context, setState) => JourneyPanel(
+              inSight: shown,
+              following: following,
+              followingLive: followingLive,
+              api: api,
+              planner: ServerPlanner(api),
+              catalog: catalog,
+              from: from,
+              aboard: aboard,
+              to: to,
+              picking: picking,
+              onPick: onPick ?? (_) {},
+              folded: folded,
+              onFold: (to) => setState(() => folded = to),
+              onSwap: () {},
+              onHere: (_) {},
+              onStop: onStop ?? (_) {},
+              onLine: onLine ?? (_) {},
+              places: const [],
+              named: named,
+              onSave: (_, _) {},
+              onPlace: (_, _) {},
+              onShow: onShow ?? (_) {},
+              onFollow: (_, _, _) {},
+              ask: asking,
+              onAsked: () => setState(() {
+                asking = false;
+                onAsked?.call();
+              }),
+            ),
           ),
         ),
       ),
@@ -89,6 +109,27 @@ Future<Api> pump(
   );
   return api;
 }
+
+/// [at], unix seconds, as the leave day and time a rider sets: to the minute
+Leaving _leavingAt(int at) {
+  final t = DateTime.fromMillisecondsSinceEpoch(at * 1000);
+  return Leaving(t, t.hour * 60 + t.minute);
+}
+
+/// The leave time's field and what is typed in it
+final _timeField = find.descendant(
+  of: find.byType(LeaveTime),
+  matching: find.byType(TextField),
+);
+String _timeTyped(WidgetTester tester) =>
+    tester.widget<TextField>(_timeField).controller!.text;
+String? _timeHint(WidgetTester tester) =>
+    tester.widget<TextField>(_timeField).decoration!.hintText;
+
+/// The day chip that reads [text]
+Finder _day(String text) => find.widgetWithText(ChoiceChip, text);
+bool _picked(WidgetTester tester, String text) =>
+    tester.widget<ChoiceChip>(_day(text)).selected;
 
 /// A walk of 45 m north: hurried to a ride leaving 60 s after it sets off, with
 /// half a minute to spare, it takes 5.4 km/h
@@ -238,7 +279,7 @@ Future<HttpServer> _serve(
 
 /// The length of the one option [_serve] answers: it leaves at 0 and is at the
 /// door 12 minutes later
-final _length = find.text(txt.minutes(12));
+Finder get _length => find.text(txt.minutes(12));
 
 /// The smallest target a finger hits reliably, as Material sizes it
 const _tapPx = kMinInteractiveDimension;
@@ -252,7 +293,7 @@ Future<void> _tapOn(WidgetTester tester, Finder target) async {
 }
 
 /// The option's card, while [_serve]'s one option is listed
-final _card = find.ancestor(of: _length, matching: find.byType(Card));
+Finder get _card => find.ancestor(of: _length, matching: find.byType(Card));
 
 /// Where on the option's card something does something when tapped
 List<Rect> _targets(WidgetTester tester) => [
@@ -271,30 +312,171 @@ List<Rect> _targets(WidgetTester tester) => [
 ];
 
 void main() {
-  testWidgets('the depart chip leaves at now until a time is picked', (
-    tester,
-  ) async {
-    await pump(tester);
+  testWidgets('empty today, the time reads Now and leaves now', (tester) async {
+    final api = await pump(tester);
 
     expect(find.text(txt.departAt), findsOneWidget);
-    expect(find.text(txt.now), findsOneWidget);
-
-    await tester.tap(find.text(txt.now));
-    await tester.pumpAndSettle();
-    expect(find.byType(TimePickerDialog), findsOneWidget);
+    expect(_timeTyped(tester), '');
+    expect(_timeHint(tester), txt.now);
+    expect(_picked(tester, txt.today), isTrue);
+    expect(find.byTooltip(txt.clearTime), findsNothing);
+    expect(api.leave.open(DateTime.now()), isNull);
   });
 
-  testWidgets('the day chip leaves today until a day is picked', (
+  testWidgets('tomorrow at 09:00 is a tap on Tomorrow, the time typed and '
+      'Find, with no dialog', (tester) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final server = (await tester.runAsync(() => _serve(asked)))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+
+    await tester.tap(_day(txt.tomorrow));
+    await tester.pump();
+    await tester.tap(_timeField);
+    await tester.pump();
+    expect(find.byType(Dialog), findsNothing);
+    await tester.enterText(_timeField, '0900');
+    await tester.pump();
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => asked.isNotEmpty);
+
+    final now = DateTime.now();
+    final nine = DateTime(now.year, now.month, now.day + 1, 9);
+    expect(
+      asked.single.queryParameters['at'],
+      '${nine.millisecondsSinceEpoch ~/ 1000}',
+    );
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.byType(DatePickerDialog), findsNothing);
+    expect(find.byType(TimePickerDialog), findsNothing);
+  });
+
+  testWidgets('the time is on the 24 h clock, typed or stepped, in both '
+      'languages', (tester) async {
+    for (final lang in Lang.values) {
+      useLang(lang);
+      // A fresh panel, not the last one's field
+      await tester.pumpWidget(const SizedBox());
+      final at = DateTime.now().add(const Duration(days: 1));
+      final evening = DateTime(at.year, at.month, at.day, 21, 30);
+      final api = await pump(
+        tester,
+        leaveAt: evening.millisecondsSinceEpoch ~/ 1000,
+      );
+      expect(_timeTyped(tester), '21:30', reason: '$lang');
+
+      await tester.tap(find.byTooltip(txt.later));
+      await tester.pump();
+      expect(_timeTyped(tester), '21:45', reason: '$lang');
+      expect(api.leave.open(DateTime.now())?.time, 21 * 60 + 45);
+      expect(find.textContaining(RegExp(r'\b(AM|PM)\b')), findsNothing);
+
+      await tester.enterText(_timeField, '1730');
+      await tester.pump();
+      expect(api.leave.open(DateTime.now())?.time, 17 * 60 + 30);
+    }
+    useLang(Lang.uk);
+  });
+
+  testWidgets('picking a day sets no time, and Find says a time is needed', (
+    tester,
+  ) async {
+    final api = await pump(
+      tester,
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    final find0 = find.widgetWithText(FilledButton, txt.findJourney);
+    final before = tester.getRect(find0);
+
+    await tester.tap(_day(txt.tomorrow));
+    await tester.pump();
+
+    expect(_picked(tester, txt.tomorrow), isTrue);
+    expect(_timeTyped(tester), '');
+    // The day goes on to its time: the field, typed in, shows the format,
+    // and left empty asks for a time
+    expect(_timeHint(tester), '07:30');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    expect(_timeHint(tester), txt.timeNeeded);
+    final tomorrow = dayAhead(DateTime.now(), 1);
+    expect(api.leave.open(DateTime.now()), Leaving(tomorrow, null));
+    expect(tester.widget<FilledButton>(find0).onPressed, isNull);
+    expect(find.text(txt.setTimeFirst), findsOneWidget);
+    // Nothing moves as the day changes
+    expect(tester.getRect(find0), before);
+
+    await tester.enterText(_timeField, '10:15');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(find0).onPressed, isNotNull);
+    expect(tester.getRect(find0), before);
+  });
+
+  testWidgets('a time typed short is shown on the clock, and what is not a '
+      'time stays as typed, marked, and holds Find', (tester) async {
+    await pump(
+      tester,
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    final find0 = find.widgetWithText(FilledButton, txt.findJourney);
+    final before = tester.getRect(find0);
+    await tester.tap(_day(txt.tomorrow));
+    await tester.pump();
+
+    await tester.enterText(_timeField, '7:5');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(_timeTyped(tester), '07:05');
+    expect(tester.widget<FilledButton>(find0).onPressed, isNotNull);
+
+    await tester.enterText(_timeField, '2599');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    // Read as a clock, as on the web, and said right over the field, the
+    // day chips left in sight: another day may be the fix
+    expect(_timeTyped(tester), '25:99');
+    expect(find.text(txt.badTime), findsOneWidget);
+    final field = tester.getRect(_timeField);
+    final said = tester.getRect(find.text(txt.badTime));
+    expect(field.top - said.bottom, inInclusiveRange(0, 16));
+    expect(said.left, greaterThanOrEqualTo(field.left));
+    for (final day in [txt.today, txt.tomorrow]) {
+      expect(said.overlaps(tester.getRect(_day(day))), isFalse);
+    }
+    expect(tester.widget<FilledButton>(find0).onPressed, isNull);
+    expect(tester.getRect(find0), before);
+
+    await tester.enterText(_timeField, '0730');
+    await tester.pump();
+    expect(find.text(txt.badTime), findsNothing);
+    expect(tester.widget<FilledButton>(find0).onPressed, isNotNull);
+  });
+
+  testWidgets('the empty time field shows the format to type while typed in', (
     tester,
   ) async {
     await pump(tester);
+    expect(find.text(txt.now), findsOneWidget);
 
-    await tester.tap(find.text(txt.today));
-    await tester.pumpAndSettle();
-    expect(find.byType(DatePickerDialog), findsOneWidget);
+    await tester.tap(_timeField);
+    await tester.pump();
+
+    expect(find.text('07:30'), findsOneWidget);
+    expect(find.text(txt.now), findsNothing);
   });
 
-  testWidgets('the day and time chips are the same shape as the ends', (
+  testWidgets('the day chips and the time are the same shape as the ends', (
     tester,
   ) async {
     await pump(tester);
@@ -305,29 +487,221 @@ void main() {
         )
         .shape;
     expect(drawn(find.byType(OutlinedButton).first), isA<StadiumBorder>());
-    expect(drawn(find.byType(ActionChip)), isA<StadiumBorder>());
-    expect(drawn(find.byType(InputChip)), isA<StadiumBorder>());
+    for (final chip in find.byType(ChoiceChip).evaluate()) {
+      expect(drawn(find.byWidget(chip.widget)), isA<StadiumBorder>());
+    }
+    final border = tester.widget<TextField>(_timeField).decoration!.border;
+    expect(
+      (border! as OutlineInputBorder).borderRadius.topLeft.x,
+      greaterThanOrEqualTo(kMinInteractiveDimension / 2),
+    );
   });
 
-  testWidgets('a search walks at the usual speed, stepped and kept', (
+  testWidgets('the cross on the time leaves now, not the time it was pressed', (
     tester,
   ) async {
-    await pump(tester, prefs: {'commuterlviv.walk': 7.5});
-    // The pace lives in the Filters card now, with the other kept settings
-    await tester.tap(find.byIcon(Icons.tune));
-    await tester.pump();
-    expect(find.text(txt.kmh(7.5)), findsOneWidget);
+    final now = DateTime.now();
+    final later = now.add(const Duration(minutes: 30));
+    final at = later.millisecondsSinceEpoch ~/ 1000;
+    final api = await pump(tester, leaveAt: at);
+    expect(_timeTyped(tester), clockTime(at));
 
-    await tester.tap(find.byTooltip(txt.faster));
-    await tester.pump();
-    expect(find.text(txt.kmh(8)), findsOneWidget);
-    final faster = tester.widget<IconButton>(
-      find.widgetWithIcon(IconButton, Icons.add),
+    await tester.tap(find.byTooltip(txt.clearTime));
+    await tester.pumpAndSettle();
+
+    expect(_timeTyped(tester), '');
+    expect(find.byTooltip(txt.clearTime), findsNothing);
+    // After 23:30 the time falls on tomorrow, and clearing it keeps that day.
+    final sameDay = later.day == now.day;
+    expect(
+      api.leave.open(DateTime.now()),
+      sameDay ? isNull : Leaving(later, null),
     );
-    expect(faster.onPressed, isNull);
-    // The planner's pace is the setting's pace: stepped once, kept
+  });
+
+  testWidgets('clearing the time keeps the day', (tester) async {
+    final later = DateTime.now().add(const Duration(days: 2));
+    final api = await pump(
+      tester,
+      leaveAt: later.millisecondsSinceEpoch ~/ 1000,
+    );
+    final day = txt.shortDay(later);
+    expect(_picked(tester, day), isTrue);
+
+    await tester.tap(find.byTooltip(txt.clearTime));
+    await tester.pumpAndSettle();
+
+    expect(_timeTyped(tester), '');
+    expect(_picked(tester, day), isTrue);
+    expect(
+      api.leave.open(DateTime.now()),
+      Leaving(DateUtils.dateOnly(later), null),
+    );
+  });
+
+  testWidgets('a time passed says so before the ends are set', (tester) async {
+    final hourAgo = DateTime.now().subtract(const Duration(hours: 1));
+    if (hourAgo.day != DateTime.now().day) return;
+    await pump(tester);
+
+    await tester.enterText(_timeField, clockOf(hourAgo.hour * 60));
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+
+    expect(find.text(txt.pastTimeFirst), findsOneWidget);
+    expect(find.text(txt.setBothEnds), findsNothing);
+  });
+
+  testWidgets('a later day is one step away, under a chip named for it', (
+    tester,
+  ) async {
+    final api = await pump(tester);
+
+    await tester.tap(_day(txt.otherDay));
+    await tester.pumpAndSettle();
+    final third = dayAhead(DateTime.now(), 2);
+    expect(find.byType(Dialog), findsNothing);
+    // Titled, with a way out, and from the day after tomorrow to the last the
+    // server plans, a week a row
+    expect(find.text(txt.otherDayTitle), findsOneWidget);
+    expect(find.byTooltip(txt.close), findsOneWidget);
+    final days = [
+      for (var i = 2; i <= lastDay; i++)
+        find.bySemanticsLabel(txt.shortDay(dayAhead(DateTime.now(), i))),
+    ];
+    for (final d in days) {
+      expect(d, findsOneWidget);
+    }
+    final rows = {for (final d in days) tester.getRect(d).top.round()};
+    expect(rows.length, lessThanOrEqualTo(5));
+    for (final d in days) {
+      expect(tester.getRect(d).height, greaterThanOrEqualTo(_tapPx));
+    }
+    await tester.tap(find.bySemanticsLabel(txt.shortDay(third)));
+    await tester.pumpAndSettle();
+
+    expect(_picked(tester, txt.shortDay(third)), isTrue);
+    expect(_timeTyped(tester), '');
+    expect(api.leave.open(DateTime.now()), Leaving(third, null));
+    // A day with no time goes on to its time
+    expect(tester.widget<TextField>(_timeField).focusNode!.hasFocus, isTrue);
+  });
+
+  testWidgets('the leave rows keep their place and their size in every '
+      'state, on a small phone at 1.3 times the text', (tester) async {
+    for (final lang in Lang.values) {
+      useLang(lang);
+      await tester.pumpWidget(const SizedBox());
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pump(
+        tester,
+        catalog: _twoLines,
+        from: const LatLng(49.84, 24.03),
+        to: const LatLng(49.81, 24.05),
+      );
+      final today = _day(txt.today);
+      final find0 = find.widgetWithText(FilledButton, txt.findJourney);
+      List<Rect> rects() => [
+        tester.getRect(today),
+        tester.getRect(_timeField),
+        tester.getRect(find0),
+      ];
+      final before = rects();
+      for (final r in [...before, tester.getRect(_day(txt.otherDay))]) {
+        expect(r.height, greaterThanOrEqualTo(_tapPx), reason: '$lang');
+      }
+
+      await tester.tap(_day(txt.tomorrow));
+      await tester.pump();
+      expect(rects(), before, reason: '$lang tomorrow');
+      await tester.enterText(_timeField, '0900');
+      await tester.pump();
+      expect(rects(), before, reason: '$lang typed');
+      await tester.tap(_day(txt.otherDay));
+      await tester.pumpAndSettle();
+      final last = dayAhead(DateTime.now(), lastDay);
+      await tester.tap(find.bySemanticsLabel(txt.shortDay(last)));
+      await tester.pumpAndSettle();
+      expect(rects(), before, reason: '$lang other day');
+      await tester.tap(find.byTooltip(txt.clearTime));
+      await tester.pump();
+      expect(rects(), before, reason: '$lang cleared');
+      // Nothing overflowed on the way: an overflow fails the test as it is
+      // laid out
+    }
+    useLang(Lang.uk);
+  });
+
+  testWidgets('a journey\'s pace starts at the usual one and never '
+      'changes it', (tester) async {
+    await pump(tester, prefs: {'commuterlviv.walk': 7.5});
+    await tester.tap(find.byIcon(Icons.tune));
+    await tester.pumpAndSettle();
+    Finder sheet(Finder f) =>
+        find.descendant(of: find.byType(JourneyOptions), matching: f);
+    expect(sheet(find.text(txt.kmh(7.5))), findsOneWidget);
+    final back = find.byTooltip(txt.backToUsual(txt.kmh(7.5)));
+    expect(back, findsNothing);
+
+    // The options' own +, not the leave time's under the sheet
+    final faster = find.descendant(
+      of: find.byType(JourneyOptions),
+      matching: find.widgetWithIcon(IconButton, Icons.add),
+    );
+    await tester.tap(faster);
+    await tester.pump();
+    expect(sheet(find.text(txt.kmh(8))), findsOneWidget);
+    // The trigger under the sheet names the pace changed, in words
+    expect(
+      find.descendant(
+        of: find.byType(JourneyPanel),
+        matching: find.text(txt.kmh(8)),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.widget<IconButton>(faster).onPressed, isNull);
+    // How the rider feels now is not how they usually walk
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getDouble('commuterlviv.walk'), 8);
+    expect(prefs.getDouble('commuterlviv.walk'), 7.5);
+
+    await tester.tap(back);
+    await tester.pump();
+    expect(sheet(find.text(txt.kmh(7.5))), findsOneWidget);
+    expect(back, findsNothing);
+  });
+
+  testWidgets('a leave time is now again after an hour under another tab', (
+    tester,
+  ) async {
+    final at = DateTime.now().add(const Duration(days: 1));
+    final sight = ValueNotifier(true);
+    final api = await pump(
+      tester,
+      leaveAt: at.millisecondsSinceEpoch ~/ 1000,
+      inSight: sight,
+    );
+    final clock = clockTime(at.millisecondsSinceEpoch ~/ 1000);
+
+    // A glance at another tab keeps it
+    sight.value = false;
+    await tester.pump();
+    sight.value = true;
+    await tester.pump();
+    await tester.pump();
+    expect(_timeTyped(tester), clock);
+
+    sight.value = false;
+    await tester.pump();
+    api.leave.leftAt(DateTime.now().subtract(HeldLeave.awayFor));
+    sight.value = true;
+    await tester.pump();
+    await tester.pump();
+    expect(_timeTyped(tester), '');
+    expect(_picked(tester, txt.today), isTrue);
   });
 
   testWidgets('a usual speed out of range is the service\'s own', (
@@ -335,7 +709,7 @@ void main() {
   ) async {
     await pump(tester, prefs: {'commuterlviv.walk': 30.0});
     await tester.tap(find.byIcon(Icons.tune));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text(txt.kmh(walkKmh.usual)), findsOneWidget);
   });
 
@@ -344,7 +718,7 @@ void main() {
   ) async {
     final at = DateTime.now().add(const Duration(days: 1));
     final api = await pump(tester, leaveAt: at.millisecondsSinceEpoch ~/ 1000);
-    final clock = find.text(clockTime(at.millisecondsSinceEpoch ~/ 1000));
+    final clock = clockTime(at.millisecondsSinceEpoch ~/ 1000);
     void go(List<AppLifecycleState> states) =>
         states.forEach(tester.binding.handleAppLifecycleStateChanged);
     const away = [
@@ -360,7 +734,7 @@ void main() {
 
     go([...away, ...back]);
     await tester.pump();
-    expect(clock, findsOneWidget);
+    expect(_timeTyped(tester), clock);
 
     // The notification shade does not put the planner out of sight, so no
     // time away is counted from it
@@ -368,14 +742,14 @@ void main() {
     expect(api.leave.back(DateTime.now().add(HeldLeave.awayFor)), isFalse);
     go([AppLifecycleState.resumed]);
     await tester.pump();
-    expect(clock, findsOneWidget);
+    expect(_timeTyped(tester), clock);
 
     go(away);
     api.leave.leftAt(DateTime.now().subtract(HeldLeave.awayFor));
     go(back);
     await tester.pump();
-    expect(clock, findsNothing);
-    expect(find.text(txt.now), findsOneWidget);
+    expect(_timeTyped(tester), '');
+    expect(_picked(tester, txt.today), isTrue);
   });
 
   testWidgets('a walk alone with the timetable off warns, and turns it on only '
@@ -398,12 +772,74 @@ void main() {
     await pumpUntil(tester, () => tester.any(find.text(txt.offNoRide)));
     expect(asked.single.queryParameters['timetable'], '0');
 
-    await tester.tap(find.widgetWithText(TextButton, txt.useTimetable));
+    await tester.tap(find.widgetWithText(FilledButton, txt.useTimetable));
     await pumpUntil(tester, () => asked.length > 1);
     expect(asked.last.queryParameters['timetable'], isNot('0'));
     // The timetable has no ride either, which the rider is told
     await pumpUntil(tester, () => tester.any(find.text(txt.onNoRide)));
     expect(find.text(txt.offNoRide), findsNothing);
+
+    // A search again, the timetable still on, still says so
+    final asks = asked.length;
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => asked.length > asks);
+    await pumpUntil(tester, () => tester.any(find.text(txt.onNoRide)));
+  });
+
+  testWidgets('a walk alone found with the timetable on says there is no '
+      'ride at this time, above it', (tester) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final server = (await tester.runAsync(
+      () => _serve(asked, walkOnly: true),
+    ))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      prefs: {'commuterlviv.timetable': true},
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => tester.any(find.text(txt.noRideNow)));
+
+    expect(find.text(txt.offNoRide), findsNothing);
+    expect(
+      tester.getRect(find.text(txt.noRideNow)).bottom,
+      lessThanOrEqualTo(tester.getRect(find.text(txt.wholeWalk)).top),
+    );
+  });
+
+  testWidgets('in the options, a choice is checked, and only the timetable\'s '
+      'switch and label turn it', (tester) async {
+    await pump(tester);
+    await tester.tap(find.byIcon(Icons.tune));
+    await tester.pumpAndSettle();
+
+    final chosen = tester.widget<ChoiceChip>(
+      find.widgetWithText(ChoiceChip, txt.prefer(Prefer.fastest)),
+    );
+    expect(chosen.selected && chosen.showCheckmark == true, isTrue);
+    expect(find.text(txt.walkHeading), findsOneWidget);
+    final toggle = find.descendant(
+      of: find.byType(JourneyOptions),
+      matching: find.byType(Switch),
+    );
+    bool on() => tester.widget<Switch>(toggle).value;
+    final was = on();
+    final label = tester.getRect(find.text(txt.useTimetable));
+    final knob = tester.getRect(toggle);
+    // The empty middle of the row does nothing
+    await tester.tapAt(
+      Offset((label.right + 48 + knob.left) / 2, knob.center.dy),
+    );
+    await tester.pump();
+    expect(on(), was);
+    await tester.tap(find.text(txt.useTimetable));
+    await tester.pump();
+    expect(on(), !was);
   });
 
   testWidgets('nothing found with the timetable off is said in little room, '
@@ -461,7 +897,7 @@ void main() {
       to: const LatLng(49.81, 24.05),
     );
     await tester.tap(find.text(txt.findJourney));
-    final button = find.widgetWithText(TextButton, txt.useTimetable);
+    final button = find.widgetWithText(FilledButton, txt.useTimetable);
     await pumpUntil(tester, () => tester.any(button));
     final option = find.byType(JourneyOption);
     final before = tester.getRect(option);
@@ -476,9 +912,8 @@ void main() {
     expect(tester.getRect(option), before);
   });
 
-  testWidgets('a leave time that passed meanwhile is searched as now', (
-    tester,
-  ) async {
+  testWidgets('a leave time no longer ahead at the search is searched as '
+      'now', (tester) async {
     allowRealHttp();
     final asked = <Uri>[];
     final server = (await tester.runAsync(() => _serve(asked)))!;
@@ -486,14 +921,16 @@ void main() {
     final api = await pump(
       tester,
       server: 'http://${server.address.host}:${server.port}',
-      leaveAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 5,
       catalog: _twoLines,
       from: const LatLng(49.84, 24.03),
       to: const LatLng(49.81, 24.05),
     );
-    expect(find.text(txt.now), findsNothing);
-    // The panel reads the wall clock, which a test's fake one does not move
-    await tester.runAsync(() => Future.delayed(const Duration(seconds: 6)));
+    // The minute it is: held to the minute, a time set seconds ahead is no
+    // longer ahead by the time the panel reads the wall clock again
+    final now = DateTime.now();
+    await tester.enterText(_timeField, clockOf(now.hour * 60 + now.minute));
+    await tester.pump();
+    expect(_timeTyped(tester), isNot(''));
     await tester.tap(find.text(txt.findJourney));
     await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
 
@@ -547,7 +984,7 @@ void main() {
     expect(pill, findsOneWidget);
   });
 
-  testWidgets('a type left out in the order menu is sent, and searched again', (
+  testWidgets('a type left out in the options is sent, and searched again', (
     tester,
   ) async {
     allowRealHttp();
@@ -572,9 +1009,81 @@ void main() {
     await pumpUntil(tester, () => asked.length == 2);
 
     expect(asked.last.queryParameters['avoid'], 'tram');
+    // The sheet hides the panel from a screen reader until it closes
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    // The summary names what is ridden, not the type left out: the trigger
+    // shows the ridden types' icons and says the sentence
+    final trigger = find.bySemanticsLabel(
+      RegExp(RegExp.escape(txt.allBut(['tram']))),
+    );
+    expect(trigger, findsOneWidget);
+    expect(
+      find.descendant(of: trigger, matching: find.byType(ModeIcon)),
+      findsNWidgets(2),
+    );
+
+    await tester.tap(find.byIcon(Icons.tune));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterChip, txt.kinds['bus']!));
+    await pumpUntil(tester, () => asked.length == 3);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    final only = find.bySemanticsLabel(
+      RegExp(RegExp.escape(txt.onlyKind('trolleybus'))),
+    );
+    expect(only, findsOneWidget);
+    expect(
+      find.descendant(of: only, matching: find.byType(ModeIcon)),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('turning the timetable off in the order menu searches again '
+  testWidgets('a ridden type\'s check stands before its icon, not over it', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.tap(find.byIcon(Icons.tune));
+    await tester.pumpAndSettle();
+
+    final bus = find.widgetWithText(FilterChip, txt.kinds['bus']!);
+    final check = tester.getRect(
+      find.descendant(of: bus, matching: find.byIcon(Icons.check)),
+    );
+    final icon = tester.getRect(
+      find.descendant(of: bus, matching: find.byType(ModeIcon)),
+    );
+    expect(check.right, lessThanOrEqualTo(icon.left));
+  });
+
+  testWidgets('editing the ends hides the options until the search is done', (
+    tester,
+  ) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final server = (await tester.runAsync(() => _serve(asked)))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
+
+    await tester.tap(find.byTooltip(txt.editEnds));
+    await tester.pump();
+    expect(_length, findsNothing);
+    expect(find.byType(EndField), findsNWidgets(2));
+
+    await tester.tap(find.byTooltip(txt.done));
+    await tester.pump();
+    expect(_length, findsWidgets);
+  });
+
+  testWidgets('turning the timetable off in the options searches again '
       'without it', (tester) async {
     allowRealHttp();
     final asked = <Uri>[];
@@ -597,6 +1106,98 @@ void main() {
     await pumpUntil(tester, () => asked.length == 2);
 
     expect(asked.last.queryParameters['timetable'], '0');
+    // For this journey only: the settings keep the rider's own choice
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('commuterlviv.timetable'), isNull);
+  });
+
+  testWidgets('results for another day say so', (tester) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    allowRealHttp();
+    final server = (await tester.runAsync(() => _serve([])))!;
+    addTearDown(() => server.close(force: true));
+    final at = DateTime.now().add(const Duration(days: 1));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      leaveAt: at.millisecondsSinceEpoch ~/ 1000,
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => tester.any(find.text(txt.minutes(12))));
+
+    final clock = clockTime(at.millisecondsSinceEpoch ~/ 1000);
+    // The day and time by a clock, no "Leave:", and not amber: amber is
+    // the timetable's and warnings'
+    final said = find.text('${txt.tomorrow} $clock');
+    expect(said, findsOneWidget);
+    expect(find.textContaining('${txt.departAt}:'), findsNothing);
+    expect(tester.widget<Text>(said).style?.color, isNot(Colors.amber));
+    expect(
+      find.descendant(
+        of: find.ancestor(of: said, matching: find.byType(Row)).first,
+        matching: find.byIcon(Icons.schedule),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a long list has Edit at its foot too, and Find after results '
+      'is a quiet act, not a disabled grey', (tester) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final server = (await tester.runAsync(() => _serve(asked)))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => tester.any(_length));
+    await tester.tap(_length);
+    await tester.pumpAndSettle();
+
+    final foot = find.widgetWithText(FilledButton, txt.editEnds);
+    expect(foot, findsOneWidget);
+    expect(find.byIcon(Icons.search), findsWidgets);
+    await tester.ensureVisible(foot);
+    await tester.pumpAndSettle();
+    await tester.tap(foot);
+    await tester.pumpAndSettle();
+    expect(_timeField, findsOneWidget);
+  });
+
+  testWidgets('with an option open on a short screen, the foot\'s Edit is '
+      'in sight without scrolling', (tester) async {
+    tester.view.physicalSize = const Size(360, 460);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    allowRealHttp();
+    final asked = <Uri>[];
+    final server = (await tester.runAsync(() => _serve(asked)))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => tester.any(_length));
+    await tester.tap(_length);
+    await tester.pumpAndSettle();
+
+    final foot = find.widgetWithText(FilledButton, txt.editEnds);
+    expect(foot.hitTestable(), findsOneWidget);
+    final panel = tester.getRect(find.byType(JourneyPanel));
+    expect(tester.getRect(foot).bottom, lessThanOrEqualTo(panel.bottom));
   });
 
   testWidgets('a failed re-search after turning the timetable off clears '
@@ -774,7 +1375,13 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text(txt.useHere), findsOneWidget);
-    expect(find.text(txt.noPlaces), findsOneWidget);
+    // No saved place yet: the Saved toggle says how to save one
+    await tester.tap(find.text(txt.savedToggle));
+    await tester.pump();
+    expect(find.text(txt.noSavedYet), findsOneWidget);
+    expect(find.text(txt.howToSave), findsOneWidget);
+    await tester.tap(find.text(txt.savedToggle));
+    await tester.pump();
 
     await tester.tap(find.text(txt.chooseOnMap));
     await tester.pumpAndSettle();
@@ -825,6 +1432,8 @@ void main() {
     final at = {'route': 1, 'veh': 2, 't': 3};
     expect(Arrival.fromJson(at).planned, isFalse);
     expect(Arrival.fromJson({...at, 'planned': true}).planned, isTrue);
+    expect(Arrival.fromJson(at).ends, isFalse);
+    expect(Arrival.fromJson({...at, 'ends': true}).ends, isTrue);
   });
 
   test('a ride reads what it rests on, an unknown word as the timetable', () {
@@ -969,18 +1578,28 @@ void main() {
     }
   });
 
-  testWidgets('a picked option says its notes and hurry in place, with no '
-      'info to tap', (tester) async {
+  testWidgets('a picked option keeps its notes and hurry as pills that '
+      'explain on a tap', (tester) async {
     await searched(tester, confidence: 'terminus');
+    await toggle(tester);
+    // No paragraph under the pills: the why is one tap away
     expect(find.text(txt.terminusWhy), findsNothing);
     expect(find.textContaining(txt.hurryHint), findsNothing);
 
-    await toggle(tester);
-
+    final note = find.widgetWithText(NotePill, txt.terminusPart);
+    expect(note, findsOneWidget);
+    final tip = find.descendant(of: note, matching: find.byType(InkWell));
+    expect(tip, findsOneWidget);
+    await _tapOn(tester, tip);
+    // A floating bubble, not a dialog asking for OK; a tap closes it
+    expect(find.byType(Dialog), findsNothing);
     expect(find.text(txt.terminusWhy), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.text(txt.terminusWhy), findsNothing);
+
+    await _tapOn(tester, find.byType(HurryPill).last);
     expect(find.textContaining(txt.hurryHint), findsOneWidget);
-    expect(find.byIcon(Icons.info_outline), findsNothing);
-    expect(find.byType(AlertDialog), findsNothing);
   });
 
   testWidgets('every target on a picked option is big enough to tap', (
@@ -995,8 +1614,9 @@ void main() {
     ];
 
     expect(small, isEmpty);
-    // the summary, the two stops, the line and the backups
-    expect(_targets(tester).toSet(), hasLength(5));
+    // the summary, the hurry and the ride's note, the two stops, the line
+    // and the backups
+    expect(_targets(tester).toSet(), hasLength(7));
   });
 
   testWidgets('an option tells the minutes waited at the stop apart from the '
@@ -1012,10 +1632,35 @@ void main() {
 
     await toggle(tester);
     expect(onCard(find.text(txt.wait)), findsOneWidget);
-    // The strip and the opened breakdown both say the wait, in minutes
-    expect(onCard(find.text(txt.minutes(3))), findsNWidgets(2));
-    expect(onCard(find.text(txt.rideLeg(7))), findsOneWidget);
+    // Open, the breakdown says the wait once: the strip is folded away
+    expect(onCard(find.text(txt.minutes(3))), findsOneWidget);
+    expect(tip(txt.rideLeg(7)), findsOneWidget);
   });
+
+  for (final lang in Lang.values) {
+    testWidgets('a picked option lays out every row on a small phone at 1.3 '
+        'times the text, a ride\'s note on a line of its own, $lang', (
+      tester,
+    ) async {
+      useLang(lang);
+      addTearDown(() => useLang(Lang.uk));
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await searched(tester, confidence: 'terminus', wait: 180);
+      await toggle(tester);
+
+      // An overflow fails the test as it is laid out; the note stays whole
+      final note = find.widgetWithText(NotePill, txt.terminusPart);
+      expect(note, findsOneWidget);
+      expect(
+        tester.getRect(note).right,
+        lessThanOrEqualTo(tester.getRect(_card).right),
+      );
+    });
+  }
 
   testWidgets('a ride boarded as the walk reaches the stop says no wait', (
     tester,
@@ -1090,10 +1735,10 @@ void main() {
     await tester.tap(find.text(txt.findJourney));
     await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
     await _tapOn(tester, _length);
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text(txt.backups), findsNothing);
     await _tapOn(tester, find.widgetWithText(TextButton, txt.backupCount(1)));
-    await tester.tap(find.byTooltip(txt.showJourney).last);
-    await pumpUntil(tester, () => find.byType(AlertDialog).evaluate().isEmpty);
+    await _tapOn(tester, find.byTooltip(txt.showJourney).last);
+    await pumpUntil(tester, () => find.text(txt.backups).evaluate().isEmpty);
 
     expect(asked.last.path, '/api/backup');
     expect(asked.last.queryParameters, {
@@ -1105,6 +1750,33 @@ void main() {
     expect(shown.last?.legs[1].route, 1);
     expect(shown.last?.legs[1].dep, 900);
     expect(find.text(txt.findJourney), findsNothing);
+  });
+
+  testWidgets('a search is reported from a button that says what it sends '
+      'and to whom', (tester) async {
+    allowRealHttp();
+    final server = (await tester.runAsync(() => _serve([])))!;
+    addTearDown(() => server.close(force: true));
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+    );
+
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => _length.evaluate().isNotEmpty);
+
+    expect(find.widgetWithText(FilledButton, txt.report), findsOneWidget);
+    expect(
+      _in(Lang.en, () => txt.report),
+      'Send the results and live data to the developers',
+    );
+    expect(
+      _in(Lang.uk, () => txt.report),
+      'Надіслати результати й живі дані розробникам',
+    );
   });
 
   testWidgets('a ride on a line the catalog lacks is shown without its badge', (
@@ -1161,6 +1833,145 @@ void main() {
     expect(asked.single.queryParameters['veh'], '12');
   });
 
+  testWidgets('options to leave now are found again after a minute away', (
+    tester,
+  ) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final sight = ValueNotifier(true);
+    final server = (await tester.runAsync(() => _serve(asked)))!;
+    addTearDown(() => server.close(force: true));
+    final api = await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+      inSight: sight,
+    );
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => asked.isNotEmpty);
+    await pumpQuiet(tester);
+
+    // A glance at another tab keeps them
+    sight.value = false;
+    await tester.pump();
+    sight.value = true;
+    await pumpQuiet(tester);
+    expect(asked, hasLength(1));
+
+    sight.value = false;
+    await tester.pump();
+    api.leave.leftAt(DateTime.now().subtract(const Duration(seconds: 61)));
+    sight.value = true;
+    await pumpUntil(tester, () => asked.length > 1);
+    await pumpQuiet(tester);
+
+    expect(asked, hasLength(2));
+    expect(asked.last.queryParameters.containsKey('at'), isFalse);
+  });
+
+  testWidgets('options found again reopen the one open and hide the old '
+      'times meanwhile', (tester) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final gate = Completer<void>();
+    final sight = ValueNotifier(true);
+    final server = (await tester.runAsync(
+      () => _serve(asked, holdSecond: () => gate.future),
+    ))!;
+    addTearDown(() => server.close(force: true));
+    final api = await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+      inSight: sight,
+    );
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => asked.isNotEmpty);
+    await pumpQuiet(tester);
+    await _tapOn(tester, _length);
+    expect(find.byIcon(Icons.expand_less), findsOneWidget);
+
+    sight.value = false;
+    await tester.pump();
+    api.leave.leftAt(DateTime.now().subtract(const Duration(seconds: 61)));
+    sight.value = true;
+    await pumpUntil(tester, () => asked.length > 1);
+    await tester.pump();
+
+    expect(_length.hitTestable(), findsNothing);
+    gate.complete();
+    await pumpUntil(tester, () => tester.any(_length.hitTestable()));
+    await pumpQuiet(tester);
+    expect(find.byIcon(Icons.expand_less), findsOneWidget);
+  });
+
+  testWidgets('options a journey is followed from stay after a minute away', (
+    tester,
+  ) async {
+    allowRealHttp();
+    final asked = <Uri>[];
+    final sight = ValueNotifier(true);
+    final server = (await tester.runAsync(() => _serve(asked)))!;
+    addTearDown(() => server.close(force: true));
+    final api = await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+      inSight: sight,
+      following: Journey.fromJson(_journey(_ride(1, 900))),
+    );
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => asked.isNotEmpty);
+    await pumpQuiet(tester);
+
+    sight.value = false;
+    await tester.pump();
+    api.leave.leftAt(DateTime.now().subtract(const Duration(seconds: 61)));
+    sight.value = true;
+    await pumpQuiet(tester);
+
+    expect(asked, hasLength(1));
+  });
+
+  testWidgets('the option followed is marked, with the live wait', (
+    tester,
+  ) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    allowRealHttp();
+    final asked = <Uri>[];
+    final server = (await tester.runAsync(() => _serve(asked, wait: 120)))!;
+    addTearDown(() => server.close(force: true));
+    // The served option as planned, and as the follow card has it now: its
+    // ride 3 min later, so 5 min waited at the stop rather than 2
+    final planned = _ride(0, 180, arr: 660);
+    final live = _ride(0, 360, arr: 840);
+    await pump(
+      tester,
+      server: 'http://${server.address.host}:${server.port}',
+      catalog: _twoLines,
+      from: const LatLng(49.84, 24.03),
+      to: const LatLng(49.81, 24.05),
+      following: Journey.fromJson(_journey(planned, walk: _walk45m)),
+      followingLive: Journey.fromJson(_journey(live, walk: _walk45m)),
+    );
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => asked.isNotEmpty);
+    await pumpQuiet(tester);
+
+    expect(find.text(txt.followingIt), findsOneWidget);
+    expect(find.text(txt.waitLeg(5)), findsOneWidget);
+    await _tapOn(tester, find.text(txt.followingIt));
+    expect(find.text(txt.follow), findsNothing);
+    expect(find.text(txt.followingIt), findsOneWidget);
+  });
+
   testWidgets('a search asked for runs once, as soon as both ends are set', (
     tester,
   ) async {
@@ -1191,4 +2002,153 @@ void main() {
     expect(asked.single.path, '/api/plan');
     expect(told, 1);
   });
+  // Last: the phone's font it loads stays for the tests after it
+  testWidgets('the timetable\'s label takes the free width of its row, at '
+      '1.3 times the text, in either language', (tester) async {
+    // Measured in the phone's own font: the test font's square letters are
+    // wider than any word a phone draws
+    final roboto = File(
+      '${Platform.environment['FLUTTER_ROOT'] ?? '/hdd/flutter/flutter'}'
+      '/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf',
+    );
+    if (!roboto.existsSync()) {
+      markTestSkipped('No Roboto in the Flutter SDK at ${roboto.path}');
+      return;
+    }
+    await tester.runAsync(() async {
+      final bytes = await roboto.readAsBytes();
+      await (FontLoader(
+        'Roboto',
+      )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+    });
+    for (final lang in Lang.values) {
+      useLang(lang);
+      await tester.pumpWidget(const SizedBox());
+      tester.view.physicalSize = const Size(411, 914);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pump(tester);
+      await tester.tap(find.byIcon(Icons.tune));
+      await tester.pumpAndSettle();
+
+      final label = find.descendant(
+        of: find.byType(JourneyOptions),
+        matching: find.text(txt.useTimetable),
+      );
+      final hint = tester.getRect(
+        find.descendant(
+          of: find.byType(JourneyOptions),
+          matching: find.byTooltip(txt.timetableWhy),
+        ),
+      );
+      final knob = tester.getRect(
+        find.descendant(
+          of: find.byType(JourneyOptions),
+          matching: find.byType(Switch),
+        ),
+      );
+      final text = tester.renderObject<RenderParagraph>(label);
+      final whole =
+          text.getMaxIntrinsicWidth(double.infinity) <= text.size.width + 0.5;
+      // On one line, or wrapped with nothing left between its hint and the
+      // switch: no room is kept empty while it breaks
+      expect(whole || knob.left - hint.right < 8, isTrue, reason: '$lang');
+      // and never inside a word
+      expect(
+        text.getMinIntrinsicWidth(double.infinity),
+        lessThanOrEqualTo(text.size.width + 0.5),
+        reason: '$lang',
+      );
+    }
+    useLang(Lang.uk);
+  });
+
+  testWidgets('both ends one place keep Find waiting and say so (A-5)', (
+    tester,
+  ) async {
+    const here = LatLng(49.84, 24.03);
+    await pump(tester, from: here, to: here);
+
+    expect(find.text(txt.sameEnds), findsOneWidget);
+    final find_ = tester.widget<ButtonStyleButton>(
+      find.ancestor(
+        of: find.text(txt.findJourney),
+        matching: find.bySubtype<ButtonStyleButton>(),
+      ),
+    );
+    expect(find_.onPressed, isNull);
+  });
+
+  testWidgets('an end put where I am wraps its name, never cut, on a small '
+      'phone at 1.3 times the text (B-3)', (tester) async {
+    for (final lang in Lang.values) {
+      useLang(lang);
+      await tester.pumpWidget(const SizedBox());
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      const at = LatLng(49.84, 24.03);
+      final name = txt.hereAt('08:31');
+      await pump(tester, from: at, named: {at: name});
+
+      final shown = find.descendant(
+        of: find.byType(EndField).first,
+        matching: find.byWidgetPredicate(
+          (w) => w is RichText && w.text.toPlainText() == name,
+        ),
+      );
+      expect(shown, findsOneWidget, reason: '$lang');
+      final paragraph = tester.renderObject<RenderParagraph>(shown);
+      expect(paragraph.didExceedMaxLines, isFalse, reason: '$lang');
+    }
+    useLang(Lang.en);
+  });
+
+  testWidgets("each end's field is read with its end, and its search sheet "
+      'says which end it edits (B-4, B-5)', (tester) async {
+    useLang(Lang.en);
+    final handle = tester.ensureSemantics();
+    await pump(tester);
+    for (final (end, word) in [(0, txt.from), (1, txt.to)]) {
+      final read = tester
+          .getSemantics(
+            find
+                .descendant(
+                  of: find.byType(EndField).at(end),
+                  matching: find.byType(OutlinedButton),
+                )
+                .first,
+          )
+          .getSemanticsData();
+      expect(read.label, contains(word));
+      expect(read.label, contains(txt.findStop));
+      expect(read.hasAction(SemanticsAction.tap), isTrue);
+    }
+
+    await tester.tap(find.byType(EndField).last);
+    await tester.pumpAndSettle();
+    final field = find.byType(SearchField);
+    expect(
+      find.descendant(of: field, matching: find.text(txt.to)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: field, matching: find.byIcon(endIcon(End.to))),
+      findsOneWidget,
+    );
+    handle.dispose();
+  });
+}
+
+/// [said] in [to], the app's language put back after
+String _in(Lang to, String Function() said) {
+  final was = lang;
+  useLang(to);
+  final out = said();
+  useLang(was);
+  return out;
 }

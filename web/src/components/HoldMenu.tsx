@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { t } from "../lib/i18n";
+import { NameForm } from "./NamePlace";
 
 /** Where the map was held: the point, and where on the page to open beside it */
 export type Held = { lat: number; lon: number; x: number; y: number };
@@ -10,11 +11,12 @@ const WIDTH_PX = 240;
 const HEIGHT_PX = 240;
 
 /** What a long press or a right click on the map offers for that point. Saving
- * asks for the name in the menu itself, and says so before it replaces a place
- * of that name elsewhere. */
+ * asks for the name in the menu itself, in the one "Name this place" form, and
+ * says so before it replaces a place of that name elsewhere. */
 export function HoldMenu({
   at,
   label,
+  was,
   isTaken,
   onSave,
   onTo,
@@ -25,6 +27,8 @@ export function HoldMenu({
   at: Held;
   /** What to call the point, in the menu's heading */
   label: string;
+  /** The name first proposed for it: its stop's, where it stands at one */
+  was?: string;
   isTaken: (name: string) => boolean;
   onSave: (name: string) => void;
   onTo: () => void;
@@ -33,7 +37,6 @@ export function HoldMenu({
   onClose: () => void;
 }) {
   const [naming, setNaming] = useState(false);
-  const [name, setName] = useState("");
   useEffect(() => {
     const off = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -41,12 +44,8 @@ export function HoldMenu({
     document.addEventListener("keydown", off);
     return () => document.removeEventListener("keydown", off);
   }, [onClose]);
-  const clash = isTaken(name);
   const left = Math.max(0, Math.min(at.x, window.innerWidth - WIDTH_PX));
   const top = Math.max(0, Math.min(at.y, window.innerHeight - HEIGHT_PX));
-  const save = () => {
-    if (name.trim()) onSave(name.trim());
-  };
   const item = (label: string, act: () => void) => (
     <button
       onClick={act}
@@ -80,37 +79,12 @@ export function HoldMenu({
           {label}
         </p>
         {naming ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              save();
-            }}
-            className="flex flex-col gap-1.5 p-1"
-          >
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={t.namePlace}
-              aria-label={t.namePlace}
-              autoFocus
-              aria-invalid={clash}
-              className="field w-full py-1.5"
-            />
-            {clash && <p className="px-1 text-xs text-rose-300">{t.placeTaken}</p>}
-            <div className="flex justify-end gap-1">
-              <button type="button" onClick={onClose} className="btn-quiet px-2">
-                {t.cancel}
-              </button>
-              <button type="submit" disabled={!name.trim()} className="btn px-3 disabled:bg-raised/70 disabled:text-slate-400">
-                {clash ? t.replace : t.save}
-              </button>
-            </div>
-          </form>
+          <NameForm was={was} isTaken={isTaken} onSave={onSave} />
         ) : (
           <>
             {item(t.savePlaceAs, () => setNaming(true))}
-            {item(t.toHere, onTo)}
             {item(t.fromHere, onFrom)}
+            {item(t.toHere, onTo)}
             {item(t.nearHere, onNear)}
           </>
         )}

@@ -49,6 +49,18 @@ void main() {
     ]);
   });
 
+  test('a walk under way tells no time where I am', () {
+    final legs = [walk(t0, t0 + 5 * minS), ride(t0 + 8 * minS, t0 + 10 * minS)];
+
+    expect(
+      [for (final tag in journeyTags(legs, walking: true)) tag.text],
+      [
+        '${clockTime(t0 + 5 * minS)} → ${clockTime(t0 + 8 * minS)}',
+        clockTime(t0 + 10 * minS),
+      ],
+    );
+  });
+
   test('getting off and on again within a minute reads as one time', () {
     final legs = [
       ride(t0, t0 + 5, other, stop),

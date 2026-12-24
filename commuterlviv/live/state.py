@@ -23,9 +23,11 @@ from .. import layover, localtime, network, replay, track
 VEH = np.dtype([("id", "u2"), ("route", "u2"), ("lat", "f8"), ("lon", "f8"),
                 ("heading", "u2"), ("flags", "u1")])
 # `planned`: the vehicle has yet to start this trip, so the time is anchored on
-# the timetable's departure from its first stop rather than on where it is
+# the timetable's departure from its first stop rather than on where it is.
+# `ends`: the stop is the last of the trip, so the vehicle gets in and does not
+# leave on it; at a terminus its next trip is a row of its own
 ETA = np.dtype([("stop", "u2"), ("route", "u2"), ("veh", "u2"), ("t", "i4"),
-                ("planned", "u1")])
+                ("planned", "u1"), ("ends", "u1")])
 
 FRESH = 30.0             # s since the last fix within which a marker is solid
 MAX_WIRE = 65535         # vehicle ids are 16-bit on the wire
@@ -242,10 +244,11 @@ class Live:
         return self.cat.route_i.get(self.net.trip_route.get(tr.trip))
 
     def _rows(self, rows, stops, idx, at, ri, w, planned):
+        last = len(stops) - 1
         for j, t in zip(idx, np.rint(at).astype("i8")):
             si = self.cat.stop_i.get(stops[j])
             if si is not None:
-                rows.append((si, ri, w, t, planned))
+                rows.append((si, ri, w, t, planned, j == last))
 
     def _next_trips(self, rows, trip, ends, now, ri, w, running):
         """The trips this vehicle runs after the one it is on, within the

@@ -36,6 +36,20 @@ void main() {
     expect(held.stage, const Stage(StageKind.wait, 1));
   });
 
+  test('keeps the pace it was planned at along the way, and none means '
+      'the usual', () {
+    final paced = Followed(
+      journey: followed.journey,
+      to: followed.to,
+      tag: tag,
+      speed: 5.5,
+    );
+    final raw = kept(paced.at(const Stage(StageKind.wait, 1)));
+
+    expect(Followed.held(raw, tag, arr)!.speed, 5.5);
+    expect(Followed.held(kept(followed), tag, arr)!.speed, isNull);
+  });
+
   test('is gone once arrived', () {
     expect(followed.at(const Stage(StageKind.arrived, -1)), isNull);
   });

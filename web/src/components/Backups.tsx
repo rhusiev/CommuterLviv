@@ -1,11 +1,12 @@
-import { useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useState, type ReactNode, type RefObject } from "react";
 import { stopName } from "../lib/catalog";
 import { clock } from "../lib/eta";
 import { t } from "../lib/i18n";
 import { shortlist, type Prefer } from "../lib/prefer";
+import { Floating } from "./Floating";
 import { Icon } from "./Icon";
 import { RouteBadge } from "./RouteBadge";
+import { Why } from "./Why";
 import type { Catalog, Journey, Leg } from "../lib/types";
 
 type Chain = { route: number; dep: number; a: number; planned?: boolean }[];
@@ -15,14 +16,16 @@ type Chain = { route: number; dep: number; a: number; planned?: boolean }[];
 export type WayPick = { leg: number; n: number } | null;
 
 /** Each ride of a journey with the other ways to the door from where it
- *  boards, over everything else. Its clicks stay out of the card it opens
- *  from, which would toggle */
+ *  boards, floating by `anchor` with nothing dimmed. A click away or Escape
+ *  closes it. Its clicks stay out of the card it opens from, which would
+ *  toggle */
 export function Backups({
   journey,
   prefer,
   place,
   catalog,
   onWay,
+  anchor,
   onClose,
 }: {
   journey: Journey;
@@ -32,6 +35,7 @@ export function Backups({
   catalog: Catalog;
   /** Draws the way picked on the map, failing with what went wrong */
   onWay: (pick: WayPick) => Promise<void>;
+  anchor: RefObject<HTMLElement | null>;
   onClose: () => void;
 }) {
   const [pending, setPending] = useState(false);
@@ -49,13 +53,15 @@ export function Backups({
     }
   };
   const rides = journey.legs.filter((leg) => leg.kind === "ride" && leg.route !== undefined);
+  // The outline is explained only where one is drawn
+  const outlined = rides.some((leg) => leg.backups?.some((b) => b.rides.some((r) => r.planned)));
   const way = (chain: Chain, arr: number, which: WayPick, option = -1) => (
     <button
       key={chain.map((r) => `${r.route} ${r.dep}`).join()}
       onClick={() => void pick(which)}
       disabled={pending}
       title={t.showJourney}
-      className={`block w-full rounded px-1 py-1 text-left disabled:opacity-50 ${which === null ? "bg-accent/15" : ""}`}
+      className={`block min-h-12 w-full rounded px-1 py-1.5 text-left disabled:opacity-50 ${which === null ? "bg-accent/15" : ""}`}
     >
       <span className="flex items-center gap-1">
         <span className="w-12 shrink-0 tabular-nums text-slate-400">{clock(chain[0]!.dep)}</span>
@@ -86,36 +92,42 @@ export function Backups({
       )}
     </button>
   );
-  // To the body: the panel's backdrop blur would otherwise hold a fixed overlay inside it
-  return createPortal(
-    <div
-      onClick={(e) => {
-        e.stopPropagation();
-        onClose();
-      }}
-      className="fixed inset-0 z-40 flex cursor-default items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+  return (
+    <Floating
+      anchor={anchor}
+      onAway={onClose}
+      trap
+      role="dialog"
+      aria-labelledby="backups-title"
+      onClick={(e) => e.stopPropagation()}
+      className="panel w-96 max-w-[calc(100vw-16px)] overflow-y-auto p-3 text-sm shadow-xl"
     >
-      <div onClick={(e) => e.stopPropagation()} className="panel max-h-full w-96 max-w-full overflow-y-auto p-4 text-sm">
-        <h2 className="font-medium">{t.backups}</h2>
-        <p className="mt-1 text-xs text-slate-400">{t.backupsWhy}</p>
-        {failed && <p className="mt-2 text-xs text-rose-300">{failed}</p>}
-        {rides.map((leg, i) => (
-          <div key={i} className="mt-3 border-t border-hair pt-2">
-            <h3 className="mb-1 truncate text-slate-200">{stopName(catalog, leg.a)}</h3>
-            {way(
-              rides.slice(i).map((r) => ({ route: r.route!, dep: r.dep, a: r.a })),
-              journey.arr,
-              null,
-            )}
-            <Ways leg={leg} at={journey.legs.indexOf(leg)} prefer={prefer} way={way} />
-          </div>
-        ))}
-        <button onClick={onClose} className="btn-quiet mt-3 ml-auto block">
-          {t.ok}
+      <div className="flex items-center gap-1">
+        <h2 id="backups-title" className="font-medium">
+          {t.backups}
+        </h2>
+        <Why why={outlined ? `${t.backupsWhy}. ${t.backupsOutline}` : t.backupsWhy} label={t.backups} />
+        <button
+          onClick={onClose}
+          aria-label={t.close}
+          className="ml-auto flex size-11 items-center justify-center rounded-full text-slate-400 hover:bg-white/5"
+        >
+          <Icon name="clear" className="size-5" />
         </button>
       </div>
-    </div>,
-    document.body,
+      {failed && <p className="mt-1 text-xs text-rose-300">{failed}</p>}
+      {rides.map((leg, i) => (
+        <div key={i} className="mt-2 border-t border-hair pt-2">
+          <h3 className="mb-1 truncate text-slate-200">{stopName(catalog, leg.a)}</h3>
+          {way(
+            rides.slice(i).map((r) => ({ route: r.route!, dep: r.dep, a: r.a })),
+            journey.arr,
+            null,
+          )}
+          <Ways leg={leg} at={journey.legs.indexOf(leg)} prefer={prefer} way={way} />
+        </div>
+      ))}
+    </Floating>
   );
 }
 
@@ -134,13 +146,14 @@ function Ways({
 }) {
   const [all, setAll] = useState(false);
   const backups = leg.backups ?? [];
-  if (!backups.length) return <p className="px-1 py-1 text-xs text-slate-400">{t.noBackup}</p>;
+  if (!backups.length) return <p className="flex min-h-12 items-center px-1 text-xs text-slate-400">{t.noBackup}</p>;
   const shown = all ? backups : shortlist(backups, prefer);
   return (
     <>
       {shown.map((b) => way(b.rides, b.arr, { leg: at, n: backups.indexOf(b) }, b.option))}
       {shown.length < backups.length && (
-        <button onClick={() => setAll(true)} className="px-1 py-1 text-xs text-accent">
+        <button onClick={() => setAll(true)} className="flex min-h-12 items-center gap-1 px-1 text-xs text-accent">
+          <Icon name="down" className="size-4" />
           {t.moreBackups(backups.length - shown.length)}
         </button>
       )}

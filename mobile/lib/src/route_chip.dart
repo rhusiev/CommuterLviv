@@ -3,14 +3,15 @@ library;
 
 import 'package:flutter/material.dart';
 
+import 'map_theme.dart' show routeNumber;
 import 'models.dart';
 import 'route_badge.dart';
 import 'strings.dart';
 import 'theme.dart';
 
-/// How tall the chip is drawn; its row is [kMinInteractiveDimension], as a
-/// Material chip's is.
-const _height = 44.0;
+/// How tall the chip is drawn: a full touch target, as both its halves are
+/// targets.
+const _height = kMinInteractiveDimension;
 
 /// How round the one pill is drawn; each half's ink takes its outer half
 const _round = Radius.circular(_height / 2);
@@ -47,7 +48,7 @@ class RouteChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final body = Semantics(
       button: true,
-      label: txt.lineOf(route.short),
+      label: txt.lineOf(route.type, routeNumber(route.short)),
       child: InkWell(
         borderRadius: const BorderRadius.horizontal(left: _round),
         onTap: onLine,
@@ -57,6 +58,15 @@ class RouteChip extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               RouteBadge(route: route, muted: !watched, fontSize: fontSize),
+              // The watch state as a mark, not only a colour, as the web's
+              if (watched) ...[
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.check,
+                  size: 14,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+              ],
               if (trailing != null) ...[const SizedBox(width: 6), trailing!],
               const SizedBox(width: 1),
               const Icon(Icons.chevron_right, size: 16, color: Colors.white54),
@@ -69,13 +79,14 @@ class RouteChip extends StatelessWidget {
       button: true,
       toggled: watched,
       label: watched
-          ? txt.unwatchRoute(route.short)
-          : txt.watchRoute(route.short),
+          ? txt.unwatchRoute(route.type, routeNumber(route.short))
+          : txt.watchRoute(route.type, routeNumber(route.short)),
       child: InkWell(
         borderRadius: const BorderRadius.horizontal(right: _round),
         onTap: onWatch,
+        // A full tap target, 48 wide and 48 tall
         child: SizedBox(
-          width: 44,
+          width: kMinInteractiveDimension,
           child: Center(
             child: Icon(
               watched ? Icons.visibility : Icons.visibility_off_outlined,

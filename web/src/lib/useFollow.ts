@@ -31,12 +31,13 @@ type Here = { lat: number; lon: number; t: number };
  * get is only waited out. The fixes go nowhere but the follower. `catalog`
  * places the stops a ride calls at; `stage` resumes where it was. With each fix,
  * each word of arrivals and each `JUDGE_EVERY_MS` it says whether the next ride
- * is still caught. */
+ * is still caught, walking at `kmh` or, without it, at the usual pace. */
 export function useFollow(
   journey: Journey | null,
   live: Live,
   catalog: Catalog | undefined,
   stage?: Stage,
+  kmh?: number,
 ): { progress: Progress | "denied" | null; caught: Catch; here: Here | null } {
   const [said, setSaid] = useState<Said>({ journey, catalog, progress: null, caught: OK, here: null });
   useEffect(() => {
@@ -53,8 +54,9 @@ export function useFollow(
     const watch = new Watch();
     let at = follower.progress.stage;
     const judge = () => {
-      const mps = heldSpeed() / KMH_PER_MPS;
-      const hurryMps = Math.max(heldHurry() ?? 0, heldSpeed()) / KMH_PER_MPS;
+      const pace = kmh ?? heldSpeed();
+      const mps = pace / KMH_PER_MPS;
+      const hurryMps = Math.max(heldHurry() ?? 0, pace) / KMH_PER_MPS;
       const due = (stop: number, veh: number) =>
         live.arrivals[String(stop)]?.find((a) => a.veh === veh)?.t;
       const now = Date.now() / MS_PER_S;
@@ -100,7 +102,7 @@ export function useFollow(
     };
     // `stage` only starts the follower, which then moves on from it
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [journey, live, catalog]);
+  }, [journey, live, catalog, kmh]);
   const current = said.journey === journey && said.catalog === catalog;
   return current
     ? { progress: said.progress, caught: said.caught, here: said.here }

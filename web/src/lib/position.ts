@@ -97,3 +97,31 @@ export function hereOnce(options: PositionOptions & { timeout: number }): Promis
     );
   });
 }
+
+/** How old a fix the browser holds may be to open the map around: chosen, not
+ * derived. A rider seldom crosses more than a district in that time, so the
+ * map still opens on the streets they are in or next to. The app holds its
+ * opening fix to the same bound (`openingFixAge`) */
+export const OPENING_FIX_AGE_MS = 10 * 60_000;
+/** How long the opening map waits on that fix before it stays where it is */
+const OPENING_FIX_TIMEOUT_MS = 3_000;
+
+/** Where the device already is, for the opening map, only where location is
+ * already granted: never a permission prompt. Null when it is not granted, the
+ * browser cannot say, or no fix comes in time */
+export async function knownHere(): Promise<{ lat: number; lon: number } | null> {
+  try {
+    const grant = await navigator.permissions?.query({ name: "geolocation" });
+    if (grant?.state !== "granted") return null;
+    const pos = await hereOnce({
+      enableHighAccuracy: false,
+      maximumAge: OPENING_FIX_AGE_MS,
+      timeout: OPENING_FIX_TIMEOUT_MS,
+    });
+    return { lat: pos.coords.latitude, lon: pos.coords.longitude };
+  } catch {
+    // Refused, timed out, or a browser without the permissions API: the
+    // opening map stays where it opened
+    return null;
+  }
+}

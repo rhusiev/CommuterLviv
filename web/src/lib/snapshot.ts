@@ -8,7 +8,7 @@
  * stop count u16, then the `wire.ROW` rows, 10 bytes each, then per stop with
  * rows: stop u16, n u8, then n rows of route u16, veh u16, t offset u16
  * (seconds past the epoch) and flags u8 (bit 0 planned, bit 1 low floor,
- * bit 2 stuck, bit 3 silent). */
+ * bit 2 stuck, bit 3 silent, bit 4 ends the trip). */
 
 import type { Arrival } from "./types";
 import { DLAT, DLON, LAT0, LON0, SCALE } from "./wire";
@@ -21,6 +21,7 @@ export const PLANNED_FLAG = 1;
 export const SNAPSHOT_LOW_FLOOR_FLAG = 2;
 export const SNAPSHOT_STUCK_FLAG = 4;
 export const SNAPSHOT_SILENT_FLAG = 8;
+export const SNAPSHOT_ENDS_FLAG = 16;
 
 const HEAD = 9; // magic 4, version 1, epoch u32
 const COUNTS = 4; // vehicle count u16, stop count u16
@@ -109,6 +110,7 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot {
         t: epoch + v.getUint16(o + 4, true),
       };
       if (f & PLANNED_FLAG) row.planned = true;
+      if (f & SNAPSHOT_ENDS_FLAG) row.ends = true;
       if (f & SNAPSHOT_LOW_FLOOR_FLAG) row.low_floor = true;
       if (f & SNAPSHOT_STUCK_FLAG) row.doubt = "stuck";
       else if (f & SNAPSHOT_SILENT_FLAG) row.doubt = "silent";

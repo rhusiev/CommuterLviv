@@ -239,7 +239,7 @@ def arrivals(cat, now, veh, first, at_first):
     `first` at `at_first`, then on to the end of the line at the timetable's
     pace."""
     rows = [(cat.stop_i[f"s{i}"], cat.route_i[ROUTE], veh,
-             at_first + (i - first) * LEG_S, 0)
+             at_first + (i - first) * LEG_S, 0, 0)
             for i in range(first, STOPS)]
     eta = np.sort(np.array(rows, ETA), order="stop")
     start = np.searchsorted(eta["stop"], np.arange(len(cat.stops) + 1))

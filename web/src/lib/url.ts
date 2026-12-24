@@ -1,3 +1,5 @@
+import { noteAddress } from "./back";
+
 /** What the address bar says the screen is showing, as feed ids: a catalog
  * position means nothing to whoever the link is sent to. The path is left
  * alone, so `/join/<code>` keeps working with the query written under it. */
@@ -36,7 +38,8 @@ export function readUrl(): UrlState {
   };
 }
 
-/** Replaces rather than pushes: these changes are not back-button history */
+/** Replaces rather than pushes: these changes are not back-button history.
+ *  Keeps the entry's state, which marks a sheet's entry (`useBackCloses`) */
 export function writeUrl(state: UrlState): void {
   const q = new URLSearchParams();
   if (state.routes?.length) q.set("routes", state.routes.join(","));
@@ -45,5 +48,6 @@ export function writeUrl(state: UrlState): void {
   if (state.tab !== "map") q.set("tab", state.tab);
   const search = q.toString();
   const next = location.pathname + (search ? `?${search}` : "");
-  if (next !== location.pathname + location.search) history.replaceState(null, "", next);
+  noteAddress(next);
+  if (next !== location.pathname + location.search) history.replaceState(history.state, "", next);
 }

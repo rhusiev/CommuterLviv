@@ -1,5 +1,5 @@
-/// Zoom, a compass that appears once the map is off north, and the gesture
-/// settings those share limits with.
+/// The layers sheet, where you are, zoom, a compass that appears once the map
+/// is off north, and the gesture settings those share limits with.
 library;
 
 import 'dart:async';
@@ -35,12 +35,18 @@ const mapInteraction = InteractionOptions(
   rotationWinGestures: MultiFingerGesture.all,
 );
 
+/// How tall the buttons stand without the compass: each a 48 dp target below
+/// an 8 dp gap. A card at the foot keeps below them.
+const mapControlsHeight = 4 * (8 + kMinInteractiveDimension);
+
 class MapControls extends StatefulWidget {
   const MapControls({
     super.key,
     required this.map,
     required this.here,
     required this.gpsOnly,
+    required this.onLayers,
+    required this.layered,
     this.onLocate,
   });
 
@@ -53,6 +59,13 @@ class MapControls extends StatefulWidget {
 
   /// Run once the button has moved to the dot.
   final VoidCallback? onLocate;
+
+  /// Opens the layers sheet.
+  final VoidCallback onLayers;
+
+  /// Whether anything inside the layers sheet is on: the only sign the map
+  /// gives that the sheet is holding something.
+  final bool layered;
 
   @override
   State<MapControls> createState() => _MapControlsState();
@@ -111,16 +124,37 @@ class _MapControlsState extends State<MapControls> {
       mainAxisSize: MainAxisSize.min,
       children: [
         _MapButton(
-          tooltip: locating == Locating.denied ? txt.noLocation : txt.whereAmI,
-          onPressed: locating == Locating.denied ? null : _locate,
+          tooltip: txt.layers,
+          onPressed: widget.onLayers,
           child: Icon(
-            locating == Locating.on
-                ? Icons.my_location
-                : Icons.location_searching,
-            color: locating == Locating.on
+            Icons.layers_outlined,
+            color: widget.layered
                 ? Theme.of(context).colorScheme.primary
                 : null,
           ),
+        ),
+        _MapButton(
+          tooltip: switch (locating) {
+            Locating.denied => txt.noLocation,
+            Locating.waiting => txt.locating,
+            _ => txt.whereAmI,
+          },
+          onPressed: locating == Locating.denied ? null : _locate,
+          // Waiting for the first fix shows that it waits, as the first tap
+          // otherwise seemed to do nothing
+          child: locating == Locating.waiting
+              ? const SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Icon(
+                  locating == Locating.on
+                      ? Icons.my_location
+                      : Icons.location_searching,
+                  color: locating == Locating.on
+                      ? Theme.of(context).colorScheme.primary
+                      : null,
+                ),
         ),
         if (camera.rotation != 0)
           _MapButton(

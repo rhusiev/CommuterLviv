@@ -9,6 +9,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:commuterlviv/src/api.dart';
+import 'package:commuterlviv/src/eta.dart' show stampTime;
 import 'package:commuterlviv/src/follow.dart' show Stage, StageKind;
 import 'package:commuterlviv/src/follow_card.dart';
 import 'package:commuterlviv/src/hurry_pill.dart';
@@ -164,6 +165,7 @@ Future<FakeHere> pump(
   void Function(Stage)? onRebuild,
   void Function(Live)? withLive,
   Stage? stage,
+  VoidCallback? onEnd,
 }) async {
   SharedPreferences.setMockInitialValues({});
   FlutterSecureStorage.setMockInitialValues({});
@@ -185,7 +187,7 @@ Future<FakeHere> pump(
           onMoved: (_) {},
           onSearch: onSearch ?? (_) {},
           onRebuild: onRebuild ?? (_) {},
-          onEnd: () {},
+          onEnd: onEnd ?? () {},
           stage: stage,
         ),
       ),
@@ -369,9 +371,65 @@ void main() {
       here.move(0, 200);
       await tester.pump();
 
-      expect(find.text(txt.dueIn(txt.minutes(12))), findsOneWidget);
+      // The time by a clock mark, as the plan's wait is, without "Due:"
+      final due = find.text(txt.minutes(12));
+      expect(due, findsOneWidget);
+      expect(find.textContaining(txt.dueIn('')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.ancestor(of: due, matching: find.byType(Row)).first,
+          matching: find.byIcon(Icons.schedule),
+        ),
+        findsOneWidget,
+      );
     },
   );
+
+  for (final (lateS, said) in [(120, true), (119, false)]) {
+    testWidgets('a ride $lateS s later than planned is '
+        '${said ? '' : 'not '}said to be later', (tester) async {
+      useLang(Lang.en);
+      addTearDown(() => useLang(Lang.uk));
+      final now = clock.now().millisecondsSinceEpoch ~/ 1000;
+      final planned = now + 300;
+      final j = Journey(
+        dep: journey.dep,
+        arr: journey.arr,
+        rides: journey.rides,
+        live: journey.live,
+        confidence: journey.confidence,
+        legs: [
+          journey.legs[0],
+          Leg(
+            kind: 'ride',
+            dep: planned,
+            arr: planned + 900,
+            a: 0,
+            b: 1,
+            route: 0,
+            veh: 42,
+          ),
+          journey.legs[2],
+        ],
+      );
+      final leaves = planned + lateS;
+      final here = await pump(
+        tester,
+        away: false,
+        following: j,
+        withLive: (live) =>
+            live.arrivals[0] = [Arrival(route: 0, veh: 42, t: leaves)],
+        stage: const Stage(StageKind.wait, 1),
+      );
+      here.move(0, 200);
+      await tester.pump();
+
+      expect(
+        find.text(txt.laterThanPlanned(stampTime(leaves))),
+        said ? findsOneWidget : findsNothing,
+      );
+    });
+  }
 
   testWidgets('a tap on the card lists every step, the one under way marked', (
     tester,
@@ -403,6 +461,27 @@ void main() {
     await tester.tap(find.byTooltip(txt.hideSteps));
     await tester.pump();
     expect(find.text('Stop 0 → Stop 1'), findsNothing);
+  });
+
+  testWidgets('the steps open under the step and End, and End ends at once, '
+      'a filled button with no dialog', (tester) async {
+    var ended = 0;
+    final here = await pump(tester, away: false, onEnd: () => ended++);
+    here.move(0, 100);
+    await tester.pump();
+    await tester.tap(find.byTooltip(txt.showSteps));
+    await tester.pump();
+
+    final end = find.widgetWithText(FilledButton, txt.endFollow);
+    expect(end, findsOneWidget);
+    expect(
+      tester.getRect(find.text('Stop 0 → Stop 1')).top,
+      greaterThan(tester.getRect(end).bottom),
+    );
+    await tester.tap(end);
+    await tester.pump();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(ended, 1);
   });
 
   testWidgets('back folds the steps rather than leaving the app', (

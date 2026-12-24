@@ -12,9 +12,11 @@ count u16, then the vehicles - the existing `wire.ROW` rows, 10 bytes each,
 filtered by `wire.inbox` so every row decodes - then the stops: per stop
 with rows, `stop` u16, `n` u8, then `n` rows of `route` u16, `veh` u16,
 `t_offset` u16 (seconds past the epoch, 0 to the horizon) and `flags` u8
-(bit 0 planned, bit 1 low floor, bit 2 stuck, bit 3 silent). At most
-`per_stop` soonest rows per stop, within `horizon_s`; sorted by stop, then
-time. Rows outside the horizon or the u16 fields are dropped, not clipped.
+(bit 0 planned, bit 1 low floor, bit 2 stuck, bit 3 silent, bit 4 ends the
+trip: the stop is the last of the vehicle's trip). At most `per_stop` soonest
+rows per stop that leave and as many that end a trip, within `horizon_s`;
+sorted by stop, then time. Rows outside the horizon or the u16 fields are
+dropped, not clipped.
 """
 import struct
 
@@ -27,7 +29,7 @@ MAGIC = b"CLVL"
 HORIZON_S = 2700.0    # the model's own 45-minute forecast horizon
 PER_STOP = 4          # arrivals kept per stop: the budget below is sized on it
 
-PLANNED, LOW_FLOOR, STUCK, SILENT = 1, 2, 4, 8
+PLANNED, LOW_FLOOR, STUCK, SILENT, ENDS = 1, 2, 4, 8, 16
 
 HEAD = struct.Struct("<4sBI")
 COUNTS = struct.Struct("<HH")
@@ -65,16 +67,24 @@ def encode(epoch, cat_tag, positions, arrivals, *, horizon_s=HORIZON_S,
 
     out = [HEAD.pack(MAGIC, VERSION, int(epoch)), bytes([len(tag)]), tag,
            COUNTS.pack(len(rows), len(stops)), rows.tobytes()]
+    ends = eta["ends"][keep].astype(bool) if len(eta) else np.zeros(0, bool)
     at = 0
     for stop, n in zip(stops.tolist(), counts.tolist()):
-        take = idx[at:at + min(n, per_stop)]
+        # Rows that end a trip are counted apart: at a terminus they would
+        # crowd every departure out of the stop, and the alighting stop of a
+        # ride still needs them
+        held = idx[at:at + n]
         at += n
+        chosen = np.concatenate((held[~ends[held]][:per_stop],
+                                 held[ends[held]][:per_stop]))
+        take = held[np.isin(held, chosen)]
         out.append(STOP.pack(int(stop), len(take)))
         for r in eta[keep][take]:
             f = flags.get(int(r["veh"]), 0)
             out.append(ROW.pack(int(r["route"]), int(r["veh"]),
                                 int(round(float(r["t"]) - epoch)),
                                 (PLANNED if r["planned"] else 0)
+                                | (ENDS if r["ends"] else 0)
                                 | (LOW_FLOOR if f & state.LOW_FLOOR else 0)
                                 | (STUCK if f & state.STUCK else 0)
                                 | (SILENT if f & state.STALE else 0)))

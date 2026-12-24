@@ -22,10 +22,27 @@
   --shadow-float: 0 12px 32px -12px rgb(0 0 0 / 70%), 0 2px 10px rgb(0 0 0 / 45%);
 }
 
+html {
+  /* Dark only, and the browser must know it: native widgets, scrollbars and
+     form controls would otherwise render light */
+  color-scheme: dark;
+}
+
 html,
 body,
 #root {
   height: 100%;
+}
+
+/* A tap is a tap, not the first half of a double-tap zoom */
+button,
+a,
+input,
+label,
+select,
+textarea,
+[role="button"] {
+  touch-action: manipulation;
 }
 
 body {
@@ -89,24 +106,28 @@ body {
   @apply outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-accent/70;
 }
 
-/* While the journey panel is open on a wide screen, the map buttons sit
-   to its left (the panel is 24rem wide at right-3) instead of under it */
-@media (width >= 64rem) {
-  .plan-open .mapfab,
-  .plan-open .layersfab,
-  .plan-open .maplibregl-ctrl-bottom-right {
-    right: 25.5rem;
-  }
-}
-.mapfab,
-.layersfab,
-.plan-open .maplibregl-ctrl-bottom-right {
-  transition: right 200ms ease;
-}
-
 /* A field that floats over the map rather than sitting inside a panel */
 @utility field-bar {
   @apply field bg-panel/80 shadow-float backdrop-blur-xl;
+}
+
+/* See ScrollCue. Hidden unless the box scrolls: an inactive scroll timeline
+   leaves the animation without effect. Gone at the end of the scroll, where
+   nothing is left below. Sticky with a negative margin, so it adds no height */
+@keyframes scroll-cue {
+  0%,
+  90% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@utility scroll-cue {
+  @apply pointer-events-none sticky bottom-0 -mt-8 h-8 shrink-0 bg-linear-to-t from-panel to-transparent opacity-0;
+  animation: scroll-cue linear both;
+  animation-timeline: scroll(nearest);
 }
 
 /* On a touch pointer every button is a 44 px target, whatever its drawn
@@ -118,36 +139,13 @@ body {
   }
 }
 
-/* Below `sm` the cards over the map span its width and would cover the zoom
-   buttons, and a pinch zooms there anyway */
-@media (width < 40rem) {
-  .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group {
-    display: none;
-  }
-}
-
-/* maplibre's zoom buttons, dressed as the fabs they sit under: white on a
-   dark map otherwise. Specific enough to beat maplibre's own sheet, which loads
-   after this one */
-.maplibregl-map .maplibregl-ctrl-group:not(:empty) {
-  @apply overflow-hidden rounded-full bg-panel/80 shadow-float ring-1 ring-hair backdrop-blur-xl;
-}
-
-.maplibregl-map .maplibregl-ctrl-group button {
-  @apply size-10;
-}
-
-.maplibregl-map .maplibregl-ctrl-group button + button {
-  border-top-color: var(--color-hair);
-}
-
-/* The icons are dark-grey SVGs baked into maplibre's sheet */
-.maplibregl-map .maplibregl-ctrl-group .maplibregl-ctrl-icon,
+/* The (i) is a dark-grey SVG baked into maplibre's sheet. Specific enough to
+   beat that sheet, which loads after this one */
 .maplibregl-map .maplibregl-ctrl-attrib-button {
   filter: invert(1);
 }
 
-/* The attribution, dressed as the zoom buttons are: a white pill otherwise */
+/* The attribution, dressed as the map's buttons are: a white pill otherwise */
 .maplibregl-map .maplibregl-ctrl.maplibregl-ctrl-attrib {
   @apply bg-panel/80 text-slate-400 ring-1 ring-hair backdrop-blur-xl;
 }
@@ -176,6 +174,6 @@ body {
 .no-blur * {
   backdrop-filter: none !important;
 }
-.no-blur :is(.panel, .bar, .fab, .field-bar, .maplibregl-ctrl-group, .maplibregl-ctrl-attrib) {
+.no-blur :is(.panel, .bar, .fab, .field-bar, .maplibregl-ctrl-attrib) {
   background-color: var(--color-panel) !important;
 }

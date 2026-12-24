@@ -17,6 +17,9 @@ class JourneyLayer extends StatelessWidget {
     required this.catalog,
     required this.theme,
     required this.places,
+    this.pins = const [],
+    this.walking = false,
+    this.here,
   });
 
   final Journey journey;
@@ -27,6 +30,17 @@ class JourneyLayer extends StatelessWidget {
   /// is lifted above it, clear of the name.
   final List<Place> places;
 
+  /// Pinned stops, ringed on the map over this layer: a pill on one is lifted
+  /// above the ring, which hid its time.
+  final List<int> pins;
+
+  /// Its first leg is a walk under way, drawn from where I am.
+  final bool walking;
+
+  /// Where the rider stands: a pill on that spot is lifted clear of the
+  /// dot, as one on a saved place is, so own position stays visible
+  final LatLng? here;
+
   @override
   Widget build(BuildContext context) {
     final ink = Palette.of(theme.dark);
@@ -35,8 +49,11 @@ class JourneyLayer extends StatelessWidget {
         if (leg.pts.length > 1) leg,
     ];
     final tags = [
-      for (final tag in journeyTags(legs)) _Tag(tag.point, tag.text),
+      for (final tag in journeyTags(legs, walking: walking))
+        _Tag(tag.point, tag.text),
     ];
+    // A marker is sized before its pill is laid out: it grows with the text
+    final scale = MediaQuery.textScalerOf(context).scale(_pillFont) / _pillFont;
     return Stack(
       children: [
         PolylineLayer(
@@ -61,7 +78,15 @@ class JourneyLayer extends StatelessWidget {
         MarkerLayer(
           markers: [
             for (final c in _clusters(tags))
-              _stack(c, ink, lifted: _onPlace(c.first.point)),
+              _stack(
+                c,
+                ink,
+                scale: scale,
+                lifted:
+                    _onPlace(c.first.point) ||
+                    _onPin(c.first.point) ||
+                    _atHere(c.first.point),
+              ),
           ],
         ),
       ],
@@ -71,6 +96,19 @@ class JourneyLayer extends StatelessWidget {
   bool _onPlace(LatLng point) {
     const near = Distance();
     return places.any((place) => near(place.at, point) < sameStopM);
+  }
+
+  bool _onPin(LatLng point) {
+    const near = Distance();
+    return pins.any((i) {
+      final s = catalog.stops[i];
+      return near(LatLng(s.lat, s.lon), point) < sameStopM;
+    });
+  }
+
+  bool _atHere(LatLng point) {
+    final here = this.here;
+    return here != null && const Distance()(here, point) < sameStopM;
   }
 
   Color _colour(Leg leg, Palette ink) {
@@ -113,13 +151,22 @@ List<List<_Tag>> _clusters(List<_Tag> tags) {
 /// which is drawn level with the place's dot.
 const _lift = 10.0;
 
-/// Centred on its point, or [lifted] to stand above it.
-Marker _stack(List<_Tag> tags, Palette ink, {required bool lifted}) {
+/// A pill's text size, before the rider's text scale.
+const _pillFont = 11.0;
+
+/// Centred on its point, or [lifted] to stand above it. Each pill is ~90x22
+/// times the text [scale].
+Marker _stack(
+  List<_Tag> tags,
+  Palette ink, {
+  required double scale,
+  required bool lifted,
+}) {
   final gap = lifted ? _lift : 0.0;
   return Marker(
     point: tags.first.point,
-    width: 96,
-    height: 22.0 * tags.length + 2.0 * (tags.length - 1) + gap,
+    width: 96 * scale,
+    height: 22.0 * scale * tags.length + 2.0 * (tags.length - 1) + gap,
     alignment: lifted ? Alignment.topCenter : Alignment.center,
     child: Padding(
       padding: EdgeInsets.only(bottom: gap),
@@ -152,7 +199,7 @@ Widget _pill(_Tag tag, Palette ink) => DecoratedBox(
       softWrap: false,
       style: TextStyle(
         color: ink.edge,
-        fontSize: 11,
+        fontSize: _pillFont,
         fontWeight: FontWeight.bold,
       ),
     ),

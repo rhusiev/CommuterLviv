@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, listEquals, TargetPlatform;
 import 'package:flutter/material.dart' hide Theme;
@@ -18,7 +19,8 @@ import 'api.dart';
 import 'eta.dart' show clockTime;
 import 'basemap_style.dart';
 import 'follow.dart' show Catch, CatchKind, Progress, Stage, StageKind;
-import 'legs.dart' show LivePlan, betterPlan, liveRows, samePlan, underWay;
+import 'legs.dart'
+    show LivePlan, betterPlan, liveJourney, liveRows, samePlan, underWay;
 import 'offline.dart' show OfflineStore, ensureOfflineBundle;
 import 'plan/local.dart';
 import 'planner.dart';
@@ -30,9 +32,10 @@ import 'hold_sheet.dart';
 import 'here.dart';
 import 'lines.dart';
 import 'lines_tab.dart';
+import 'leave.dart' show daysAhead;
 import 'journey_panel.dart';
 import 'live.dart';
-import 'map_controls.dart' show nearZoom;
+import 'map_controls.dart' show mapControlsHeight, nearZoom;
 import 'snapshot.dart' show decodeSnapshot;
 import 'map_pack.dart';
 import 'map_tab.dart';
@@ -48,14 +51,18 @@ import 'sheets.dart';
 import 'stop_card.dart';
 import 'stop_search.dart';
 import 'theme.dart';
+import 'toast.dart';
 import 'tracking.dart';
 import 'vehicle_card.dart';
 import 'vehicle_layer.dart' show badgeRadius, pickableStops;
-import 'walk_speed.dart';
 import 'strings.dart';
 
 /// How far a tap may land from a stop and still count.
 const _hitRadius = 22.0;
+
+/// The least a stop card is given on a short screen: its name, its actions and
+/// a row of what is due
+const _cardMinHeight = 200.0;
 
 /// The share of the screen the planner or an open line's panel may grow to,
 /// the map keeping the rest.
@@ -185,6 +192,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// The stops no route on the map calls at, drawn faint from close in.
   List<int> _faint = const [];
   List<int> _pins = const [];
+
+  /// The pins as saved from here on: an open stop card, which this screen
+  /// cannot rebuild, follows a pin undone from its toast by it
+  final _pinsShown = ValueNotifier<List<int>>(const []);
   int? _stop;
 
   /// Map, Lines, Journey, Mine
@@ -291,9 +302,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool get _plannerOverButtons => _planning && !_folded && _picking == null;
 
   /// A panel lies over the map buttons: the open planner, or an open line once
-  /// its stops are listed
+  /// its stops are listed. Folded, either leaves the buttons' column free
   bool get _buttonsCovered =>
-      _plannerOverButtons || (_lineOpen && _ways.isNotEmpty);
+      _plannerOverButtons ||
+      _tab == _mineTab ||
+      _linesBrowsed ||
+      (_lineOpen && _ways.isNotEmpty && !_lineFolded);
+
+  /// The routes panel over the map: the Lines tab with no line open
+  bool get _linesBrowsed => _tab == _linesTab && !_lineOpen;
 
   /// One line, over the map, in place of the routes grid
   bool get _lineOpen => _tab == _linesTab && _route != null;
@@ -327,8 +344,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// What ends were called where they were chosen, for the planner to show
   final _named = <LatLng, String>{};
 
-  /// Which end is waiting on a fix that has been asked for but not arrived.
-  End? _wantHere;
+  /// Ends taken from a fix, by the fix's unix seconds: named in the language
+  /// shown when they are drawn, not the one they were taken in
+  final _hereAt = <LatLng, int>{};
+
+  /// Which end is waiting on a fix that has been asked for but not arrived,
+  /// and what that end held when it was asked: a fix landing after the end
+  /// was chosen another way must not overwrite it
+  (End, LatLng?)? _wantHere;
 
   late final Here _here = Here(onFirstFix: (at) => _moveMap(at, nearZoom));
   late final _tracking = Tracking(_map, _here, ready: () => _mapReady);
@@ -341,6 +364,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       return;
     }
     _map.move(at, zoom);
+  }
+
+  /// Opens the map around where the phone already knows it is, at the
+  /// opening zoom, where every stop is drawn. A camera that has moved since,
+  /// by a hand or by a card, is left where it is.
+  Future<void> _openNearHere() async {
+    final at = await _here.known();
+    if (at == null || !mounted) return;
+    final moved = _mapReady
+        ? _map.camera.center != lviv || _map.camera.zoom != startZoom
+        : _pendingMove != null || _pendingFrame != null;
+    if (!moved) _moveMap(at, startZoom);
   }
 
   void _onMapReady() {
@@ -368,6 +403,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _loadStyle();
     if (_allLines) unawaited(_geometry());
     _here.addListener(_fixArrived);
+    unawaited(_openNearHere());
     _refresher.start();
   }
 
@@ -695,16 +731,60 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ? _journey
       : _underWay(_following);
 
+  /// Whether what the map draws starts with a walk under way.
+  bool get _walkingNow {
+    final reached = _reached;
+    return !_lineOpen &&
+        !_planning &&
+        _here.fix != null &&
+        reached != null &&
+        reached.$1 == _following &&
+        reached.$2.stage.kind == StageKind.walk &&
+        !reached.$2.astray;
+  }
+
+  /// The journey followed with its times made live, as the follow card reads
+  /// them: its option in the planner says the same wait
+  Journey? get _followingLive {
+    final following = _following;
+    final reached = _reached;
+    if (following == null || reached == null || reached.$1 != following) {
+      return following;
+    }
+    final progress = _progressNow ?? reached.$2;
+    return liveJourney(
+      following,
+      LivePlan(
+        now: clock.now().millisecondsSinceEpoch ~/ 1000,
+        stage: progress.stage,
+        left: progress.left,
+        arrivals: _live?.arrivals ?? const <int, List<Arrival>>{},
+      ),
+    );
+  }
+
   /// What is left of the journey followed, a walk under way drawn from where
-  /// I am.
+  /// I am. Its times are the live ones the follow steps list, made from the
+  /// same arrivals and the latest progress: the map's pills must not tell
+  /// a different ride time than the card under them.
   Journey? _underWay(Journey? following) {
     final reached = _reached;
     final here = _here.fix;
     if (following == null || reached == null || here == null) return following;
     if (reached.$1 != following) return following;
-    return underWay(
+    final progress = _progressNow ?? reached.$2;
+    final live = liveJourney(
       following,
-      reached.$2,
+      LivePlan(
+        now: clock.now().millisecondsSinceEpoch ~/ 1000,
+        stage: progress.stage,
+        left: progress.left,
+        arrivals: _live?.arrivals ?? const <int, List<Arrival>>{},
+      ),
+    );
+    return underWay(
+      live,
+      progress,
       here.point,
       here.t ~/ Duration.millisecondsPerSecond,
     );
@@ -739,6 +819,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       (p) => p.name.trim() == name.trim() && !p.isAt(at),
     );
     if (replaces && !await _mayReplace()) return;
+    final was = _sets?.places ?? const <Place>[];
+    // Saved again where it stands changes nothing, and says nothing
+    final again = was.any((p) => p.name == name && p.isAt(at));
+    if (mounted && !again) {
+      showToast(
+        context,
+        _tab == _mineTab ? txt.savedPlace(name) : txt.savedPlaceIn(name),
+        action: txt.undo,
+        onAction: () => unawaited(_places(was)),
+      );
+    }
     await _places([..._withoutPlace(name), Place(name: name, at: at)]);
   }
 
@@ -921,7 +1012,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _follow(Journey journey) async {
+  /// Asked before following a journey planned for later, mid-sentence:
+  /// "This journey leaves tomorrow at 09:05"
+  String _followLaterTitle(int dep) {
+    final at = DateTime.fromMillisecondsSinceEpoch(dep * 1000);
+    return txt.followLaterTitle(
+      daysAhead(at, DateTime.now()),
+      txt.shortDay(at),
+      clockTime(dep),
+    );
+  }
+
+  /// km/h the followed journey is walked at: its own pace, else the usual
+  double get _followSpeed => _followed?.speed ?? widget.api.walkSpeed;
+
+  Future<void> _follow(Journey journey, double speed, bool timetable) async {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     if (journey.dep - now > 7200) {
       // A journey starting hours from now would start walking today and
@@ -929,7 +1034,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final yes = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text(txt.followLaterTitle),
+          title: Text(_followLaterTitle(journey.dep)),
           content: Text(txt.followLaterBody),
           actions: [
             TextButton(
@@ -949,6 +1054,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       journey: journey,
       to: _to!,
       tag: widget.api.catalogTag ?? '',
+      speed: speed == widget.api.walkSpeed ? null : speed,
+      timetable: timetable == widget.api.useTimetable ? null : timetable,
     );
     unawaited(widget.api.setFollowed(jsonEncode(followed)));
     _forgetCaught();
@@ -976,6 +1083,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       journey: next,
       to: followed.to,
       tag: widget.api.catalogTag ?? '',
+      speed: followed.speed,
+      timetable: followed.timetable,
     );
     unawaited(widget.api.setFollowed(jsonEncode(updated)));
     _forgetCaught();
@@ -1039,9 +1148,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         aboard: veh == null
             ? null
             : Aboard(veh, followed.journey.legs[stage.leg].route),
-        speed: widget.api.walkSpeed,
+        speed: _followSpeed,
         hurry: widget.api.hurrySpeed,
-        timetable: widget.api.useTimetable,
+        timetable: followed.timetable ?? widget.api.useTimetable,
       );
     } on Object {
       return;
@@ -1074,7 +1183,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _refollow(next, followed);
   }
 
+  /// Ends following at once. Ended on the way, a toast says so with an Undo
+  /// that follows the same journey again from where it was: a confirm
+  /// before it was one more tap, and a stray tap lost the follow. Arrived,
+  /// it is done
   void _endFollow() {
+    final ended = _followed;
+    final arrived = _progressNow?.stage.kind == StageKind.arrived;
+    if (ended != null && !arrived && mounted) {
+      showToast(
+        context,
+        txt.followEnded,
+        action: txt.undo,
+        onAction: () {
+          if (_followed != null || !mounted) return;
+          unawaited(widget.api.setFollowed(jsonEncode(ended)));
+          setState(() => _followed = ended);
+          _push();
+          unawaited(_here.start(gpsOnly: widget.api.gpsOnly));
+          _tracking.start();
+        },
+      );
+    }
     _forgetCaught();
     setState(() {
       _followed = null;
@@ -1220,9 +1350,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _push();
   }
 
+  /// Pins or unpins [stop]; a pin says where the stop went, with its undo
   Future<void> _pin(int stop) {
     final pins = [..._pins];
-    pins.contains(stop) ? pins.remove(stop) : pins.add(stop);
+    final on = !pins.contains(stop);
+    on ? pins.add(stop) : pins.remove(stop);
+    final catalog = _catalog;
+    if (on && catalog != null && mounted) {
+      final name = catalog.stopName(stop);
+      showToast(
+        context,
+        // The Mine tab shows where it went
+        _tab == _mineTab ? txt.pinnedStop(name) : txt.pinnedIn(name),
+        action: txt.undo,
+        onAction: () {
+          if (_pins.contains(stop)) {
+            unawaited(_savePins([..._pins]..remove(stop)));
+          }
+        },
+      );
+    }
     return _savePins(pins);
   }
 
@@ -1230,6 +1377,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final catalog = _catalog;
     if (catalog == null) return;
     setState(() => _pins = pins);
+    _pinsShown.value = pins;
     _watch();
     try {
       final ids = [for (final i in pins) catalog.stops[i].id];
@@ -1308,27 +1456,55 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Opens [stop]'s card over the foot of the map, as the web's: no scrim, the
+  /// tab bar and the map's buttons stay in reach.
+  /// The card is the map tab's, so a stop opened from another tab's list
+  /// goes to the map, as the web's `showStop`.
   void _openStop(int stop, {bool fly = false}) {
+    if (_tab != _mapTab) _pickTab(_mapTab);
     setState(() => _stop = stop);
     _watch();
     if (fly) {
       final s = _catalog!.stops[stop];
       _fly(LatLng(s.lat, s.lon));
     }
-    showFloatingSheet<void>(
-      context,
-      (_) => StopCard(
-        catalog: _catalog!,
-        live: _live!,
+  }
+
+  void _closeStop() {
+    if (_stop == null) return;
+    setState(() => _stop = null);
+    _watch();
+  }
+
+  Widget? _stopCard(Catalog catalog, Live live) {
+    final stop = _stop;
+    if (stop == null || _tab != _mapTab) return null;
+    final s = catalog.stops[stop];
+    // Below the map's buttons, which stand at the middle right, so Zoom out
+    // stays clear; what does not fit scrolls under the card's name. A short
+    // screen leaves the card a minimum and lets it cover them
+    final room =
+        MediaQuery.sizeOf(context).height / 2 -
+        mapControlsHeight / 2 -
+        floatingGap -
+        floatingBottom(context);
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: math.max(room, _cardMinHeight)),
+      child: StopCard(
+        // Another stop is another card, not this one's pin kept
+        key: ValueKey(stop),
+        catalog: catalog,
+        live: live,
         stop: stop,
         lowFloor: _lowFloor,
         pinned: _pins.contains(stop),
+        pins: _pinsShown,
         watching: _routes,
         onPin: () => _pin(stop),
+        onClose: _closeStop,
         onFromHere: () {
-          Navigator.pop(context);
-          final s = _catalog!.stops[stop];
           setState(() {
+            _stop = null;
             _from = LatLng(s.lat, s.lon);
             _aboard = null;
             _tab = _journeyTab;
@@ -1337,9 +1513,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _push();
         },
         onToHere: () {
-          Navigator.pop(context);
-          final s = _catalog!.stops[stop];
           setState(() {
+            _stop = null;
             _to = LatLng(s.lat, s.lon);
             _tab = _journeyTab;
           });
@@ -1348,15 +1523,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         },
         onRoute: _toggleRoute,
         onLine: (route) {
-          Navigator.pop(context);
+          _closeStop();
           _openRoute(route);
         },
       ),
-    ).whenComplete(() {
-      if (!mounted) return;
-      setState(() => _stop = null);
-      _watch();
-    });
+    );
   }
 
   void _tap(LatLng point) {
@@ -1398,7 +1569,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     var best = -1;
     var closest = _hitRadius * _hitRadius;
-    for (final i in pickableStops(camera.zoom, _drawn, _faint)) {
+    for (final i in pickableStops(
+      camera.zoom,
+      _drawn,
+      _faint,
+      always: _lineOpen,
+    )) {
       final s = catalog.stops[i];
       final d = (camera.latLngToScreenOffset(LatLng(s.lat, s.lon)) - at)
           .distanceSquared;
@@ -1407,7 +1583,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         closest = d;
       }
     }
-    if (best < 0) return;
+    // A tap on the map away from any stop closes the card, as on the web
+    if (best < 0) return _closeStop();
     tick();
     _openStop(best);
   }
@@ -1438,7 +1615,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           setState(() {
             _aboard = from;
             _from = null;
-            if (_wantHere == End.from) _wantHere = null;
+            if (_wantHere?.$1 == End.from) _wantHere = null;
           });
           unawaited(widget.api.setPlannerEnds(_from, _to));
           _pickTab(2);
@@ -1459,7 +1636,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     setState(() {
       if (at == null) {
-        _wantHere = which;
+        _wantHere = (which, which == End.from ? _from : _to);
       } else {
         _atHere(which, at);
       }
@@ -1467,11 +1644,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _fixArrived() {
-    final which = _wantHere;
+    final want = _wantHere;
     final at = _here.fix?.point;
-    if (which == null || at == null) return;
+    if (want == null || at == null) return;
+    final (which, held) = want;
     setState(() {
-      _atHere(which, at);
+      // Chosen since in another way - a stop, a place, a swap - it stays
+      if ((which == End.from ? _from : _to) == held) _atHere(which, at);
       _wantHere = null;
     });
   }
@@ -1480,7 +1659,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// where it was taken, and "where I am" read as if it moved along.
   void _atHere(End which, LatLng at) {
     final t = _here.fix?.t ?? DateTime.now().millisecondsSinceEpoch;
-    _named[at] = txt.hereAt(clockTime(t ~/ Duration.millisecondsPerSecond));
+    _hereAt[at] = t ~/ Duration.millisecondsPerSecond;
     _at(which, at);
   }
 
@@ -1498,9 +1677,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _search({LatLng? around}) async {
     final catalog = _catalog;
     if (catalog == null) return;
-    final hit = await showSearch<Hit?>(
-      context: context,
-      delegate: StopSearch(
+    final hit = await searchStops(
+      context,
+      StopSearch(
         api: widget.api,
         catalog: catalog,
         places: _sets?.places ?? const [],
@@ -1629,9 +1808,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _openAccount() => showFloatingSheet<void>(
     context,
     (sheet) => AccountSheet(
+      api: widget.api,
       server: widget.api.base,
-      speed: widget.api.walkSpeed,
-      hurry: widget.api.hurrySpeed,
       followAway: _followAway,
       onFollowAway: (on) {
         setState(() => _followAway = on);
@@ -1672,17 +1850,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       onDownloadMap: () {
         Navigator.pop(sheet);
         unawaited(_downloadPack());
-      },
-      onLanguage: () {
-        Navigator.pop(sheet);
-        showFloatingSheet<void>(context, (_) => LanguageSheet(api: widget.api));
-      },
-      onSpeed: () {
-        Navigator.pop(sheet);
-        showFloatingSheet<void>(
-          context,
-          (_) => WalkSpeedSheet(api: widget.api),
-        );
       },
       onServer: () async {
         Navigator.pop(sheet);
@@ -1784,6 +1951,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final catalog = _catalog;
     final live = _live;
+    // The tab bar steps aside for the keyboard, as a tab is no use mid-word
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     if (_error != null) {
       return _Failed(
         text: _error!,
@@ -1820,66 +1989,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: Scaffold(
             body: Stack(
               children: [
-                IndexedStack(
-                  index: switch (_tab) {
-                    _mineTab => 2,
-                    _linesTab when !_lineOpen => 1,
-                    _ => 0,
-                  },
-                  children: [
-                    _mapPage(catalog, live),
-                    _linesPage(catalog),
-                    MineTab(
-                      catalog: catalog,
-                      live: live,
-                      pins: _pins,
-                      onPins: _savePins,
-                      onStop: (stop) {
-                        setState(_uncover);
-                        _openStop(stop, fly: true);
-                      },
-                      watching: _routes,
-                      onWatch: _toggleRoute,
-                      onLine: _openRoute,
-                      places: _sets?.places ?? const [],
-                      onPlaces: _places,
-                      onPlace: (place) => _openPlace(place.name, place.at),
-                      sets: _sets,
-                      onActivate: _activateSet,
-                      onRename: (set, name) => _changeSets(
-                        () => widget.api.updateSet(set.id, name, set.routes),
-                      ),
-                      onDelete: (set) =>
-                          _changeSets(() => widget.api.deleteSet(set.id)),
-                      username: widget.username,
-                      onAccount: _openAccount,
-                    ),
-                  ],
-                ),
-                if (_planning) _planner(catalog),
+                _mapPage(catalog, live),
+                _planner(catalog),
+                _linesPanel(catalog),
+                _minePanel(catalog, live),
                 if (_lineOpen) _line(catalog, live),
-                Positioned(
-                  left: floatingGap,
-                  right: floatingGap,
-                  top: MediaQuery.paddingOf(context).top + floatingGap,
-                  child: _TopBar(
-                    onLayers: _openLayers,
-                    layered: _allLines || _traffic,
+                if (!typing)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: MediaQuery.paddingOf(context).bottom + floatingGap,
+                    child: Center(
+                      child: _Tabs(
+                        selected: _tab,
+                        // The tab already open goes back to its list, as a
+                        // phone's tabs do
+                        onPick: (i) => i == _tab && _lineOpen
+                            ? _closeRoute()
+                            : _pickTab(i),
+                      ),
+                    ),
                   ),
-                ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: MediaQuery.paddingOf(context).bottom + floatingGap,
-                  child: Center(
-                    child: _Tabs(selected: _tab, onPick: _pickTab),
-                  ),
-                ),
                 if (_tab == _mapTab &&
                     _stop == null &&
                     _place == null &&
                     _following == null &&
-                    _route == null &&
                     _vehicleTracking.veh == null)
                   Positioned(
                     left: floatingGap,
@@ -1937,26 +2071,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       live: live,
       stops: _drawn,
       faint: _faint,
+      stopsAlways: _lineOpen,
       selected: _stop,
       theme: _theme,
       here: _here,
       onLocate: _following != null ? _tracking.start : null,
-      card: _followCard(catalog, live),
+      onLayers: _openLayers,
+      layered: _allLines || _traffic,
+      card: _stopCard(catalog, live) ?? _followCard(catalog, live),
       covered: _buttonsCovered,
       searchPill:
           _tab == _mapTab &&
           _stop == null &&
           _place == null &&
           _following == null &&
-          _route == null &&
           _vehicleTracking.veh == null,
-      empty: _shown.isEmpty && _place == null && _following == null,
+      // A note about the map, so on its tab only: under a panel it was a
+      // target nobody could see
+      empty:
+          _tab == _mapTab &&
+          _shown.isEmpty &&
+          _place == null &&
+          _following == null,
       marks: [
         if (_planning && _from != null) (at: _from!, label: 'A'),
         if (_planning && _to != null) (at: _to!, label: 'B'),
         if (_place != null && !_planning) (at: _place!, label: _placeMark),
       ],
       journey: _onMap,
+      walking: _walkingNow,
+      journeyNow: _following != null && !_planning && !_lineOpen
+          ? () => _onMap
+          : null,
       lowFloor: _lowFloor,
       pins: _pins,
       places: _sets?.places ?? const [],
@@ -1981,7 +2127,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 journey: _following!,
                 live: live,
                 here: _here,
-                walkSpeed: widget.api.walkSpeed,
+                walkSpeed: _followSpeed,
                 hurrySpeed: widget.api.hurrySpeed,
                 stage: _followed!.stage,
                 away: _followAway,
@@ -2026,50 +2172,78 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * _panelShare,
         ),
-        child: JourneyPanel(
-          key: _plannerKey,
-          api: widget.api,
-          planner: _finder,
-          catalog: catalog,
-          from: _from,
-          aboard: _aboard,
-          to: _to,
-          picking: _picking,
-          onPick: (which) => setState(() => _picking = which),
-          folded: _folded,
-          onFold: (folded) => setState(() => _folded = folded),
-          onSwap: () {
-            setState(() {
-              if (_aboard != null) return;
-              final was = _from;
-              _from = _to;
-              _to = was;
-            });
-            unawaited(widget.api.setPlannerEnds(_from, _to));
-          },
-          onHere: _hereFor,
-          onStop: (stop) => _openStop(stop, fly: true),
-          onLine: _openRoute,
-          places: _sets?.places ?? const [],
-          pinned: _pins,
-          onPinStop: (i) => unawaited(_pin(i)),
-          named: _named,
-          onPlace: (end, at) => setState(() => _at(end, at)),
-          onSave: _savePlace,
-          onShow: (journey) {
-            setState(() => _journey = journey);
-            if (journey != null) {
-              _frameAbove(
-                _plannerKey,
-                journey.extent(catalog),
-                isWanted: () => _journey == journey,
-              );
-            }
-            _push();
-          },
-          onFollow: _follow,
-          ask: _ask,
-          onAsked: () => setState(() => _ask = false),
+        // Kept while another tab is up, so what it found, the option open and
+        // the pace chosen are there when the Journey tab is back
+        child: Visibility(
+          visible: _planning,
+          maintainState: true,
+          child: ExcludeFocus(
+            excluding: !_planning,
+            child: JourneyPanel(
+              key: _plannerKey,
+              here: _here,
+              inSight: _planning,
+              following: _following,
+              followingLive: _followingLive,
+              api: widget.api,
+              planner: _finder,
+              catalog: catalog,
+              from: _from,
+              aboard: _aboard,
+              to: _to,
+              picking: _picking,
+              onPick: (which) => setState(() => _picking = which),
+              folded: _folded,
+              onFold: (folded) => setState(() => _folded = folded),
+              onSwap: () {
+                setState(() {
+                  if (_aboard != null) return;
+                  final was = _from;
+                  _from = _to;
+                  _to = was;
+                });
+                unawaited(widget.api.setPlannerEnds(_from, _to));
+              },
+              onHere: _hereFor,
+              onStop: (stop) => _openStop(stop, fly: true),
+              onLine: _openRoute,
+              places: _sets?.places ?? const [],
+              pinned: _pins,
+              onPinStop: (i) => unawaited(_pin(i)),
+              named: {
+                ..._named,
+                for (final MapEntry(key: at, value: t) in _hereAt.entries)
+                  at: txt.hereAt(clockTime(t)),
+              },
+              onPlace: (end, at) => setState(() => _at(end, at)),
+              onSave: _savePlace,
+              onShow: (journey) {
+                setState(() => _journey = journey);
+                // A search landing while another tab is up must not move its map
+                if (journey != null && _planning) {
+                  _frameAbove(
+                    _plannerKey,
+                    journey.extent(catalog),
+                    isWanted: () => _journey == journey,
+                  );
+                }
+                _push();
+              },
+              onFound: (options) {
+                // A search landing while another tab is up must not move its
+                // map; one picked meanwhile is framed on its own
+                if (!_planning) return;
+                _frameAbove(_plannerKey, [
+                  for (final o in options) ...o.extent(catalog),
+                  ?_from,
+                  ?_to,
+                ], isWanted: () => _journey == null && _planning);
+              },
+              onFollow: _follow,
+              ask: _ask,
+              onAsked: () => setState(() => _ask = false),
+            ),
+          ),
         ),
       ),
     );
@@ -2083,12 +2257,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _push();
   }
 
-  /// Drops what the planner held for the map
+  /// Drops what the planner held for the map. The option picked stays with the
+  /// panel's results: the map draws it only while planning
   void _leavePlanner() {
     _aboard = null;
     _picking = null;
     _folded = false;
-    _journey = null;
   }
 
   /// Back to the map from a page that hides it; the planner and an open line
@@ -2096,6 +2270,83 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _uncover() {
     if (_covered) _tab = _mapTab;
   }
+
+  /// The routes, in a panel over the map as the planner's is, across the
+  /// width and up from the tab bar. Kept while another tab is up, so its
+  /// filters are there when the Lines tab is back
+  Widget _linesPanel(Catalog catalog) => Positioned(
+    left: floatingGap,
+    right: floatingGap,
+    bottom: floatingBottom(context),
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * _panelShare,
+      ),
+      child: Visibility(
+        visible: _linesBrowsed,
+        maintainState: true,
+        child: ExcludeFocus(
+          excluding: !_linesBrowsed,
+          child: _linesPage(catalog),
+        ),
+      ),
+    ),
+  );
+
+  /// The Mine tab, a panel over the map as the Lines tab's and the web's,
+  /// kept while another tab is up so its section is there when Mine is back
+  Widget _minePanel(Catalog catalog, Live live) => Positioned(
+    left: floatingGap,
+    right: floatingGap,
+    bottom: floatingBottom(context),
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * _panelShare,
+      ),
+      child: Visibility(
+        visible: _tab == _mineTab,
+        maintainState: true,
+        child: ExcludeFocus(
+          excluding: _tab != _mineTab,
+          child: MineTab(
+            catalog: catalog,
+            live: live,
+            pins: _pins,
+            onPins: _savePins,
+            onStop: (stop) {
+              setState(_uncover);
+              _openStop(stop, fly: true);
+            },
+            watching: _routes,
+            onWatch: _toggleRoute,
+            onLine: _openRoute,
+            places: _sets?.places ?? const [],
+            onPlaces: _places,
+            onPlace: (place) => _openPlace(place.name, place.at),
+            sets: _sets,
+            onActivate: _activateSet,
+            onRename: (set, name) => _changeSets(
+              () => _local
+                  ? widget.api.updateLocalSet(
+                      set.id,
+                      name,
+                      set.routes,
+                      user: widget.username,
+                    )
+                  : widget.api.updateSet(set.id, name, set.routes),
+            ),
+            onDelete: (set) => _changeSets(
+              () => _local
+                  ? widget.api.deleteLocalSet(set.id, user: widget.username)
+                  : widget.api.deleteSet(set.id),
+            ),
+            username: widget.username,
+            onAccount: _openAccount,
+          ),
+        ),
+      ),
+    ),
+  );
 
   Widget _linesPage(Catalog catalog) => LinesTab(
     api: widget.api,
@@ -2114,7 +2365,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _line(Catalog catalog, Live live) => Positioned(
     left: floatingGap,
-    right: floatingGap,
+    // Folded, the map buttons keep their column beside it, as beside the
+    // folded planner
+    right: _lineFolded
+        ? floatingGap * 2 + kMinInteractiveDimension
+        : floatingGap,
     top: floatingTop(context),
     bottom: floatingBottom(context),
     child: Align(
@@ -2142,65 +2397,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
       ),
     ),
-  );
-}
-
-/// A search pill and the layers button, floating over the map and clear of
-/// the status bar.
-///
-/// Only what changes the map sits on it. Which routes are tracked is the Lines
-/// tab's, and what is kept and how the app is set up the Mine tab's, so nothing
-/// that signs you out sits loose on the map.
-class _TopBar extends StatelessWidget {
-  const _TopBar({required this.onLayers, required this.layered});
-
-  final VoidCallback onLayers;
-
-  /// Whether anything inside the layers sheet is on, which is the only sign the
-  /// map gives that the sheet is holding something.
-  final bool layered;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      // Who this is, on the first screen: a name and a line of purpose in a
-      // pill of the same chrome as the search pill under it, bounded so the
-      // tagline ellipsizes instead of pushing the layers button off
-      Expanded(
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: Floating(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'CommuterLviv',
-                    style: material.Theme.of(context).textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      txt.tagline,
-                      overflow: TextOverflow.ellipsis,
-                      style: material.Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: Colors.white70),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-      RoundButton(
-        tooltip: txt.layers,
-        onPressed: onLayers,
-        child: Icon(Icons.layers_outlined, color: layered ? accent : null),
-      ),
-    ],
   );
 }
 
@@ -2259,23 +2455,35 @@ class _Tabs extends StatelessWidget {
         height: tabBarHeight,
         // All four keep their labels, at a tighter padding: an icon line of
         // bare glyphs leaves a first-time rider guessing which is which
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          // Stretch: a fill only as tall as its label reads as a highlight
-          // rather than a button
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final (i, (icon, label)) in tabs.indexed)
-              Expanded(
-                child: _Tab(
-                  icon: icon,
-                  label: label,
-                  bare: false,
-                  on: i == selected,
-                  onTap: () => onPick(i),
-                ),
-              ),
-          ],
+        child: LayoutBuilder(
+          builder: (context, room) {
+            // A label too wide beside its icon, at the rider's text size,
+            // goes under it on every tab, so the four stay alike
+            final stacked = tabs.any(
+              (tab) =>
+                  _Tab.besideWidth(context, tab.$2) >
+                  room.maxWidth / tabs.length,
+            );
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              // Stretch: a fill only as tall as its label reads as a highlight
+              // rather than a button
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, (icon, label)) in tabs.indexed)
+                  Expanded(
+                    child: _Tab(
+                      icon: icon,
+                      label: label,
+                      bare: false,
+                      stacked: stacked,
+                      on: i == selected,
+                      onTap: () => onPick(i),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -2289,6 +2497,7 @@ class _Tab extends StatelessWidget {
     required this.on,
     required this.onTap,
     this.bare = false,
+    this.stacked = false,
   });
 
   final IconData icon;
@@ -2296,46 +2505,77 @@ class _Tab extends StatelessWidget {
 
   /// Shows the label only as a tooltip.
   final bool bare;
+
+  /// Puts the label under the icon rather than beside it.
+  final bool stacked;
   final bool on;
   final VoidCallback onTap;
 
+  /// One weight either way: a heavier label is wider and would shift the
+  /// other tabs.
+  static const _labelStyle = TextStyle(fontWeight: FontWeight.w600);
+
+  /// The width a tab needs for [label] beside its icon: the 4 px inset and
+  /// 6 px padding each side, the icon, its gap and the label as drawn.
+  static double besideWidth(BuildContext context, String label) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: DefaultTextStyle.of(context).style.merge(_labelStyle),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return 2 * 4 + 2 * 6 + 18 + 4 + width;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final colour = on ? accent : Colors.white70;
+    final text = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: _labelStyle.copyWith(color: colour),
+    );
+    final glyph = Icon(icon, size: 18, color: colour);
+    // The highlight fills the whole tab, a 4 px inset from its neighbours and
+    // the bar's edge: one the size of its label is too small to find
     final tab = InkWell(
       onTap: onTap,
-      child: Align(
-        alignment: Alignment.center,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 5),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: on ? accent.withValues(alpha: 0.15) : null,
-              borderRadius: BorderRadius.circular(tabBarHeight),
-            ),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: on ? accent.withValues(alpha: 0.18) : null,
+            borderRadius: BorderRadius.circular(tabBarHeight),
+          ),
+          child: Center(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 18, color: on ? accent : Colors.white70),
-                  if (!bare) ...[
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        label,
-                        overflow: TextOverflow.ellipsis,
-                        // One weight either way: a heavier label is wider and would
-                        // shift the other tabs
-                        style: TextStyle(
-                          color: on ? accent : Colors.white70,
-                          fontWeight: FontWeight.w600,
-                        ),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: bare
+                  ? glyph
+                  : stacked
+                  // Shrunk only past what the bar's height holds
+                  ? FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [glyph, text],
                       ),
+                    )
+                  : Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        glyph,
+                        const SizedBox(width: 4),
+                        Flexible(child: text),
+                      ],
                     ),
-                  ],
-                ],
-              ),
             ),
           ),
         ),

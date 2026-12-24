@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:commuterlviv/src/map_tab.dart' show startZoom;
 import 'package:commuterlviv/src/vehicle_layer.dart';
 
 void main() {
@@ -15,4 +16,14 @@ void main() {
       expect(pickableStops(allStopsZoom, watched, faint), [3, 7]);
     },
   );
+
+  test('the map opens close enough that every stop is drawn and tapped', () {
+    expect(pickableStops(startZoom, const [], const [7]), [7]);
+  });
+
+  test("an open line's stops can be tapped at the zoom it is framed at", () {
+    expect(pickableStops(stopsZoom - 2, const [3], const [7], always: true), [
+      3,
+    ]);
+  });
 }

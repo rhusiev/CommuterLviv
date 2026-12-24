@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:commuterlviv/src/map_theme.dart' show routeNumber;
 import 'package:commuterlviv/src/models.dart';
 import 'package:commuterlviv/src/route_badge.dart';
 import 'package:commuterlviv/src/route_chip.dart';
@@ -86,20 +87,41 @@ void main() {
     );
     expect(
       tester.getSemantics(find.byType(RouteBadge)).label,
-      contains(txt.lineOf('48')),
+      contains(txt.lineOf('bus', '48')),
     );
+
     semantics.dispose();
   });
 
   testWidgets('takes the width given and the height of a tap target', (
     tester,
   ) async {
-    await _pump(tester, width: 132);
+    await _pump(tester, width: 136);
 
-    expect(tester.getSize(find.byType(RouteChip)).width, 132);
+    expect(tester.getSize(find.byType(RouteChip)).width, 136);
     expect(
       tester.getSize(find.byType(RouteChip)).height,
       kMinInteractiveDimension,
+    );
+  });
+
+  testWidgets('its eye is a whole tap target wide', (tester) async {
+    await _pump(tester);
+
+    final eye = find.ancestor(
+      of: find.byIcon(Icons.visibility_off_outlined),
+      matching: find.byType(InkWell),
+    );
+    expect(tester.getSize(eye).width, kMinInteractiveDimension);
+  });
+
+  test('a route is named as a rider says it, without the city\'s letter', () {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    expect(txt.lineOf('bus', routeNumber('А48')), 'Bus 48');
+    expect(
+      txt.watchRoute('tram', routeNumber('Т07')),
+      'Watch Tram 7 on the map',
     );
   });
 }

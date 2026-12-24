@@ -11,7 +11,7 @@ import 'route_chip.dart';
 import 'strings.dart';
 import 'theme.dart' show accent;
 
-/// A route's chip with how long until it calls.
+/// A route's chip with how long until it calls, and until its [later] calls.
 class Due extends StatelessWidget {
   const Due({
     super.key,
@@ -21,10 +21,15 @@ class Due extends StatelessWidget {
     required this.onWatch,
     required this.onLine,
     this.lowFloor = false,
+    this.later = const [],
   });
 
   final TransitRoute route;
   final Arrival arrival;
+
+  /// The same route's next calls after [arrival], in order: one chip, and one
+  /// eye, a line, however many times it calls.
+  final List<Arrival> later;
 
   /// Mark a vehicle the feed calls low floor.
   final bool lowFloor;
@@ -46,14 +51,8 @@ class Due extends StatelessWidget {
           const Icon(Icons.schedule, size: 14),
           const SizedBox(width: 2),
         ],
-        Text(
-          countdown(arrival.t),
-          style: TextStyle(
-            fontStyle: arrival.planned ? FontStyle.italic : null,
-            // Amber, as an unsure ride is in the planner; [Doubts] says why
-            color: arrival.doubt == null ? null : doubtColour,
-          ),
-        ),
+        _time(arrival),
+        for (final a in later) ...[const Text(', '), _time(a)],
         if (lowFloor && arrival.lowFloor) ...[
           const SizedBox(width: 2),
           Icon(
@@ -67,6 +66,15 @@ class Due extends StatelessWidget {
     ),
   );
 }
+
+Widget _time(Arrival a) => Text(
+  countdown(a.t),
+  style: TextStyle(
+    fontStyle: a.planned ? FontStyle.italic : null,
+    // Amber, as an unsure ride is in the planner; [Doubts] says why
+    color: a.doubt == null ? null : doubtColour,
+  ),
+);
 
 /// The colour of a doubted time, and of the line saying why.
 final doubtColour = Colors.amber.shade300;

@@ -41,8 +41,12 @@ const STOPS: { stop: number; rows: ArrRow[] }[] = [
   },
   {
     stop: 11,
-    // silent
-    rows: [{ route: 3, veh: 7, off: 60, flags: 8 }],
+    rows: [
+      // silent
+      { route: 3, veh: 7, off: 60, flags: 8 },
+      // ends its trip here
+      { route: 5, veh: 9, off: 90, flags: 16 },
+    ],
   },
 ];
 
@@ -107,7 +111,10 @@ describe("decodeSnapshot", () => {
     expect(four.length).toBe(2);
     expect(four[0]).toEqual({ route: 3, veh: 7, t: EPOCH + 120, planned: true, low_floor: true });
     expect(four[1]).toEqual({ route: 5, veh: 9, t: EPOCH + 300, doubt: "stuck" });
-    expect(snap.arrivals.get(11)).toEqual([{ route: 3, veh: 7, t: EPOCH + 60, doubt: "silent" }]);
+    expect(snap.arrivals.get(11)).toEqual([
+      { route: 3, veh: 7, t: EPOCH + 60, doubt: "silent" },
+      { route: 5, veh: 9, t: EPOCH + 90, ends: true },
+    ]);
   });
 
   test("a body from a newer server is refused, not misread", () => {

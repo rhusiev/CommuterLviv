@@ -54,10 +54,12 @@ const JOURNEY: Journey = {
 /** The info glyph an explain chip carried */
 const INFO_GLYPH = "M12 11v5";
 
-const card = (shown: boolean, journey = JOURNEY) =>
+const card = (shown: boolean, journey = JOURNEY, followed = false, destination?: string) =>
   renderToStaticMarkup(
     <JourneyOption
       journey={journey}
+      destination={destination}
+      followed={followed}
       shown={shown}
       onShow={() => {}}
       onFollow={() => {}}
@@ -90,6 +92,13 @@ describe("JourneyOption", () => {
     expect(html).not.toContain("Work stop");
   });
 
+  test("once picked, leaves the strip of legs out, as its rows say them", () => {
+    const times = (html: string) => html.split(`title="${t.rideLeg(19)}"`).length - 1;
+
+    expect(times(card(false))).toBe(1);
+    expect(times(card(true))).toBe(1);
+  });
+
   test("a quiet ride is said in red and a timetable ride in amber", () => {
     const quiet = card(false);
     const scheduled = {
@@ -105,13 +114,28 @@ describe("JourneyOption", () => {
     expect(amber).toContain(t.schedulePart);
   });
 
-  test("once picked, says its hint and notes in place, with no info chip", () => {
+  test("once picked, keeps its hint and notes behind marked words, not in paragraphs", () => {
     const html = card(true);
 
-    expect(html).toContain(t.hurryHint);
-    expect(html).toContain(t.quietWhy);
+    // as text, that is: the summary's dot keeps the note as its hover title
+    expect(html).not.toContain(t.hurryHint);
+    expect(html).not.toContain(`>${t.quietWhy}<`);
+    expect(html).not.toContain(t.followHint);
     expect(html).toContain(t.toDoor);
-    expect(html).not.toContain(INFO_GLYPH);
+    // the hurry, the ride's note and following each say why on a tap
+    expect(html.split(INFO_GLYPH)).toHaveLength(4);
+    expect(html).toContain(`aria-label="${t.followAbout}"`);
+  });
+
+  test("once picked, the last walk names where it ends", () => {
+    const html = card(true, JOURNEY, false, "Stop 4");
+
+    expect(html).toContain("Stop 4");
+    expect(html).not.toContain(t.toDoor);
+  });
+
+  test("a note is drawn as the hurry pill is, filled and outlined", () => {
+    expect(card(false)).toMatch(/class="[^"]*bg-current\/15[^"]*ring-current\/50/);
   });
 
   test("once picked, makes every stop, the line, the backups and following their own button", () => {
@@ -121,9 +145,9 @@ describe("JourneyOption", () => {
     expect(all[0]).toContain('aria-expanded="true"');
     expect(titled(all, t.showLine)).toHaveLength(1);
     expect(titled(all, t.backupHint)).toHaveLength(1);
-    expect(titled(all, t.followHint)).toHaveLength(1);
-    // The summary, the two stops, the line, the backups and following
-    expect(all).toHaveLength(6);
+    // The summary, the hurry and the note, the two stops, the line, the
+    // backups, following and what following sends
+    expect(all).toHaveLength(9);
     expect(html).toContain("Work stop");
     expect(html).toContain("Home stop");
   });
@@ -145,5 +169,46 @@ describe("JourneyOption", () => {
 
     expect(html).not.toContain(t.waitLeg(1));
     expect(html).not.toContain(`>${t.wait}<`);
+  });
+
+  test("leaves out a walk of no minutes, closed and open, but keeps its stop", () => {
+    const fromStop = {
+      ...JOURNEY,
+      legs: JOURNEY.legs.map((l, i) => (i === 0 ? { ...l, arr: l.dep } : l)),
+    };
+    const closed = card(false, fromStop);
+    const open = card(true, fromStop);
+
+    for (const html of [closed, open]) {
+      expect(html).not.toContain(`>${t.minutes(0)}<`);
+      expect(html).not.toContain(t.walkLeg(0));
+      expect(html).toContain(t.walkLeg(4));
+    }
+    expect(open).toContain("Home stop");
+  });
+
+  test("lists no walk of no minutes to the door: the ride's stop is where it ends", () => {
+    const ride = JOURNEY.legs[1]!;
+    const toStop = {
+      ...JOURNEY,
+      arr: ride.arr,
+      legs: [JOURNEY.legs[0]!, ride, { ...JOURNEY.legs[2]!, dep: ride.arr, arr: ride.arr }],
+    };
+
+    const open = card(true, toStop);
+
+    expect(open).not.toContain(t.toDoor);
+    expect(open).toContain("Work stop");
+  });
+
+  test("followed, is marked so, closed and open, and offers no Follow", () => {
+    const followable = { ...JOURNEY, legs: JOURNEY.legs.map((l) => ({ ...l, pts: PTS })) };
+    const closed = card(false, followable, true);
+    const open = card(true, followable, true);
+
+    expect(closed).toContain(t.followingIt);
+    expect(open).toContain(t.followingIt);
+    expect(open).not.toContain(`>${t.follow}<`);
+    expect(card(true, followable)).toContain(`>${t.follow}<`);
   });
 });

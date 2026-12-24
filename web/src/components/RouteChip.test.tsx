@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 import { t } from "../lib/i18n";
+import { number } from "../lib/sprites";
 import type { Route } from "../lib/types";
 import { RouteChip } from "./RouteChip";
 
@@ -45,14 +46,14 @@ describe("RouteChip", () => {
   test("names the line part after the route, so either part can be found", () => {
     const { buttons } = chip(false);
 
-    expect(buttons[0]!.props["aria-label"]).toBe(t.lineOf(ROUTE.short));
+    expect(buttons[0]!.props["aria-label"]).toBe(t.lineOf(ROUTE.type, number(ROUTE.short)));
   });
 
   test("says whether the route is watched", () => {
     expect(chip(true).buttons[1]!.props["aria-pressed"]).toBe(true);
     expect(chip(false).buttons[1]!.props["aria-pressed"]).toBe(false);
-    expect(chip(true).html).toContain(t.unwatchRoute(ROUTE.short));
-    expect(chip(false).html).toContain(t.watchRoute(ROUTE.short));
+    expect(chip(true).html).toContain(t.unwatchRoute(ROUTE.type, number(ROUTE.short)));
+    expect(chip(false).html).toContain(t.watchRoute(ROUTE.type, number(ROUTE.short)));
   });
 
   test("has no hidden gesture", () => {
@@ -60,4 +61,9 @@ describe("RouteChip", () => {
       expect(el.props.onContextMenu).toBeUndefined();
     }
   });
+});
+
+test("names a route as a rider says it, without the city's letter", () => {
+  expect(t.lineOf("bus", number("А48"))).toMatch(/^(Bus|Автобус) 48$/);
+  expect(t.watchRoute("tram", number("Т07"))).toMatch(/^(Watch Tram 7 on the map|Стежити за трамваєм 7 на мапі)$/);
 });

@@ -24,7 +24,7 @@ function heldEnds(): Ends {
 }
 
 /** The journey planner's two ends and how they are being set. Kept above the
- * planner's panel, which a change of tab unmounts. `shown` is whether the
+ * planner's panel, which a change of tab hides. `shown` is whether the
  * planner is open, the only time its ends are marked on the map. */
 export function usePlanner(shown: boolean, onNoFix: (why: NoFix) => void) {
   const [from, setFrom] = useState<Origin | null>(() => heldEnds().from);
@@ -50,6 +50,9 @@ export function usePlanner(shown: boolean, onNoFix: (why: NoFix) => void) {
    * not turn the map's dot off */
   const hereFor = (which: "from" | "to") => {
     const asked = boarded.current;
+    /** What the end held when asked: chosen since in another way - a stop, a
+     *  place, a swap - it stays */
+    const held = which === "to" ? to : from;
     if (!navigator.geolocation) return;
     hereOnce(ONE_FIX).then((pos) => {
       // Named with the time of the fix: the end stays where it was taken, and
@@ -57,8 +60,8 @@ export function usePlanner(shown: boolean, onNoFix: (why: NoFix) => void) {
       const name = t.hereAt(clock(pos.timestamp / MS_PER_S));
       const at = { lat: pos.coords.latitude, lon: pos.coords.longitude, name };
       // A fix asked for before getting on board is no longer the start
-      if (which === "to") setTo(at);
-      else if (asked === boarded.current) setFrom(at);
+      if (which === "to") setTo((was) => (was === held ? at : was));
+      else if (asked === boarded.current) setFrom((was) => (was === held ? at : was));
     }, onNoFix);
   };
 

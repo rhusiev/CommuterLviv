@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'package:commuterlviv/src/eta.dart';
 import 'package:commuterlviv/src/follow.dart';
 import 'package:commuterlviv/src/legs.dart';
 import 'package:commuterlviv/src/models.dart';
@@ -79,6 +80,68 @@ void main() {
   test('a journey begun on board has no wait before its first ride', () {
     final got = rows(journey(0, 0, aboard: true));
     expect((got[0].kind, got[0].leg), (PlanRowKind.ride, 0));
+  });
+
+  group('empty walks', () {
+    /// [journey] with no walk from the door to stop 1 nor from stop 4 to the
+    /// door: both ends are stops
+    Journey stopToStop() {
+      final j = journey(3 * minS, 0);
+      final legs = [
+        for (final (i, l) in j.legs.indexed)
+          i == 0
+              ? walk(l.dep, l.dep, l.a, l.b)
+              : i == 4
+              ? walk(l.dep, l.dep, l.a, l.b)
+              : l,
+      ];
+      return Journey(
+        dep: j.dep,
+        arr: legs[4].arr,
+        rides: j.rides,
+        live: j.live,
+        confidence: j.confidence,
+        legs: legs,
+      );
+    }
+
+    test('a walk the plan gives no time is not listed', () {
+      final got = rows(stopToStop());
+
+      expect(
+        [for (final r in got) (r.kind, r.leg)],
+        [
+          (PlanRowKind.wait, 1),
+          (PlanRowKind.ride, 1),
+          (PlanRowKind.walk, 2),
+          (PlanRowKind.ride, 3),
+        ],
+      );
+    });
+
+    test('a planned walk is listed while live times end it now', () {
+      final j = journey(0, 0);
+
+      final got = liveRows(
+        j,
+        LivePlan(
+          now: j.legs[0].arr,
+          stage: const Stage(StageKind.walk, 0),
+          left: 0,
+          arrivals: const {},
+        ),
+      );
+
+      expect((got[0].kind, got[0].leg), (PlanRowKind.walk, 0));
+    });
+
+    test('on an empty walk the next step is the one under way', () {
+      final list = rows(stopToStop());
+
+      final row = list[current(list, const Stage(StageKind.walk, 0))];
+      expect((row.kind, row.leg), (PlanRowKind.wait, 1));
+      expect(current(list, const Stage(StageKind.walk, 4)), list.length);
+    });
   });
 
   group('current', () {
@@ -278,6 +341,45 @@ void main() {
       expect(got.last.arr, t0 + 37 * minS);
     });
 
+    test("the live journey carries the same times its rows do", () {
+      final j = journey(3 * minS, 0);
+      final plan = LivePlan(
+        now: t0 + 6 * minS,
+        stage: const Stage(StageKind.ride, 1, 42),
+        left: 0,
+        arrivals: {
+          1: [arrival(7, 42, t0 + 5 * minS)],
+          2: [arrival(7, 42, t0 + 20 * minS)],
+        },
+      );
+      final got = liveJourney(j, plan);
+      final rows = liveRows(j, plan);
+
+      // The ride under way keeps its boarding; its getting in and all after
+      // it follow the prediction, exactly as the steps list them
+      expect(
+        (got.legs[1].dep, got.legs[1].arr),
+        (j.legs[1].dep, t0 + 20 * minS),
+      );
+      expect(
+        got.legs[1].arr,
+        rows.firstWhere((r) => r.kind == PlanRowKind.ride && r.leg == 1).arr,
+      );
+      expect(
+        (got.legs[2].dep, got.legs[2].arr),
+        (t0 + 20 * minS, t0 + 22 * minS),
+      );
+      expect((got.dep, got.arr), (j.legs.first.dep, rows.last.arr));
+      // Nothing under way, nothing made live
+      expect(
+        liveJourney(
+          j,
+          const LivePlan(now: t0, stage: null, left: 0, arrivals: {}),
+        ),
+        same(j),
+      );
+    });
+
     test('a ride waited for takes its times from the prediction', () {
       final got = liveRows(
         journey(3 * minS, 0),
@@ -301,6 +403,59 @@ void main() {
       );
       expect((rideRow.dep, rideRow.arr), (t0 + 12 * minS, t0 + 22 * minS));
       expect(got.last.arr, t0 + 39 * minS);
+    });
+
+    test('a journey planned for later and followed now did its walk now', () {
+      const tomorrow = 24 * 60 * minS;
+      final j = journey(3 * minS, 0);
+      final later = Journey(
+        dep: j.dep + tomorrow,
+        arr: j.arr + tomorrow,
+        rides: j.rides,
+        live: true,
+        confidence: Confidence.live,
+        legs: [
+          for (final l in j.legs)
+            l.copyWith(dep: l.dep + tomorrow, arr: l.arr + tomorrow),
+        ],
+      );
+      final now = t0 + 2 * minS;
+      final got = liveRows(
+        later,
+        LivePlan(
+          now: now,
+          stage: const Stage(StageKind.wait, 1),
+          left: 0,
+          arrivals: const {},
+        ),
+      );
+
+      expect((got.first.dep, got.first.arr), (now - 5 * minS, now));
+    });
+
+    test('a ride waited for at a terminus leaves when the bus leaves', () {
+      // Stop 1 ends the bus's last trip and starts its next: it is listed
+      // getting in at 11 (the row that ends the trip) and leaving at 14
+      final got = liveRows(
+        journey(3 * minS, 0),
+        LivePlan(
+          now: t0 + 9 * minS,
+          stage: const Stage(StageKind.wait, 1),
+          left: 0,
+          arrivals: {
+            1: [
+              Arrival(route: 7, veh: 42, t: t0 + 11 * minS, ends: true),
+              arrival(7, 42, t0 + 14 * minS),
+            ],
+            2: [arrival(7, 42, t0 + 22 * minS)],
+          },
+        ),
+      );
+
+      final rideRow = got.firstWhere(
+        (r) => r.kind == PlanRowKind.ride && r.leg == 1,
+      );
+      expect((rideRow.dep, rideRow.arr), (t0 + 14 * minS, t0 + 22 * minS));
     });
 
     test('a waited ride takes the bus that leaves first, not its next lap', () {
@@ -448,13 +603,23 @@ void main() {
     });
   });
 
+  test('sameRides is the same routes boarded at the same stops', () {
+    final j = journey(0, 0);
+    final later = journey(300, 0);
+    final other = journey(0, 0);
+    other.legs[3] = ride(other.legs[3].dep, other.legs[3].arr, 3, 4, 8);
+
+    expect(sameRides(j, later), isTrue);
+    expect(sameRides(j, other), isFalse);
+  });
+
   test('samePlan is the same legs with the same times', () {
     expect(samePlan(journey(0, 0), journey(0, 0)), isTrue);
     expect(samePlan(journey(0, 0), journey(1, 0)), isFalse);
   });
 
   group('partMinutes', () {
-    test('the parts sum to the headline, each rounded on its own past it', () {
+    test('the parts are read off the shown clock times', () {
       final j = Journey(
         dep: t0,
         arr: t0 + 36 + 816 + 396 + 36,
@@ -470,16 +635,26 @@ void main() {
 
       final parts = partMinutes(j);
 
+      // 36 s walks inside one clock minute show 0, as their two clock times
+      // do; rounded on their own the parts read 1 + 13 + 6 + 1, and the
+      // ride's shown time was not the leave time plus the walk and the wait
       expect(
         [for (final p in parts) (p.kind, p.minutes)],
         [
-          (PlanRowKind.walk, 1),
-          (PlanRowKind.wait, 13),
-          (PlanRowKind.ride, 6),
-          (PlanRowKind.walk, 1),
+          (PlanRowKind.walk, 0),
+          (PlanRowKind.wait, 14),
+          (PlanRowKind.ride, 7),
+          (PlanRowKind.walk, 0),
         ],
       );
-      expect(parts.fold<int>(0, (a, p) => a + p.minutes), 21);
+      expect(
+        parts.fold<int>(0, (a, p) => a + p.minutes),
+        shownSpanMinutes(j.dep, j.arr),
+      );
+      expect(
+        j.dep ~/ 60 + parts[0].minutes + parts[1].minutes,
+        j.legs[1].dep ~/ 60,
+      );
     });
 
     test('a wait too short to list rides on its ride\'s minutes', () {
@@ -508,8 +683,8 @@ void main() {
         [PlanRowKind.walk, PlanRowKind.ride, PlanRowKind.walk],
       );
       expect(parts.fold<int>(0, (a, p) => a + p.minutes), 20);
-      // The hidden 30 s wait is in the ride's minutes: 10.5 min floors to 10,
-      // and the parts sum to the displayed span of 20, not the rounded 21
+      // The hidden 30 s wait is in the ride's minutes, from the walk's shown end
+      // to the ride's: the parts sum to the displayed span of 20, not 21
       expect(parts[1].minutes, 10);
     });
   });

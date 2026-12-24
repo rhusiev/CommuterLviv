@@ -1,4 +1,3 @@
-import { spanMins } from "./eta";
 import { along, GRACE_S, type Progress, type Stage } from "./follow";
 import { metres } from "./geo";
 import type { Arrival, Journey, Leg } from "./types";
@@ -24,60 +23,56 @@ export function waitBefore(j: Journey, i: number): number {
  *  ride's minutes instead. */
 export type Part = { leg: number; kind: "walk" | "wait" | "ride"; minutes: number };
 
-/** The minutes shown for each part of `journey`, apportioned so the parts
- *  sum to the headline `spanMins(dep, arr)`: each part rounded on its own
- *  would add up past it (1 + 14 + 7 + 1 under a 20 min headline), which
- *  reads as a journey that cannot be added up. Largest remainders take the
- *  minutes the floors leave, and no part with seconds shows 0. */
+/** The minutes shown for each part of `journey`, read off the clock times
+ *  shown: a part lasts from the shown minute it starts at to the shown minute
+ *  it ends at. So the parts sum to the headline `spanMins(dep, arr)`, and a
+ *  ride's shown clock time is the leave time plus the parts before it. Parts
+ *  rounded on their own read as a journey that cannot be added up (22 min
+ *  over a 16 min wait and a 7 min ride). A part inside one clock minute
+ *  shows 0, as its two clock times do */
 export function partMinutes(j: Journey): Part[] {
-  const segs: { leg: number; kind: Part["kind"]; seconds: number }[] = [];
+  const minute = (s: number) => Math.floor(s / 60);
+  const out: Part[] = [];
   j.legs.forEach((leg, i) => {
     if (leg.kind === "walk") {
-      segs.push({ leg: i, kind: "walk", seconds: leg.arr - leg.dep });
+      out.push({ leg: i, kind: "walk", minutes: minute(leg.arr) - minute(leg.dep) });
       return;
     }
     const wait = waitBefore(j, i);
+    const from = i > 0 ? j.legs[i - 1]!.arr : leg.dep;
     if (wait >= WAIT_MIN_S) {
-      segs.push({ leg: i, kind: "wait", seconds: wait });
-      segs.push({ leg: i, kind: "ride", seconds: leg.arr - leg.dep });
+      out.push({ leg: i, kind: "wait", minutes: minute(leg.dep) - minute(from) });
+      out.push({ leg: i, kind: "ride", minutes: minute(leg.arr) - minute(leg.dep) });
     } else {
-      segs.push({ leg: i, kind: "ride", seconds: leg.arr - leg.dep + wait });
+      out.push({ leg: i, kind: "ride", minutes: minute(leg.arr) - minute(from) });
     }
   });
-  const total = spanMins(j.dep, j.arr);
-  const exact = segs.map((s) => Math.max(0, s.seconds) / 60);
-  const shown = exact.map((x, i) => (segs[i]!.seconds > 0 ? Math.max(1, Math.floor(x)) : 0));
-  let rest = total - shown.reduce((a, b) => a + b, 0);
-  const byRemainder = segs
-    .map((_, i) => i)
-    .sort((a, b) => exact[b]! - Math.floor(exact[b]!) - (exact[a]! - Math.floor(exact[a]!)));
-  for (let k = 0; rest > 0 && byRemainder.length > 0; k++) {
-    shown[byRemainder[k % byRemainder.length]!]!++;
-    rest--;
-  }
-  for (let k = byRemainder.length - 1; rest < 0 && byRemainder.length > 0; k--) {
-    const i = byRemainder[(k % byRemainder.length + byRemainder.length) % byRemainder.length]!;
-    if (shown[i]! > 1) {
-      shown[i]!--;
-      rest++;
-    } else if (byRemainder.every((x) => shown[x]! <= 1)) {
-      break;
-    }
-  }
-  return segs.map((s, i) => ({ leg: s.leg, kind: s.kind, minutes: shown[i]! }));
+  return out;
 }
 
 /** The journey's legs in order, with a wait wherever a ride leaves a minute or
  *  more after the leg before it got there */
 export function rows(j: Journey): Row[] {
-  return rowsOf(j.legs);
+  return rowsOf(j.legs, j.legs);
 }
 
-/** `rows` of legs already carrying their times */
-function rowsOf(legs: Leg[]): Row[] {
+/** A walk that starts where it ends, from a stop or to the door beside it,
+ *  and that the plan gives no time: a step with nothing to do, so it is not
+ *  listed */
+export const emptyWalk = (leg: Leg) =>
+  leg.kind === "walk" && leg.arr <= leg.dep && along(leg.pts ?? []) < EMPTY_M;
+
+/** A walk shorter than this goes nowhere: a stop's own position, rounded */
+const EMPTY_M = 1;
+
+/** `rows` of legs already carrying their times. Which walks are empty is read
+ *  off the `planned` legs: a walk under way that live times end now is still
+ *  the step under way */
+function rowsOf(legs: Leg[], planned: Leg[]): Row[] {
   const out: Row[] = [];
   legs.forEach((leg, i) => {
     if (leg.kind === "walk") {
+      if (emptyWalk(planned[i]!)) return;
       // Consecutive walks are folded before they are sent, so a walk with a
       // ride either side is the change itself
       const change = leg.b >= 0 && i > 0 && i < legs.length - 1;
@@ -92,12 +87,15 @@ function rowsOf(legs: Leg[]): Row[] {
 }
 
 /** The row `stage` is at: its own kind on its leg, else the leg's last row -
- *  the ride, when its wait was too short to list. -1 once arrived */
+ *  the ride, when its wait was too short to list. On an empty walk, which has
+ *  no row, the next row: the step it leads straight into, or past the end
+ *  when it was the last. -1 once arrived */
 export function current(list: Row[], stage: Stage): number {
   if (stage.kind === "arrived") return -1;
   const same = list.findIndex((r) => r.leg === stage.leg && r.kind === stage.kind);
   if (same >= 0) return same;
   const next = list.findIndex((r) => r.leg > stage.leg);
+  if (!list.some((r) => r.leg === stage.leg)) return next < 0 ? list.length : next;
   return (next < 0 ? list.length : next) - 1;
 }
 
@@ -125,7 +123,17 @@ export type LivePlan = {
  *  predictions and how far along the device is; the legs done keep the times
  *  they were planned with. Nothing here asks the service. */
 export function liveRows(j: Journey, plan: LivePlan): Row[] {
-  return rowsOf(liveLegs(j, plan));
+  return rowsOf(liveLegs(j, plan), j.legs);
+}
+
+/** `j` with its times made live as `liveRows` makes its rows'; its dep and
+ * arr are the first and last legs' then. The map's pills and the follow
+ * steps read this one journey, so they cannot disagree on when a ride
+ * leaves or gets in. */
+export function liveJourney(j: Journey, plan: LivePlan): Journey {
+  const legs = liveLegs(j, plan);
+  if (legs === j.legs || legs.length === 0) return j;
+  return { ...j, dep: legs[0]!.dep, arr: legs[legs.length - 1]!.arr, legs };
 }
 
 /** The followed journey's legs with their times still to come made live, as
@@ -139,8 +147,11 @@ export function liveLegs(j: Journey, plan: LivePlan): Leg[] {
   let inAt = plan.now;
   j.legs.forEach((leg, i) => {
     if (i < stage.leg) {
-      out.push(leg);
-      inAt = leg.arr;
+      // A leg done keeps its planned times, unless they are still to come: a
+      // journey planned for later and followed now did it just now
+      const late = Math.max(0, leg.arr - plan.now);
+      out.push(late === 0 ? leg : { ...leg, dep: leg.dep - late, arr: plan.now });
+      inAt = leg.arr - late;
       return;
     }
     if (leg.kind === "walk") {
@@ -188,6 +199,23 @@ export function liveLegs(j: Journey, plan: LivePlan): Leg[] {
   return out;
 }
 
+/** How much later than planned the next ride to board may leave before the
+ *  follow card says so: chosen, not derived - a minute is the planner's own
+ *  rounding */
+export const LATER_S = 120;
+
+/** When the next ride still to board leaves by the live times, once that is
+ *  `LATER_S` or more after the plan's time; else null, and on a ride or
+ *  arrived */
+export function laterThanPlanned(j: Journey, plan: LivePlan): number | null {
+  const { stage } = plan;
+  if (stage === null || (stage.kind !== "walk" && stage.kind !== "wait")) return null;
+  const i = j.legs.findIndex((l, k) => k >= stage.leg && l.kind === "ride");
+  if (i < 0) return null;
+  const dep = liveLegs(j, plan)[i]!.dep;
+  return dep - j.legs[i]!.dep >= LATER_S ? dep : null;
+}
+
 /** Seconds the rest of `leg` takes at the pace it was planned at. The service
  *  times a walk over the footpaths, slopes and all, so its own seconds are kept
  *  and shared out by distance rather than assumed flat. */
@@ -212,14 +240,16 @@ export const arrivalOf = (list: Arrival[], veh: number, from: number) =>
   list.find((a) => a.veh === veh && a.t >= from);
 
 /** The arrival of `route` to leave at or after `from`, preferring the planned
- *  vehicle `veh` on its current trip whenever it is still catchable */
+ *  vehicle `veh` on its current trip whenever it is still catchable. A row
+ *  that ends its trip here is passed over: at a terminus a vehicle is listed
+ *  once getting in and again leaving, and only the second carries the rider */
 export function leavingAt(
   list: Arrival[],
   route: number | undefined,
   veh: number | null,
   from: number,
 ): Arrival | undefined {
-  const ofRoute = (route === undefined ? [] : list.filter((a) => a.route === route)).sort(
+  const ofRoute = (route === undefined ? [] : list.filter((a) => a.route === route && !a.ends)).sort(
     (a, b) => a.t - b.t,
   );
   if (veh !== null) {
@@ -251,6 +281,15 @@ export function betterPlan(
   if (!first) return null;
   if (broken || currentArr === Infinity) return first;
   return first.arr <= currentArr - BETTER_S ? first : null;
+}
+
+/** Whether `a` and `b` ride the same: the same routes, boarded at the same
+ *  stops, whatever their times */
+export function sameRides(a: Journey, b: Journey): boolean {
+  const rides = (j: Journey) => j.legs.filter((l) => l.kind === "ride");
+  const ra = rides(a);
+  const rb = rides(b);
+  return ra.length === rb.length && ra.every((l, i) => l.route === rb[i]!.route && l.a === rb[i]!.a);
 }
 
 /** Whether `b` is the plan `a` already is, so following it would change
@@ -299,3 +338,14 @@ function walkingFrom(leg: Leg, left: number, here: Here): Leg {
   return { ...leg, dep: Math.min(here.t, leg.arr), pts: [[here.lat, here.lon] as [number, number], ...rest] };
 }
 
+/** How option `j` is listed while `following` is followed: as the journey
+ *  followed, with the live times the follow card says rather than those it
+ *  was planned with, when it is that journey; else as it was found */
+export function listedAs(
+  j: Journey,
+  following: Journey | null,
+  followingLive: Journey | null,
+): { journey: Journey; followed: boolean } {
+  const followed = following !== null && (j === following || samePlan(j, following));
+  return { journey: followed ? (followingLive ?? j) : j, followed };
+}

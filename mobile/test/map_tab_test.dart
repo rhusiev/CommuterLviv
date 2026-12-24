@@ -19,7 +19,11 @@ const _card = Key('card');
 /// Long enough for the credits to fade in or out; the map never settles
 const _fade = Duration(seconds: 1);
 
-Future<void> pump(WidgetTester tester, {Widget? card}) async {
+Future<void> pump(
+  WidgetTester tester, {
+  Widget? card,
+  bool empty = false,
+}) async {
   SharedPreferences.setMockInitialValues({});
   FlutterSecureStorage.setMockInitialValues({});
   final api = await Api.open();
@@ -31,6 +35,8 @@ Future<void> pump(WidgetTester tester, {Widget? card}) async {
           map: MapController(),
           style: null,
           traffic: false,
+          onLayers: () {},
+          layered: false,
           catalog: const Catalog(
             routes: [],
             stops: [],
@@ -44,7 +50,7 @@ Future<void> pump(WidgetTester tester, {Widget? card}) async {
           theme: mapThemes.first,
           here: Here(onFirstFix: (_) {}),
           card: card,
-          empty: false,
+          empty: empty,
           marks: const [],
           journey: null,
           pins: const [],
@@ -69,12 +75,32 @@ Rect _zoomOut(WidgetTester tester) =>
     tester.getRect(find.byTooltip(txt.zoomOut));
 
 void main() {
-  testWidgets('a card goes under the map buttons, across the width', (
+  testWidgets('the map buttons stand at the middle right in the web order', (
     tester,
   ) async {
+    await pump(tester);
+    final map = tester.getRect(find.byType(MapTab));
+    final layers = tester.getRect(find.byTooltip(txt.layers));
+    final here = tester.getRect(find.byTooltip(txt.whereAmI));
+    final zoomIn = tester.getRect(find.byTooltip(txt.zoomIn));
+    final zoomOut = _zoomOut(tester);
+    // Layers, where I am, zoom in, zoom out, top to bottom
+    expect(layers.bottom, lessThanOrEqualTo(here.top));
+    expect(here.bottom, lessThanOrEqualTo(zoomIn.top));
+    expect(zoomIn.bottom, lessThanOrEqualTo(zoomOut.top));
+    // Mid-height, the stack's middle within a button of the map's
+    final middle = (layers.top + zoomOut.bottom) / 2;
+    expect((middle - map.center.dy).abs(), lessThan(layers.height));
+    expect(map.right - layers.right, lessThan(layers.width));
+  });
+
+  testWidgets('a card rises across the width and leaves the buttons where '
+      'they were', (tester) async {
+    await pump(tester);
+    final alone = _zoomOut(tester);
     await pump(tester, card: _cardOf(isOffstage: false));
+    expect(_zoomOut(tester), alone);
     final card = tester.getRect(find.byKey(_card));
-    expect(card.top, greaterThanOrEqualTo(_zoomOut(tester).bottom));
     final width = tester.getSize(find.byType(MapTab)).width;
     expect(card.width, greaterThan(width / 2));
   });
@@ -86,6 +112,16 @@ void main() {
     final alone = _zoomOut(tester);
     await pump(tester, card: _cardOf(isOffstage: true));
     expect(_zoomOut(tester), alone);
+  });
+
+  testWidgets('the empty-map note shows alone and gives way to a card', (
+    tester,
+  ) async {
+    await pump(tester, empty: true);
+    expect(find.text(txt.pickALine), findsOneWidget);
+
+    await pump(tester, empty: true, card: _cardOf(isOffstage: false));
+    expect(find.text(txt.pickALine), findsNothing);
   });
 
   testWidgets("the map's credits button is named in the app's language", (

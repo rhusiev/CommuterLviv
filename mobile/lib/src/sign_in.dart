@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show TextInput;
 
 import 'api.dart';
+import 'explain.dart';
 import 'server_dialog.dart';
 import 'strings.dart';
 
@@ -175,11 +176,11 @@ class _SignInScreenState extends State<SignInScreen> {
                         decoration: InputDecoration(labelText: txt.password),
                       ),
                       const SizedBox(height: 4),
-                      SwitchListTile.adaptive(
+                      SwitchRow(
+                        label: txt.stayIn,
                         value: _remember,
                         onChanged: (v) => setState(() => _remember = v),
-                        title: Text(txt.stayIn),
-                        contentPadding: EdgeInsets.zero,
+                        padding: EdgeInsets.zero,
                       ),
                       if (_error != null) ...[
                         const SizedBox(height: 4),

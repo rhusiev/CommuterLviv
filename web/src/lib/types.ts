@@ -42,12 +42,15 @@ export type Me = { username: string; sets: Sets; password_change?: boolean };
 
 /** `planned`: the vehicle is still finishing its previous trip, so `t` is its
  * timetabled departure or its turnaround, whichever is later */
+/** `ends`: the stop is the last of the vehicle's trip, so it gets in here and
+ * does not leave on this row; its next trip is a `planned` row of its own */
 /** `doubt`: its vehicle has stood still mid-route for long, or gone quiet */
 export type Arrival = {
   route: number;
   veh: number;
   t: number;
   planned?: boolean;
+  ends?: boolean;
   low_floor?: boolean;
   doubt?: Doubt;
 };

@@ -9,6 +9,10 @@ export type Followed = {
   journey: Journey;
   to: { lat: number; lon: number };
   tag: string;
+  /** km/h it was planned at, when not the usual pace of the settings */
+  speed?: number;
+  /** Whether it may ride the timetable alone, when not as the settings say */
+  timetable?: boolean;
   /** How far along it was, as the follower last said */
   stage?: Stage;
 };

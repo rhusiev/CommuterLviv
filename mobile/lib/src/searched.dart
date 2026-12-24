@@ -7,8 +7,11 @@ import 'dart:convert';
 
 import 'package:latlong2/latlong.dart';
 
-/// As many as are offered: a short list read at a glance, not a history.
-const searchedKept = 3;
+/// As many as the Recent toggle lists, to be narrowed by typing.
+const searchedKept = 20;
+
+/// As many as are offered before anything is typed: read at a glance.
+const searchedShown = 3;
 
 class Searched {
   const Searched.stop(String this.stop) : name = null, at = null;

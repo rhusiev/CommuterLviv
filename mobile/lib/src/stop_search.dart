@@ -2,10 +2,12 @@
 /// and shops from the service a quarter of a second after the typing stops.
 /// Saved places come first, as the ones meant most often, then stops: they are
 /// the thing the app is for, and both are already in hand. With nothing typed,
-/// it offers the stops nearest the phone.
+/// it offers a few saved places, the last picks and the stops nearest the
+/// phone; the Saved and Recent toggles list all of their kind instead.
 library;
 
 import 'dart:async';
+import 'dart:io' show SocketException;
 
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
@@ -16,8 +18,10 @@ import 'match.dart';
 import 'models.dart';
 import 'searched.dart';
 import 'route_badge.dart';
+import 'search_field.dart';
 import 'sheets.dart' show askPlaceName;
 import 'strings.dart';
+import 'theme.dart';
 
 /// How long the typing has to stop before the service is asked.
 const searchDebounce = Duration(milliseconds: 250);
@@ -62,20 +66,55 @@ class PlaceHit extends Hit {
   final String where;
 }
 
-class StopSearch extends SearchDelegate<Hit?> {
-  StopSearch({
+/// Opens [search] over the screen, its field at the foot and the map dimmed
+/// behind it; the hit it was closed with, or null.
+Future<Hit?> searchStops(BuildContext context, StopSearch search) =>
+    Navigator.of(context).push<Hit?>(
+      PageRouteBuilder(
+        // The map stays in sight under the search's own veil
+        opaque: false,
+        pageBuilder: (_, _, _) => search,
+        transitionsBuilder: (_, animation, _, child) =>
+            FadeTransition(opacity: animation, child: child),
+      ),
+    );
+
+/// How dark the veil over the map is while the search is open: the web's
+/// `bg-plate/65`.
+const veilAlpha = 0.65;
+
+/// Saved places offered before anything is typed; the Saved toggle lists all.
+const savedShown = 3;
+
+/// Stops near the phone offered before anything is typed, once it is located;
+/// the Stops near me toggle lists [nearCount].
+const nearShown = 3;
+
+/// A toggle that lists every one of its kind, for the typed text to narrow.
+enum _Kind { saved, recent }
+
+/// The search page. The field sits at the foot, just above the keyboard,
+/// where the pill or the field that opened it was: a field at the top of the
+/// screen is out of the thumb's reach. The answers stand in a panel right
+/// above it, as tall as they are, over the map dimmed behind. Whatever is read
+/// most stands nearest the field: the toggles, the field's own actions, a few
+/// saved places, the last picks, and the best match once something is typed.
+class StopSearch extends StatefulWidget {
+  const StopSearch({
+    super.key,
     required this.api,
     required this.catalog,
     required this.places,
     required this.onSave,
     this.pinned = const [],
     this.onPinStop,
-    this.idle,
+    this.actions,
+    this.onMap,
+    this.hint,
+    this.end,
     this.here,
     this.around,
-  }) : super(searchFieldLabel: txt.findStop) {
-    _pinnedLive.value = List.of(pinned);
-  }
+  });
 
   final Api api;
   final Catalog catalog;
@@ -87,155 +126,463 @@ class StopSearch extends SearchDelegate<Hit?> {
   final List<int> pinned;
   final void Function(int stop)? onPinStop;
 
-  /// The pins as this search route shows them, kept live: the route retains
-  /// the delegate, so a tap must rebuild its own rows rather than wait for
-  /// the caller's list to change underneath it
-  final _pinnedLive = ValueNotifier<List<int>>(const []);
+  /// Set when the search sets a journey's end: the rows of its own actions,
+  /// next to the field before anything is typed, given a way to close the
+  /// search with nothing. A row picks an end there, so a stop's has no pin
+  final List<Widget> Function(BuildContext context, VoidCallback done)? actions;
 
-  void _togglePin(int stop) {
-    final next = List.of(_pinnedLive.value);
-    next.contains(stop) ? next.remove(stop) : next.add(stop);
-    _pinnedLive.value = next;
-    onPinStop?.call(stop);
-  }
+  /// The field's hint with no toggle on, in place of "Stop or place": what
+  /// a filled end holds while it is changed
+  final String? hint;
 
-  /// What an empty query shows, given a way to close the search with nothing
-  final Widget Function(BuildContext context, VoidCallback done)? idle;
+  /// Which journey end it edits, its word and icon leading the field: the
+  /// sheet covers the row that names it
+  final ({String label, IconData icon})? end;
 
-  /// Where the phone is, for the stops near it, when [idle] is not shown
+  /// Set with [actions]: Choose on the map, the next step offered where
+  /// nothing matched what was typed
+  final VoidCallback? onMap;
+
+  /// Where the phone is, for the stops near it
   final Here? here;
 
   /// A point held on the map, whose stops an empty query lists instead
   final LatLng? around;
 
-  /// The default paints the bar grey whatever the app's theme says
   @override
-  ThemeData appBarTheme(BuildContext context) => super
-      .appBarTheme(context)
-      .copyWith(appBarTheme: Theme.of(context).appBarTheme);
+  State<StopSearch> createState() => _StopSearchState();
+}
+
+class _StopSearchState extends State<StopSearch> {
+  final _text = TextEditingController();
+
+  /// The toggle on, if any
+  _Kind? _kind;
+
+  /// Whether Stops near me lists every stop near the phone
+  bool _near = false;
+
+  /// The pins as this page shows them: a tap changes its own row at once, not
+  /// once the caller's list does
+  late List<int> _pinned = List.of(widget.pinned);
+
+  bool get _picking => widget.actions != null;
 
   @override
-  List<Widget> buildActions(BuildContext context) => [
-    if (query.isNotEmpty)
-      IconButton(
-        onPressed: () => query = '',
-        icon: const Icon(Icons.clear),
-        tooltip: txt.clear,
-      ),
-  ];
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _togglePin(int stop) {
+    setState(() {
+      _pinned = List.of(_pinned);
+      _pinned.contains(stop) ? _pinned.remove(stop) : _pinned.add(stop);
+    });
+    widget.onPinStop?.call(stop);
+  }
+
+  void _pick(Hit hit) {
+    _remember(hit);
+    Navigator.pop(context, hit);
+  }
+
+  void _toggle(_Kind kind) => setState(() {
+    _kind = _kind == kind ? null : kind;
+    _near = false;
+  });
+
+  void _toggleNear() {
+    final here = widget.here;
+    if (here == null) return;
+    setState(() {
+      // The text typed stays, for typing on once the stops near are seen
+      _near = !_near;
+      _kind = null;
+    });
+    if (_near && here.state != Locating.on && here.state != Locating.waiting) {
+      unawaited(here.start(gpsOnly: widget.api.gpsOnly));
+    }
+  }
+
+  String get _hint => switch (_kind) {
+    _Kind.saved => txt.searchSaved,
+    _Kind.recent => txt.searchRecent,
+    null => widget.hint ?? txt.findStop,
+  };
 
   @override
-  Widget buildLeading(BuildContext context) => IconButton(
-    onPressed: () => close(context, null),
-    icon: const BackButtonIcon(),
-    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.transparent,
+    body: Stack(
+      children: [
+        // The veil is no control of its own: the Back button is, and a
+        // screen reader is not offered a second way out
+        Positioned.fill(
+          child: ExcludeSemantics(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.pop(context),
+              child: ColoredBox(color: plate.withValues(alpha: veilAlpha)),
+            ),
+          ),
+        ),
+        Column(
+          children: [
+            Expanded(
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Floating(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(panelRadius),
+                        side: const BorderSide(color: hair),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      // The rows' ink on a surface of their own, over the
+                      // surface's blurred tint
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Flexible(child: _rows(context)),
+                            _toggles(),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            // An opaque strip from the panel to the foot: the tab bar and the
+            // panel under the veil showed through the field and between it
+            // and Back as two overlaid controls
+            ColoredBox(
+              key: const Key('search-field-row'),
+              color: plate,
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                  child: Row(
+                    children: [
+                      Floating(
+                        shape: circle,
+                        child: IconButton(
+                          onPressed: () => Navigator.pop(context),
+                          icon: const BackButtonIcon(),
+                          tooltip: MaterialLocalizations.of(context)
+                              .backButtonTooltip,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: SearchField(
+                          hint: _hint,
+                          lead: switch (widget.end) {
+                            (:final label, :final icon) => Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(icon, size: 18),
+                                const SizedBox(width: 4),
+                                // Small, as the web's: the hint keeps the room
+                                Text(
+                                  label,
+                                  style: const TextStyle(
+                                    color: Colors.white60,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            null => null,
+                          },
+                          controller: _text,
+                          autofocus: true,
+                          onChanged: (_) => setState(() => _near = false),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
   );
 
-  @override
-  Widget buildResults(BuildContext context) => buildSuggestions(context);
-
-  @override
-  Widget buildSuggestions(BuildContext context) =>
-      ValueListenableBuilder<List<int>>(
-        valueListenable: _pinnedLive,
-        builder: (context, pinnedNow, _) => _suggestions(context, pinnedNow),
-      );
-
-  Widget _suggestions(BuildContext context, List<int> pinnedNow) {
-    void pick(Hit hit) {
-      _remember(hit);
-      close(context, hit);
-    }
-
-    if (query.trim().isNotEmpty) {
-      return _Results(
-        api: api,
-        catalog: catalog,
-        places: places,
-        query: query.trim(),
-        onPick: pick,
-        onSave: onSave,
-        pinned: pinnedNow,
-        onPinStop: _togglePin,
-      );
-    }
-    if (around case final around?) {
-      return _Around(
-        near: nearest(catalog, around),
-        catalog: catalog,
-        onPick: pick,
-        onSave: onSave,
-        pinned: pinnedNow,
-        onPinStop: _togglePin,
-        places: places,
-      );
-    }
-    final below = switch ((idle, here)) {
-      (final idle?, _) => idle(context, () => close(context, null)),
-      (null, final here?) => _Near(
-        here: here,
-        gpsOnly: api.gpsOnly,
-        catalog: catalog,
-        onPick: pick,
-        onSave: onSave,
-        pinned: pinnedNow,
-        onPinStop: _togglePin,
+  /// Saved and Recent, each lit while on, and Stops near me over the map.
+  /// Next to the field, so they stay in view whatever the list above holds
+  Widget _toggles() {
+    final here = widget.here;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          FilterChip(
+            avatar: const Icon(Icons.star_outline),
+            label: Text(txt.savedToggle),
+            showCheckmark: false,
+            selected: _kind == _Kind.saved,
+            onSelected: (_) => _toggle(_Kind.saved),
+          ),
+          FilterChip(
+            avatar: const Icon(Icons.history),
+            label: Text(txt.recentSearches),
+            showCheckmark: false,
+            selected: _kind == _Kind.recent,
+            onSelected: (_) => _toggle(_Kind.recent),
+          ),
+          // In an end's search too: a stop near me is a common start
+          if (here != null && widget.around == null)
+            ListenableBuilder(
+              listenable: here,
+              builder: (context, _) => FilterChip(
+                avatar: here.state == Locating.waiting
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.near_me_outlined),
+                label: Text(txt.nearMe),
+                showCheckmark: false,
+                selected: _near,
+                onSelected: (_) => _toggleNear(),
+              ),
+            ),
+        ],
       ),
-      _ => const SizedBox.shrink(),
-    };
-    final recent = _recent(context, pick, pinnedNow);
-    if (recent.isEmpty) return below;
-    // The recent picks head what an empty query offers, at most three rows
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _Heading(txt.recentSearches),
-        ...recent,
-        Expanded(child: below),
-      ],
     );
   }
 
-  List<Widget> _recent(
-    BuildContext context,
-    void Function(Hit hit) pick,
-    List<int> pinnedNow,
-  ) => [
-    for (final s in api.searched)
-      if (s.stop == null)
-        ListTile(
-          leading: const Icon(Icons.history),
-          title: Text(s.name!),
-          onTap: () => pick(PlaceHit(s.at!, s.name!)),
-        )
-      // A stop a renewed catalog lacks is left out
-      else if (catalog.stopIndex[s.stop] case final i?)
-        _stop(
-          context,
-          catalog,
-          i,
-          '',
-          pick,
-          onSave,
-          places: places,
-          pinned: pinnedNow.contains(i),
-          onPin: onPinStop == null ? null : () => _togglePin(i),
-        ),
+  Widget _rows(BuildContext context) {
+    final query = _text.text.trim();
+    final onPin = widget.onPinStop == null ? null : _togglePin;
+    final catalog = widget.catalog;
+    switch (_kind) {
+      case _Kind.saved:
+        final saved = within(widget.places, query, (p) => p.name);
+        if (saved.isEmpty) {
+          return widget.places.isEmpty
+              ? _Empty(txt.noSavedYet, txt.howToSave)
+              : _Said(txt.noSavedMatch);
+        }
+        return _upward([
+          for (final p in saved) _savedRow(p),
+          _Heading(txt.places),
+        ]);
+      case _Kind.recent:
+        final recent = within(_recent, query, _recentName);
+        if (recent.isEmpty) {
+          return _recent.isEmpty
+              ? _Empty(txt.noRecentYet, txt.howRecent)
+              : _Said(txt.noRecentMatch);
+        }
+        return _upward([
+          for (final s in recent) _recentRow(context, s),
+          _Heading(txt.recentSearches),
+        ]);
+      case null:
+    }
+    if (_near && widget.here != null) {
+      return _Near(
+        here: widget.here!,
+        catalog: catalog,
+        onPick: _pick,
+        onSave: widget.onSave,
+        pinned: _pinned,
+        onPinStop: onPin,
+        picking: _picking,
+      );
+    }
+    if (query.isNotEmpty) {
+      return _Results(
+        api: widget.api,
+        catalog: catalog,
+        places: widget.places,
+        query: query,
+        onPick: _pick,
+        onSave: widget.onSave,
+        pinned: _pinned,
+        onPinStop: onPin,
+        picking: _picking,
+        onMap: widget.onMap == null
+            ? null
+            : () {
+                Navigator.pop(context);
+                widget.onMap!();
+              },
+      );
+    }
+    if (widget.around case final around?) {
+      return _Around(
+        near: nearest(catalog, around),
+        catalog: catalog,
+        onPick: _pick,
+        onSave: widget.onSave,
+        pinned: _pinned,
+        onPinStop: onPin,
+        places: widget.places,
+      );
+    }
+    final recent = _recent.take(searchedShown).toList();
+    final here = widget.here;
+    // From the field outward: its own actions, a few saved places, the last
+    // picks, and the stops near the phone once it is located
+    final rows = [
+      ...?widget.actions?.call(context, () => Navigator.pop(context)),
+      if (widget.places.isNotEmpty) _savedPills(),
+      if (recent.isNotEmpty) ...[
+        for (final s in recent) _recentRow(context, s),
+        _Heading(txt.recentSearches),
+      ],
+    ];
+    if (here == null) return _upward(rows);
+    return ListenableBuilder(
+      listenable: here,
+      builder: (context, _) {
+        final at = here.fix?.point;
+        final near = here.state == Locating.on && at != null
+            ? nearest(catalog, at).take(nearShown).toList()
+            : const <(int, double)>[];
+        return _upward([
+          ...rows,
+          if (near.isNotEmpty) ...[
+            for (final (i, m) in near)
+              _stop(
+                context,
+                catalog,
+                i,
+                txt.away(m.round()),
+                _pick,
+                widget.onSave,
+                places: widget.places,
+                pinned: _pinned.contains(i),
+                onPin: onPin == null ? null : () => onPin(i),
+                picking: _picking,
+              ),
+            _Heading(txt.nearMe),
+          ],
+        ]);
+      },
+    );
+  }
+
+  /// The recent picks a renewed catalog still has
+  List<Searched> get _recent => [
+    for (final s in widget.api.searched)
+      if (s.stop == null || widget.catalog.stopIndex.containsKey(s.stop)) s,
   ];
+
+  String _recentName(Searched s) => s.stop == null
+      ? s.name!
+      : widget.catalog.stops[widget.catalog.stopIndex[s.stop]!].name;
+
+  Widget _recentRow(BuildContext context, Searched s) {
+    if (s.stop == null) {
+      return _Row(
+        title: s.name!,
+        under: '',
+        onTap: () => _pick(PlaceHit(s.at!, s.name!)),
+      );
+    }
+    final i = widget.catalog.stopIndex[s.stop]!;
+    return _stop(
+      context,
+      widget.catalog,
+      i,
+      '',
+      _pick,
+      widget.onSave,
+      places: widget.places,
+      pinned: _pinned.contains(i),
+      onPin: widget.onPinStop == null ? null : () => _togglePin(i),
+      picking: _picking,
+    );
+  }
+
+  Widget _savedRow(Place p) => _Row(
+    title: p.name,
+    under: '',
+    saved: true,
+    onTap: () => _pick(PlaceHit(p.at, p.name)),
+  );
+
+  /// A few saved places as quiet pills, the Saved toggle holding the rest
+  Widget _savedPills() => Semantics(
+    container: true,
+    label: txt.places,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          for (final p in widget.places.take(savedShown))
+            FilledButton.tonalIcon(
+              onPressed: () => _pick(PlaceHit(p.at, p.name)),
+              style: FilledButton.styleFrom(
+                backgroundColor: raised.withValues(alpha: 0.7),
+                foregroundColor: Colors.white,
+                minimumSize: const Size(0, kMinInteractiveDimension),
+              ),
+              icon: const Icon(Icons.star, color: accent, size: 18),
+              label: Text(p.name),
+            ),
+        ],
+      ),
+    ),
+  );
 
   /// A stop or a place found by name is kept to offer again; a saved place
   /// is offered as one already.
   void _remember(Hit hit) {
     final kept = switch (hit) {
-      StopHit(:final stop) => Searched.stop(catalog.stops[stop].id),
+      StopHit(:final stop) => Searched.stop(widget.catalog.stops[stop].id),
       PlaceHit(:final at, :final name)
-          when !places.any((p) => p.name == name) =>
+          when !widget.places.any((p) => p.name == name) =>
         Searched.place(name, at),
       PlaceHit() => null,
     };
-    if (kept != null) unawaited(api.holdSearched(kept));
+    if (kept != null) unawaited(widget.api.holdSearched(kept));
   }
 }
+
+/// [fromField] as a list read upward from the field under it, as tall as it
+/// is: the first row is the lowest. A section's heading follows its rows.
+///
+/// Its top edge fades over [_cueHeight] of padding: with nothing above, only
+/// the padding fades; a list taller than the room scrolls rows under the fade,
+/// the cue that more stand above, under the status bar it stops short of.
+Widget _upward(List<Widget> fromField) => ShaderMask(
+  key: const Key('search-scroll-cue'),
+  blendMode: BlendMode.dstIn,
+  shaderCallback: (bounds) => LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: const [Colors.transparent, Colors.black],
+    stops: [0, bounds.height == 0 ? 0 : _cueHeight / bounds.height],
+  ).createShader(bounds),
+  child: ListView(
+    shrinkWrap: true,
+    reverse: true,
+    padding: const EdgeInsets.only(top: _cueHeight),
+    children: fromField,
+  ),
+);
+
+/// The fade at the top of the answers, in logical pixels
+const _cueHeight = 16.0;
 
 /// Asks what to call [at], proposing [was], and saves it under that name.
 Future<void> _saveAs(
@@ -248,23 +595,20 @@ Future<void> _saveAs(
   if (name != null) onSave(name, at);
 }
 
-/// The stops nearest the phone. Nothing is asked of it until the row is
-/// tapped, unless it is already locating.
+/// Every stop near the phone, once it is located: the Stops near me toggle.
 class _Near extends StatelessWidget {
   const _Near({
     required this.here,
-    required this.gpsOnly,
     required this.catalog,
     required this.onPick,
     required this.onSave,
     this.pinned = const [],
     this.onPinStop,
+    this.picking = false,
   });
 
   final Here here;
-
-  /// Whether asking starts the location GPS-only, on Android.
-  final bool gpsOnly;
+  final bool picking;
   final Catalog catalog;
   final void Function(Hit hit) onPick;
   final void Function(String name, LatLng at) onSave;
@@ -276,47 +620,28 @@ class _Near extends StatelessWidget {
     listenable: here,
     builder: (context, _) {
       final at = here.fix?.point;
-      if (here.state != Locating.on || at == null) return _ask(context);
+      if (here.state == Locating.denied) return _Said(txt.noLocation);
+      if (here.state != Locating.on || at == null) {
+        return const SizedBox.shrink();
+      }
       final near = nearest(catalog, at);
       if (near.isEmpty) return _Said(txt.nothingNear);
-      return ListView(
-        children: [
-          _Heading(txt.nearMe),
-          for (final (i, m) in near)
-            _stop(
-              context,
-              catalog,
-              i,
-              txt.metres(m.round()),
-              onPick,
-              onSave,
-              pinned: pinned.contains(i),
-              onPin: onPinStop == null ? null : () => onPinStop!(i),
-            ),
-        ],
-      );
+      return _upward([
+        for (final (i, m) in near)
+          _stop(
+            context,
+            catalog,
+            i,
+            txt.away(m.round()),
+            onPick,
+            onSave,
+            pinned: pinned.contains(i),
+            onPin: onPinStop == null ? null : () => onPinStop!(i),
+            picking: picking,
+          ),
+      ]);
     },
   );
-
-  Widget _ask(BuildContext context) {
-    final waiting = here.state == Locating.waiting;
-    return ListView(
-      children: [
-        ListTile(
-          leading: const Icon(Icons.near_me_outlined),
-          title: Text(txt.nearMe),
-          subtitle: here.state == Locating.denied ? Text(txt.noLocation) : null,
-          trailing: waiting
-              ? const SizedBox.square(
-                  dimension: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : null,
-          onTap: waiting ? null : () => unawaited(here.start(gpsOnly: gpsOnly)),
-        ),
-      ],
-    );
-  }
 }
 
 /// The stops nearest a point held on the map, [near] them first.
@@ -342,29 +667,28 @@ class _Around extends StatelessWidget {
   @override
   Widget build(BuildContext context) => near.isEmpty
       ? _Said(txt.nothingNearHere)
-      : ListView(
-          children: [
-            _Heading(txt.nearHere),
-            for (final (i, m) in near)
-              _stop(
-                context,
-                catalog,
-                i,
-                txt.metres(m.round()),
-                onPick,
-                onSave,
-                places: places,
-                pinned: pinned.contains(i),
-                onPin: onPinStop == null ? null : () => onPinStop!(i),
-              ),
-          ],
-        );
+      : _upward([
+          for (final (i, m) in near)
+            _stop(
+              context,
+              catalog,
+              i,
+              txt.away(m.round()),
+              onPick,
+              onSave,
+              places: places,
+              pinned: pinned.contains(i),
+              onPin: onPinStop == null ? null : () => onPinStop!(i),
+            ),
+          _Heading(txt.nearHere),
+        ]);
 }
 
 /// A stop row names this many of its routes, so a hub's does not fill the list
 const _shownRoutes = 6;
 
-/// Stop [i] as a row, with [under] or the badges of [routes] beneath its name.
+/// Stop [i] as a row, the same wherever it shows, as on the web: [under], its
+/// distance when it has one, then the badges of its routes beneath its name.
 Widget _stop(
   BuildContext context,
   Catalog catalog,
@@ -372,25 +696,43 @@ Widget _stop(
   String under,
   void Function(Hit hit) onPick,
   void Function(String name, LatLng at) onSave, {
-  List<TransitRoute> routes = const [],
   List<Place> places = const [],
   bool pinned = false,
   VoidCallback? onPin,
+  bool picking = false,
 }) {
   final s = catalog.stops[i];
   final at = LatLng(s.lat, s.lon);
+  final title = s.title;
   return _Row(
-    icon: Icons.directions_bus_outlined,
-    title: s.name,
+    title: title.name,
+    // The code only where another stop has the same name: elsewhere it tells
+    // the rider nothing
+    code: _twins(catalog).contains(title.name) ? title.code : '',
     under: under,
-    routes: routes,
+    routes: [for (final r in s.routes.take(_shownRoutes)) catalog.routes[r]],
     saved: places.any((p) => p.isAt(at)),
     pinned: pinned,
-    onPin: onPin,
+    // A search that picks a journey's end acts on no stop but by picking it
+    onPin: picking ? null : onPin,
     onTap: () => onPick(StopHit(i)),
-    onSave: () => _saveAs(context, onSave, s.name, at),
+    onSave: picking ? null : () => _saveAs(context, onSave, s.name, at),
   );
 }
+
+final _twinsOf = Expando<Set<String>>();
+
+/// The stop names, without their codes, that more than one stop has.
+Set<String> _twins(Catalog catalog) => _twinsOf[catalog] ??= () {
+  final seen = <String, int>{};
+  for (final s in catalog.stops) {
+    seen.update(s.title.name, (n) => n + 1, ifAbsent: () => 1);
+  }
+  return {
+    for (final MapEntry(:key, :value) in seen.entries)
+      if (value > 1) key,
+  };
+}();
 
 class _Results extends StatefulWidget {
   const _Results({
@@ -402,12 +744,20 @@ class _Results extends StatefulWidget {
     required this.onSave,
     this.pinned = const [],
     this.onPinStop,
+    this.picking = false,
+    this.onMap,
   });
 
+  /// Whether a row picks a journey's end, so a stop's row has no pin
+  final bool picking;
+
+  /// Choose on the map, offered where nothing matched
+  final VoidCallback? onMap;
   final Api api;
   final Catalog catalog;
   final List<Place> places;
   final String query;
+
   final void Function(Hit hit) onPick;
   final void Function(String name, LatLng at) onSave;
   final List<int> pinned;
@@ -421,7 +771,9 @@ class _ResultsState extends State<_Results> {
   late final _names = [for (final s in widget.catalog.stops) words(s.name)];
   List<Found> _found = const [];
   bool _busy = false;
-  bool _failed = false;
+
+  /// Why the place search failed, or empty while it has not
+  String _failed = '';
   Timer? _timer;
 
   @override
@@ -446,7 +798,7 @@ class _ResultsState extends State<_Results> {
     _timer?.cancel();
     setState(() {
       _found = const [];
-      _failed = false;
+      _failed = '';
       _busy = _asked;
     });
     if (_busy) _timer = Timer(searchDebounce, () => unawaited(_ask()));
@@ -462,10 +814,13 @@ class _ResultsState extends State<_Results> {
           _busy = false;
         });
       }
-    } on Exception {
+    } on Exception catch (e) {
       if (mounted && asked == widget.query) {
         setState(() {
-          _failed = true;
+          // The cause, where the phone knows it
+          _failed = e is SocketException
+              ? txt.placesNeedConnection
+              : txt.noSearch;
           _busy = false;
         });
       }
@@ -494,73 +849,98 @@ class _ResultsState extends State<_Results> {
     );
     final stops = [for (final (_, i) in scored) i];
     final mine = matching(widget.places, widget.query);
+    // A section is named only once the list holds more than one kind of
+    // thing, as on the web
+    final named =
+        [mine, stops, _found].where((rows) => rows.isNotEmpty).length > 1;
+    // From the field outward: the best match lowest, each section's heading
+    // over its rows
     final rows = <Object>[
-      if (mine.isNotEmpty) txt.places,
       ...mine,
-      if (stops.isNotEmpty) txt.foundStops,
+      if (named && mine.isNotEmpty) txt.places,
       ...stops,
-      if (_found.isNotEmpty) txt.foundPlaces,
+      if (named && stops.isNotEmpty) txt.foundStops,
       ..._found,
+      if (named && _found.isNotEmpty) txt.foundPlaces,
     ];
+    if (rows.isEmpty) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_busy) const LinearProgressIndicator(minHeight: 2),
+          // No stop matched is said first, with a failed place search under
+          // it: the failure alone would read as "no such stop" when it is
+          // only the places service that is down. Only once the place search
+          // has answered or failed, as places may yet come. Stops near me,
+          // the next step, is the toggle right under
+          if (_asked && !_busy) ...[
+            _Said(_failed.isEmpty ? txt.nothingFound : txt.noStopFound),
+            if (_failed.isNotEmpty) _Said(_failed),
+            // In an end's search the map is a next step as well
+            if (widget.onMap case final onMap?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                child: FilledButton.tonalIcon(
+                  onPressed: onMap,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: raised.withValues(alpha: 0.7),
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(0, kMinInteractiveDimension),
+                  ),
+                  icon: const Icon(Icons.map_outlined, size: 18),
+                  label: Text(txt.chooseOnMap),
+                ),
+              ),
+          ],
+          if (!_asked && !_busy) _Said(txt.searchHint),
+        ],
+      );
+    }
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         if (_busy) const LinearProgressIndicator(minHeight: 2),
-        // No stop matched is said first, with a failed place search under
-        // it: the failure alone would read as "no such stop" when it is only
-        // the places service that is down. Only once the place search has
-        // answered or failed, as places may yet come
-        if (_asked && !_busy && rows.isEmpty)
-          _Said(_failed ? txt.noStopFound : txt.nothingFound),
-        if (!_asked && !_busy && rows.isEmpty) _Said(txt.searchHint),
-        if (_failed) _Said(txt.noSearch),
-        Expanded(
-          child: ListView.builder(
-            itemCount: rows.length,
-            itemBuilder: (context, i) {
-              final row = rows[i];
-              if (row is String) return _Heading(row);
-              if (row is int) {
-                return _stop(
-                  context,
-                  catalog,
-                  row,
-                  '',
-                  widget.onPick,
-                  widget.onSave,
-                  places: widget.places,
-                  pinned: widget.pinned.contains(row),
-                  onPin: widget.onPinStop == null
-                      ? null
-                      : () => widget.onPinStop!(row),
-                  routes: [
-                    for (final r in catalog.stops[row].routes.take(
-                      _shownRoutes,
-                    ))
-                      catalog.routes[r],
-                  ],
-                );
-              }
-              if (row is Place) {
-                return _Row(
-                  icon: Icons.star,
-                  title: row.name,
-                  under: '',
-                  onTap: () => widget.onPick(PlaceHit(row.at, row.name)),
-                );
-              }
-              final p = row as Found;
-              return _Row(
-                icon: Icons.place_outlined,
-                title: p.name,
-                under: p.where,
-                onTap: () =>
-                    widget.onPick(PlaceHit(p.at, p.name, where: p.where)),
-                onSave: () => _save(p.name, p.at),
-              );
-            },
-          ),
-        ),
+        // Stops found and the place search failed: its cause, as a quiet row
+        // after them, not as an error over answers that work. Held at the
+        // panel's top inside its padding, out of the scroll: at the far end
+        // of a full list it was cut by the panel's edge
+        if (_failed.isNotEmpty) _Quiet(_failed),
+        Flexible(child: _upward([for (final row in rows) _row(context, row)])),
       ],
+    );
+  }
+
+  Widget _row(BuildContext context, Object row) {
+    if (row is String) return _Heading(row);
+    if (row is int) {
+      return _stop(
+        context,
+        widget.catalog,
+        row,
+        '',
+        widget.onPick,
+        widget.onSave,
+        places: widget.places,
+        pinned: widget.pinned.contains(row),
+        onPin: widget.onPinStop == null ? null : () => widget.onPinStop!(row),
+        picking: widget.picking,
+      );
+    }
+    if (row is Place) {
+      return _Row(
+        title: row.name,
+        under: '',
+        saved: true,
+        onTap: () => widget.onPick(PlaceHit(row.at, row.name)),
+      );
+    }
+    final p = row as Found;
+    return _Row(
+      title: p.name,
+      under: p.where,
+      onTap: () => widget.onPick(PlaceHit(p.at, p.name, where: p.where)),
+      onSave: () => _save(p.name, p.at),
     );
   }
 }
@@ -575,6 +955,53 @@ class _Heading extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
     child: Text(text, style: Theme.of(context).textTheme.labelLarge),
+  );
+}
+
+/// A toggle's empty list: what it lacks, and what fills it.
+class _Empty extends StatelessWidget {
+  const _Empty(this.text, this.how);
+
+  final String text;
+  final String how;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(12),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(text, style: Theme.of(context).textTheme.bodyMedium),
+        const SizedBox(height: 4),
+        Text(how, style: Theme.of(context).textTheme.bodySmall),
+      ],
+    ),
+  );
+}
+
+/// A row of small print after the rows, saying what is missing from them.
+class _Quiet extends StatelessWidget {
+  const _Quiet(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+    child: Row(
+      children: [
+        Icon(
+          Icons.info_outline,
+          size: 16,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(text, style: Theme.of(context).textTheme.bodySmall),
+        ),
+      ],
+    ),
   );
 }
 
@@ -595,7 +1022,6 @@ const _badgeGap = 4.0;
 
 class _Row extends StatelessWidget {
   const _Row({
-    required this.icon,
     required this.title,
     required this.under,
     required this.onTap,
@@ -604,14 +1030,19 @@ class _Row extends StatelessWidget {
     this.onPin,
     this.pinned = false,
     this.routes = const [],
+    this.code = '',
   });
 
-  final IconData icon;
+  /// Whole, on as many lines as it takes: a name cut short may be the half
+  /// that tells two stops apart
   final String title;
+
+  /// A stop's code as a muted tag after its name, or empty
+  final String code;
   final String under;
   final VoidCallback onTap;
 
-  /// Shown as badges in place of [under]
+  /// Shown as badges after [under]
   final List<TransitRoute> routes;
 
   /// Null for a place already saved
@@ -624,24 +1055,49 @@ class _Row extends StatelessWidget {
   final VoidCallback? onPin;
   final bool pinned;
 
+  /// One line that wraps, as the web's row: the name, a twin's code, the
+  /// distance and the routes' badges, with no leading icon - a stop's bus
+  /// stood twice, as the icon and as its badges
   @override
   Widget build(BuildContext context) => ListTile(
-    leading: Icon(icon),
-    title: Text(title, overflow: TextOverflow.ellipsis),
-    subtitle: routes.isNotEmpty
-        ? Padding(
-            padding: const EdgeInsets.only(top: _badgeGap),
-            child: Wrap(
-              spacing: _badgeGap,
-              runSpacing: _badgeGap,
-              children: [
-                for (final r in routes) RouteBadge(route: r, fontSize: 10),
-              ],
+    title: Wrap(
+      spacing: 8,
+      runSpacing: _badgeGap,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(title),
+        if (code.isNotEmpty)
+          Semantics(
+            label: '${txt.stopCode} $code',
+            excludeSemantics: true,
+            child: DecoratedBox(
+              decoration: const ShapeDecoration(
+                color: raised,
+                shape: StadiumBorder(),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                child: Text(
+                  code,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
             ),
-          )
-        : under.isEmpty
-        ? null
-        : Text(under, overflow: TextOverflow.ellipsis),
+          ),
+        if (under.isNotEmpty)
+          Text(under, style: Theme.of(context).textTheme.bodySmall),
+        if (routes.isNotEmpty)
+          Wrap(
+            spacing: _badgeGap,
+            runSpacing: _badgeGap,
+            children: [
+              for (final r in routes) RouteBadge(route: r, fontSize: 10),
+            ],
+          ),
+      ],
+    ),
     onTap: onTap,
     trailing: onPin != null
         ? IconButton(
@@ -652,10 +1108,14 @@ class _Row extends StatelessWidget {
             tooltip: pinned ? txt.unpin : txt.pin,
             onPressed: onPin,
           )
+        : saved
+        ? Icon(
+            Icons.star,
+            color: Theme.of(context).colorScheme.primary,
+            semanticLabel: txt.savedToggle,
+          )
         : onSave == null
         ? null
-        : saved
-        ? Icon(Icons.star, color: Theme.of(context).colorScheme.primary)
         : IconButton(
             icon: const Icon(Icons.star_outline),
             tooltip: txt.savePlace,

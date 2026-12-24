@@ -27,6 +27,10 @@ import 'strings.dart';
 /// Rynok Square, which the server's place search also ranks from.
 const lviv = LatLng(49.8419, 24.0315);
 
+/// Where the map opens in: the web's `START`, close enough that every stop
+/// is drawn (`allStopsZoom`)
+const startZoom = 14.3 + webZoomOffset;
+
 class MapTab extends StatelessWidget {
   const MapTab({
     super.key,
@@ -39,9 +43,12 @@ class MapTab extends StatelessWidget {
     required this.live,
     required this.stops,
     required this.faint,
+    this.stopsAlways = false,
     required this.selected,
     required this.theme,
     required this.here,
+    required this.onLayers,
+    required this.layered,
     this.onLocate,
     this.card,
     this.covered = false,
@@ -49,6 +56,8 @@ class MapTab extends StatelessWidget {
     required this.empty,
     required this.marks,
     required this.journey,
+    this.walking = false,
+    this.journeyNow,
     this.lowFloor = false,
     required this.pins,
     required this.places,
@@ -79,6 +88,9 @@ class MapTab extends StatelessWidget {
 
   /// Every other stop: drawn faint and tappable from close in.
   final List<int> faint;
+
+  /// [stops] drawn at every zoom: an open line's, framed whole.
+  final bool stopsAlways;
   final int? selected;
   final MapTheme theme;
 
@@ -86,6 +98,10 @@ class MapTab extends StatelessWidget {
 
   /// Also run by the locate button, after it has moved to the dot.
   final VoidCallback? onLocate;
+
+  /// The layers button's sheet, and whether anything in it is on.
+  final VoidCallback onLayers;
+  final bool layered;
 
   /// Across the bottom, under the map buttons rather than over them. It
   /// brings its own gap above, so that an offstage one leaves the buttons
@@ -105,6 +121,15 @@ class MapTab extends StatelessWidget {
   /// The ends of a journey being planned, lettered rather than coloured.
   final List<({LatLng at, String label})> marks;
   final Journey? journey;
+
+  /// Whether [journey] starts with a walk under way.
+  final bool walking;
+
+  /// Reads [journey] anew on every live tick: while following, the times
+  /// still to come move with the arrivals, and the pills must move with
+  /// them. Null off a follow, where the journey is the planned one and
+  /// ticks only move vehicles.
+  final Journey? Function()? journeyNow;
 
   /// Mark the vehicles the feed calls low floor.
   final bool lowFloor;
@@ -135,7 +160,7 @@ class MapTab extends StatelessWidget {
           options: MapOptions(
             onMapReady: onMapReady,
             initialCenter: lviv,
-            initialZoom: 13,
+            initialZoom: startZoom,
             minZoom: minZoom,
             maxZoom: maxZoom,
             onTap: (_, point) => onTap(point),
@@ -163,11 +188,40 @@ class MapTab extends StatelessWidget {
                 memoryTileDataCacheMaxSize: tileMemoryCount,
               ),
             if (traffic) TrafficLayer(api: api),
+            // The journey under the vehicles: a route line over the ridden
+            // vehicle strikes its number out
+            if (journey case final journey?)
+              journeyNow == null
+                  ? JourneyLayer(
+                      journey: journey,
+                      walking: walking,
+                      catalog: catalog,
+                      theme: theme,
+                      places: places,
+                      pins: pins,
+                      here: here.fix?.point,
+                    )
+                  : AnimatedBuilder(
+                      animation: live,
+                      builder: (context, _) => switch (journeyNow?.call()) {
+                        final now? => JourneyLayer(
+                          journey: now,
+                          walking: walking,
+                          catalog: catalog,
+                          theme: theme,
+                          places: places,
+                          pins: pins,
+                          here: here.fix?.point,
+                        ),
+                        _ => const SizedBox.shrink(),
+                      },
+                    ),
             VehicleLayer(
               catalog: catalog,
               live: live,
               stops: stops,
               faint: faint,
+              stopsAlways: stopsAlways,
               selected: selected,
               theme: theme,
               here: here,
@@ -179,13 +233,6 @@ class MapTab extends StatelessWidget {
               ridden: riddenBy(journey),
               lowFloor: lowFloor,
             ),
-            if (journey case final journey?)
-              JourneyLayer(
-                journey: journey,
-                catalog: catalog,
-                theme: theme,
-                places: places,
-              ),
             // The journey's own pills name its ends while it is drawn.
             if (journey == null && marks.isNotEmpty)
               MarkerLayer(
@@ -215,39 +262,51 @@ class MapTab extends StatelessWidget {
                     ),
                 ],
               ),
-            const _Attribution(),
+            // Above the tab bar, which would otherwise sit on the credits
+            Padding(
+              padding: EdgeInsets.only(bottom: floatingBottom(context)),
+              child: const _Attribution(),
+            ),
           ],
         ),
         // Android's own swipes (home, back) start in these strips; left to the
         // map, a swipe up to leave the app also drags it
         ..._gestureStrips(MediaQuery.systemGestureInsetsOf(context)),
+        // The map's buttons stand at the middle right, within a thumb's reach
+        // (layout rules), in the web's order: layers, where I am, zoom. A card
+        // rising off the bottom goes over them, as on the web
         Positioned(
-          left: floatingGap,
           right: floatingGap,
-          bottom:
-              floatingBottom(context) +
-              (searchPill ? topBarHeight + floatingGap : 0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Align(
-                alignment: Alignment.centerRight,
-                child: ExcludeSemantics(
-                  excluding: covered,
-                  child: MapControls(
-                    map: map,
-                    here: here,
-                    gpsOnly: api.gpsOnly,
-                    onLocate: onLocate,
-                  ),
-                ),
+          top: 0,
+          bottom: 0,
+          child: Center(
+            // Hidden while a panel spans the map, as on the web's phone: half
+            // under the panel, they could be neither read nor reached
+            child: Visibility(
+              visible: !covered,
+              maintainState: true,
+              child: MapControls(
+                map: map,
+                here: here,
+                gpsOnly: api.gpsOnly,
+                onLayers: onLayers,
+                layered: layered,
+                onLocate: onLocate,
               ),
-              ?card,
-            ],
+            ),
           ),
         ),
-        if (empty)
+        if (card != null)
+          Positioned(
+            left: floatingGap,
+            right: floatingGap,
+            bottom:
+                floatingBottom(context) +
+                (searchPill ? topBarHeight + floatingGap : 0),
+            child: card!,
+          ),
+        // The note gives way to a card, which it would cover
+        if (empty && card == null)
           Align(
             alignment: Alignment.bottomCenter,
             child: Padding(

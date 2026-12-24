@@ -21,6 +21,8 @@ class Followed {
     required this.to,
     required this.tag,
     this.stage,
+    this.speed,
+    this.timetable,
   });
 
   factory Followed.fromJson(Map<String, dynamic> j) => Followed(
@@ -33,6 +35,8 @@ class Followed {
     stage: j['stage'] == null
         ? null
         : Stage.fromJson(j['stage'] as Map<String, dynamic>),
+    speed: (j['speed'] as num?)?.toDouble(),
+    timetable: j['timetable'] as bool?,
   );
 
   final Journey journey;
@@ -42,11 +46,20 @@ class Followed {
   /// How far along it was, as the follower last said
   final Stage? stage;
 
+  /// km/h the journey was planned at, when not the usual pace; null for the
+  /// usual one, and in a record kept before the pace was
+  final double? speed;
+
+  /// Whether it may ride the timetable alone, when not as the settings say
+  final bool? timetable;
+
   Map<String, Object?> toJson() => {
     'journey': journey.toJson(),
     'to': {'lat': to.latitude, 'lon': to.longitude},
     'tag': tag,
     'stage': stage?.toJson(),
+    if (speed != null) 'speed': speed,
+    if (timetable != null) 'timetable': timetable,
   };
 
   /// Kept as [raw], unless the city has moved on to another catalog than
@@ -66,5 +79,12 @@ class Followed {
   /// What to keep once the follower says [next]: null once arrived
   Followed? at(Stage next) => next.kind == StageKind.arrived
       ? null
-      : Followed(journey: journey, to: to, tag: tag, stage: next);
+      : Followed(
+          journey: journey,
+          to: to,
+          tag: tag,
+          stage: next,
+          speed: speed,
+          timetable: timetable,
+        );
 }

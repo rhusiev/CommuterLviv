@@ -14,8 +14,13 @@ import 'package:latlong2/latlong.dart';
 import 'api.dart';
 import 'backups_dialog.dart';
 import 'end_field.dart';
+import 'here.dart';
 import 'eta.dart';
 import 'journey_option.dart';
+import 'journey_options.dart';
+import 'leave.dart';
+import 'leave_picker.dart';
+import 'legs.dart' show samePlan, sameRides;
 import 'models.dart';
 import 'planner.dart';
 import 'point_label.dart';
@@ -23,7 +28,6 @@ import 'route_badge.dart';
 import 'sheets.dart';
 import 'strings.dart';
 import 'theme.dart';
-import 'walk_speed.dart';
 
 class JourneyPanel extends StatefulWidget {
   const JourneyPanel({
@@ -34,12 +38,16 @@ class JourneyPanel extends StatefulWidget {
     required this.from,
     this.aboard,
     required this.to,
+    this.inSight = true,
+    this.following,
+    this.followingLive,
     required this.picking,
     required this.onPick,
     required this.folded,
     required this.onFold,
     required this.onSwap,
     required this.onHere,
+    this.here,
     required this.onStop,
     required this.onLine,
     required this.places,
@@ -49,6 +57,7 @@ class JourneyPanel extends StatefulWidget {
     required this.onSave,
     required this.onPlace,
     required this.onShow,
+    this.onFound,
     required this.onFollow,
     required this.ask,
     required this.onAsked,
@@ -67,6 +76,17 @@ class JourneyPanel extends StatefulWidget {
   final Aboard? aboard;
   final LatLng? to;
 
+  /// Whether its tab is up: it stays built under another tab, and an hour out
+  /// of sight there makes the leave time now again, as a closed app does
+  final bool inSight;
+
+  /// The journey followed, if any: what is found is kept as it was chosen
+  /// from, and its option is marked
+  final Journey? following;
+
+  /// [following] with its times made live, as the follow card says them
+  final Journey? followingLive;
+
   /// The end waiting on a tap on the map; the panel folds out of its way
   final End? picking;
   final void Function(End? which) onPick;
@@ -76,6 +96,9 @@ class JourneyPanel extends StatefulWidget {
   final void Function(bool folded) onFold;
   final VoidCallback onSwap;
   final void Function(End which) onHere;
+
+  /// Where the phone is, for the stops near it in an end's search
+  final Here? here;
   final void Function(int stop) onStop;
 
   final void Function(int route) onLine;
@@ -93,7 +116,12 @@ class JourneyPanel extends StatefulWidget {
 
   /// The option picked to be drawn on the map, or null once none is
   final void Function(Journey? journey) onShow;
-  final void Function(Journey journey) onFollow;
+
+  /// Options were found and none is open: the map frames them all
+  final void Function(List<Journey> options)? onFound;
+
+  /// Follows [journey], walked at [speed] km/h, the pace it was planned at
+  final void Function(Journey journey, double speed, bool timetable) onFollow;
 
   /// Search as soon as both ends are set, once, then say so through [onAsked]
   final bool ask;
@@ -141,22 +169,45 @@ class _JourneyPanelState extends State<JourneyPanel>
     for (final p in widget.places) {
       if (p.isAt(at)) return p.name;
     }
-    return _nameOf(at) ?? pointLabel(widget.catalog, at);
+    return _nameOf(at) ?? placeLabel(widget.catalog, at);
   }
 
-  /// Unix seconds to leave at; null is now, which is what the server assumes.
-  late int? _at = widget.api.leave.open(DateTime.now());
+  /// The day and time to leave as set; null is now.
+  late Leaving? _leaving = widget.api.leave.open(DateTime.now());
+
+  /// What that comes to: unix seconds to leave at, or null for now - which
+  /// is what the server assumes - unless it waits for a time to be set.
+  int? get _at => switch (leaveAt(_leaving, DateTime.now())) {
+    LeaveAtTime(:final at) => at,
+    _ => null,
+  };
+
+  /// The time field holds what is not a time.
+  bool _badTime = false;
+
+  /// No search goes while the leave time is not one yet.
+  bool get _timeWaits =>
+      widget.aboard == null &&
+      (_badTime ||
+          switch (leaveAt(_leaving, DateTime.now())) {
+            LeaveNeedsTime() || LeavePassed() => true,
+            _ => false,
+          });
+
+  /// Find waits for what the foot says: a time mistyped is said at its field.
+  bool get _footWaits => _timeWaits && !_badTime;
 
   late Prefer _prefer = widget.api.prefer;
   late Set<String> _avoid = widget.api.avoid;
+
+  /// Whether this journey may ride the timetable alone. As the pace, it
+  /// starts as the settings say and never changes them: turned off for one
+  /// journey, it went on leaving rides out of every later one
   late bool _timetable = widget.api.useTimetable;
 
-  /// The order and filters cards in the panel, open one at a time: they stand
-  /// above the Find row in the panel's flow instead of closing per tap
-  bool _orderOpen = false;
-  bool _filtersOpen = false;
-
-  /// km/h on the level, starting from the one kept as the usual.
+  /// km/h on the level for this journey. It starts at the usual pace from
+  /// the settings and never changes it: the usual pace is how the rider
+  /// walks, this one how they feel now. It lasts while the planner is open
   late double _speed = widget.api.walkSpeed;
 
   /// A search asked for is waiting for the frame to end
@@ -179,26 +230,88 @@ class _JourneyPanelState extends State<JourneyPanel>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final now = DateTime.now();
+    // Under another tab it is out of sight already, counted from then
+    if (!widget.inSight) return;
     if (state == AppLifecycleState.paused) widget.api.leave.leftAt(now);
-    if (state == AppLifecycleState.resumed && widget.api.leave.back(now)) {
-      _leave(null);
+    if (state == AppLifecycleState.resumed) _back(now);
+  }
+
+  /// How long the panel may be out of sight before options found to leave now
+  /// are asked for again: chosen, not derived - a wait read off them is a
+  /// minute out by then
+  static const _renewAfter = Duration(minutes: 1);
+
+  /// In sight again: long away, it starts over; a minute away, options found
+  /// to leave now are found again, as their waits no longer hold - unless one
+  /// is followed, which a new list would lose among others. [later]
+  /// while the parent builds, as either is a setState of its own
+  void _back(DateTime now, {bool later = false}) {
+    final gone = widget.api.leave.gone(now);
+    final long = widget.api.leave.back(now);
+    void act() {
+      if (long) {
+        _away();
+      } else if (widget.following == null &&
+          leaveAt(_leaving, now) is LeaveNow &&
+          _options != null &&
+          gone >= _renewAfter) {
+        unawaited(_search(reopen: _shown));
+      }
     }
+
+    if (!later) return act();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) act();
+    });
   }
 
   @override
   void didUpdateWidget(JourneyPanel old) {
     super.didUpdateWidget(old);
+    if (old.inSight != widget.inSight) {
+      final now = DateTime.now();
+      if (!widget.inSight) {
+        widget.api.leave.leftAt(now);
+      } else {
+        _back(now, later: true);
+      }
+    }
     if (old.from != widget.from ||
         old.aboard != widget.aboard ||
         old.to != widget.to ||
         old.catalog != widget.catalog) {
-      _forget();
+      // The parent is building the new props: its reaction to the shown
+      // journey changes is a setState of its own, which a build may not do
+      _forget(deferNotify: true);
+      if (_swapped && _ready) {
+        // A build may not search, as above
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _ready) unawaited(_search());
+        });
+      }
     }
+    _swapped = false;
     _askIfReady();
   }
 
+  /// Set by a swap while options stood: the reversed journey is searched at
+  /// once, not left for Find
+  bool _swapped = false;
+
   bool get _ready =>
       (widget.from != null || widget.aboard != null) && widget.to != null;
+
+  /// Both ends the same place: Find waits and says so, rather than going
+  /// grey with no reason
+  bool get _sameEnds {
+    final from = widget.from;
+    final to = widget.to;
+    return from != null &&
+        to != null &&
+        widget.aboard == null &&
+        (from.latitude - to.latitude).abs() < 0.0001 &&
+        (from.longitude - to.longitude).abs() < 0.0001;
+  }
 
   /// Searching changes the parent's state, which a build may not do
   void _askIfReady() {
@@ -212,18 +325,30 @@ class _JourneyPanelState extends State<JourneyPanel>
     });
   }
 
-  void _forget() {
+  void _forget({bool deferNotify = false}) {
     // An answer for the old ends is dropped, and with it any search still
     // running for them: nothing may stay busy for a search that cannot land
     _searchVersion++;
     _busy = false;
+    _isAskedByNote = false;
     _options = null;
     _failed = null;
     _report = _reportSaid = null;
     _answer = null;
     _built = {};
     _from = {};
-    _show(null);
+    if (!deferNotify) {
+      _show(null);
+      return;
+    }
+    final wasShown = _shown != null;
+    _shown = null;
+    if (!wasShown) return;
+    // The parent is told once the frame that rebuilt these props has ended
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // A journey shown meanwhile has already told it what is drawn now
+      if (mounted && _shown == null) widget.onShow(null);
+    });
   }
 
   void _show(Journey? journey) {
@@ -232,50 +357,24 @@ class _JourneyPanelState extends State<JourneyPanel>
     widget.onShow(journey);
   }
 
-  /// The last day any time of which the server still plans, 30 days ahead
-  static const _lastDay = 29;
-
-  DateTime get _leaving => _at == null
+  /// When the search leaves, as a time: now when none is set
+  DateTime get _leaveTime => _at == null
       ? DateTime.now()
       : DateTime.fromMillisecondsSinceEpoch(_at! * 1000);
 
-  void _leave(DateTime? at) => setState(() {
-    _at = at == null ? null : at.millisecondsSinceEpoch ~/ 1000;
-    widget.api.leave.hold(_at);
+  /// Long out of sight: the leave time is now again, and this journey's own
+  /// pace and timetable choice go back to the usual ones in Settings
+  void _away() {
+    _speed = widget.api.walkSpeed;
+    _timetable = widget.api.useTimetable;
+    _leave(null);
+  }
+
+  void _leave(Leaving? leaving) => setState(() {
+    _leaving = leaving;
+    widget.api.leave.hold(leaving);
     _forget();
   });
-
-  /// Keeps the time of day, or leaves now on a day that is today by then.
-  Future<void> _pickDay() async {
-    final now = DateTime.now();
-    final was = _leaving;
-    final day = await showDatePicker(
-      context: context,
-      initialDate: was,
-      firstDate: DateUtils.dateOnly(now),
-      lastDate: DateUtils.addDaysToDate(now, _lastDay),
-    );
-    if (day == null) return;
-    final at = DateTime(day.year, day.month, day.day, was.hour, was.minute);
-    _leave(at.isAfter(now) ? at : null);
-  }
-
-  /// A time already past is meant for the next day.
-  Future<void> _pickTime() async {
-    final was = _leaving;
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(was),
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
-        child: child!,
-      ),
-    );
-    if (picked == null) return;
-    var at = DateTime(was.year, was.month, was.day, picked.hour, picked.minute);
-    if (at.isBefore(DateTime.now())) at = at.add(const Duration(days: 1));
-    _leave(at);
-  }
 
   String _dayName(DateTime at) {
     final today = DateUtils.dateOnly(DateTime.now());
@@ -286,30 +385,23 @@ class _JourneyPanelState extends State<JourneyPanel>
     };
   }
 
-  void _orderBy(Prefer p) {
-    setState(() => _prefer = p);
-    widget.api.setPrefer(p);
-  }
-
   void _toggleTimetable(bool on, {bool byNote = false}) {
     setState(() => _timetable = on);
-    // The same switch as in Settings: one state, kept in both
-    unawaited(widget.api.setUseTimetable(on));
     // Shown options may rest on what is now left out: ask again, and
     // supersede a search still in flight that was asked with it on
     if (_options != null || _busy) unawaited(_search(byNote: byNote));
   }
 
-  void _toggleMode(String mode) {
-    final next = {..._avoid};
-    if (!next.remove(mode)) next.add(mode);
+  void _setAvoid(Set<String> next) {
     setState(() => _avoid = next);
     unawaited(widget.api.setAvoid(next));
     // Shown options rode what is now left out: ask again
     if (_options != null) unawaited(_search());
   }
 
-  Future<void> _search({bool byNote = false}) async {
+  /// [reopen] is the option open before: an option riding the same in the
+  /// answer opens in its place
+  Future<void> _search({bool byNote = false, Journey? reopen}) async {
     final from = widget.from;
     final aboard = widget.aboard;
     final to = widget.to;
@@ -330,14 +422,16 @@ class _JourneyPanelState extends State<JourneyPanel>
     setState(() {
       _busy = true;
       _failed = null;
-      _isAskedByNote = byNote;
+      // Once the timetable was turned on for nothing to ride, a search again
+      // with it on still says so: a second Find left a bare "Walk all the way"
+      _isAskedByNote = byNote || (_isAskedByNote && _timetable);
       // Set before it passed, it is no time to leave at any more
-      if (_at != null && !_leaving.isAfter(DateTime.now())) {
-        _at = null;
+      if (_leaving?.time != null && _at == null) {
+        _leaving = null;
         widget.api.leave.hold(null);
       }
       _isTooFar =
-          aboard == null && _leaving.difference(DateTime.now()) > _tracked;
+          aboard == null && _leaveTime.difference(DateTime.now()) > _tracked;
     });
     try {
       final got = await widget.planner.plan(
@@ -361,7 +455,13 @@ class _JourneyPanelState extends State<JourneyPanel>
         _built = {};
         _from = {};
       });
-      _show(null);
+      final same = reopen == null
+          ? null
+          : got.options.where((o) => sameRides(o, reopen)).firstOrNull;
+      setState(() => _show(same));
+      if (same == null && got.options.isNotEmpty) {
+        widget.onFound?.call(got.options);
+      }
     } catch (e) {
       if (!mounted || mine != _searchVersion) return;
       final preparing = e is ApiError && e.preparing;
@@ -446,6 +546,10 @@ class _JourneyPanelState extends State<JourneyPanel>
       final End end => _Picking(end: end, onCancel: () => widget.onPick(null)),
       null when widget.folded => _Folded(
         shown: _shown,
+        ends: _ready
+            ? '${widget.aboard != null ? txt.aboard : _endName(widget.from)} '
+                  '→ ${_endName(widget.to)}'
+            : null,
         catalog: widget.catalog,
         onOpen: () => widget.onFold(false),
       ),
@@ -455,7 +559,7 @@ class _JourneyPanelState extends State<JourneyPanel>
 
   Widget _open(BuildContext context) {
     final aboard = widget.aboard;
-    final ready = _ready;
+    final ready = _ready && !_sameEnds;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       child: Column(
@@ -480,6 +584,7 @@ class _JourneyPanelState extends State<JourneyPanel>
                           catalog: widget.catalog,
                           onPick: () => widget.onPick(end),
                           onHere: () => widget.onHere(end),
+                          here: widget.here,
                           name: _nameOf(
                             end == End.from ? widget.from : widget.to,
                           ),
@@ -510,7 +615,12 @@ class _JourneyPanelState extends State<JourneyPanel>
                         tooltip: txt.hidePanel,
                       ),
                     IconButton(
-                      onPressed: aboard == null ? widget.onSwap : null,
+                      onPressed: aboard == null
+                          ? () {
+                              _swapped = _options != null;
+                              widget.onSwap();
+                            }
+                          : null,
                       icon: const Icon(Icons.swap_vert),
                       tooltip: txt.swap,
                     ),
@@ -529,32 +639,62 @@ class _JourneyPanelState extends State<JourneyPanel>
                 ),
               ),
             ),
-          if (_options != null) Flexible(child: _results()),
-          if (_orderOpen) _orderCard(),
-          if (_filtersOpen) _filtersCard(),
+          // Editing the ends hides the options: the fields drop to the
+          // panel's foot, within reach, instead of standing above the list
+          if (_options != null && !_editEnds) Flexible(child: _results()),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton(
-                  onPressed: ready && !_busy ? _search : null,
-                  child: Text(
-                    _busy ? txt.searching : txt.findJourney,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+          // The options over Find, a row of their own: beside it, the
+          // order's name and the tags of what is changed were cut
+          _optionsTrigger(),
+          const SizedBox(height: 4),
+          SizedBox(
+            width: double.infinity,
+            // Disabled, it says what enables it; once results stand,
+            // searching again is the quiet act and following leads
+            child: Tooltip(
+              message: ready && !_timeWaits || _busy ? '' : _waitsFor,
+              child: FilledButton.icon(
+                onPressed: ready && !_busy && !_timeWaits ? _search : null,
+                // Once options stand it is the quiet act, as on the web:
+                // the raised fill, its text white and its glyph, apart
+                // from a disabled grey
+                style: _options != null ? _quiet : null,
+                icon: _options != null
+                    ? const Icon(Icons.search, size: 18)
+                    : null,
+                label: Text(
+                  _busy ? txt.searching : txt.findJourney,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 150),
-                child: _filtersTrigger(),
-              ),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: 150),
-                child: _orderTrigger(),
-              ),
-            ],
+            ),
           ),
+          // Disabled, Find keeps its name and this says what enables it
+          // Its row is kept until options stand, so setting the second end
+          // moves nothing under a tap: Find stayed put for the eye but not the
+          // finger
+          if (_options == null || (!ready && !_busy) || _timeWaits)
+            Visibility(
+              visible: (!ready || _footWaits) && !_busy,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  _waitsFor,
+                  style: material.Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(
+                        color: widget.aboard != null
+                            ? null
+                            : leaveAt(_leaving, DateTime.now()) is LeavePassed
+                            ? Colors.amber.shade300
+                            : null,
+                      ),
+                ),
+              ),
+            ),
 
           if (_options != null && _reportSaid != null)
             Padding(
@@ -564,11 +704,15 @@ class _JourneyPanelState extends State<JourneyPanel>
                 style: material.Theme.of(context).textTheme.bodySmall,
               ),
             ),
+          // A button that says what it sends and to whom, as the web's
           if (_options != null && _report != null)
-            TextButton.icon(
-              onPressed: _sendReport,
-              icon: const Icon(Icons.flag_outlined),
-              label: Text(txt.report),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.tonalIcon(
+                onPressed: _sendReport,
+                icon: const Icon(Icons.flag_outlined),
+                label: Text(txt.report),
+              ),
             ),
         ],
       ),
@@ -585,13 +729,50 @@ class _JourneyPanelState extends State<JourneyPanel>
         Expanded(
           child: InkWell(
             onTap: () => setState(() => _editEnds = true),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text(
-                '$from → $to',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: material.Theme.of(context).textTheme.bodyMedium,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: kMinInteractiveDimension,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      '$from → $to',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: material.Theme.of(context).textTheme.bodyMedium,
+                    ),
+                    // A time set earlier must not pass for now: a journey two
+                    // days off read as today's
+                    if (widget.aboard == null && _at != null)
+                      Row(
+                        spacing: 4,
+                        children: [
+                          Icon(
+                            Icons.schedule,
+                            size: 14,
+                            color: material.Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.color,
+                          ),
+                          Flexible(
+                            child: Text(
+                              '${_dayName(_leaveTime)} ${clockTime(_at!)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: material.Theme.of(context)
+                                  .textTheme
+                                  .bodySmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -610,203 +791,135 @@ class _JourneyPanelState extends State<JourneyPanel>
     );
   }
 
-  /// The chips' shape, the same as the fields' above them
-  static const _pill = StadiumBorder();
-
-  /// When to set off - unless already on board - and how to rank the options.
-  Widget _when() => Row(
-    children: [
-      if (widget.aboard == null) ...[
-        SizedBox(
-          width: 76,
-          child: RowLabel(text: txt.departAt, icon: Icons.schedule),
-        ),
-        Tooltip(
-          message: txt.leaveOn,
-          child: ActionChip(
-            label: Text(_dayName(_leaving)),
-            onPressed: _pickDay,
-            shape: _pill,
-          ),
-        ),
-        const SizedBox(width: 8),
-        InputChip(
-          label: Text(_at == null ? txt.now : clockTime(_at!)),
-          shape: _pill,
-          onPressed: _pickTime,
-          // The ✕ clears the time only: the day it was set for stays picked
-          onDeleted: _at == null
-              ? null
-              : () {
-                  final now = DateTime.now();
-                  final day = _leaving;
-                  final kept = DateTime(
-                    day.year,
-                    day.month,
-                    day.day,
-                    now.hour,
-                    now.minute,
-                  );
-                  _leave(kept.isAfter(now) ? kept : null);
-                },
-        ),
-      ],
-    ],
+  /// Every act but the one the panel leads to: the web's `btn-quiet`.
+  static final _quiet = FilledButton.styleFrom(
+    backgroundColor: raised.withValues(alpha: 0.7),
+    foregroundColor: Colors.white,
   );
 
-  /// How the options are ordered - and nothing else. What may be ridden
-  /// (the timetable, the vehicle types, the walking pace) lives in the card
-  /// beside it, open at a time in the panel's flow rather than a popup that
-  /// closes on every tap: mixing the two made the sort button a grab-bag
-  /// nobody could predict.
-  void _toggleOrderCard() => setState(() {
-    _orderOpen = !_orderOpen;
-    if (_orderOpen) _filtersOpen = false;
-  });
+  /// Why Find waits, said under it: what is wrong with the time first, as it
+  /// is just set, then the ends, both set to one place, then a time still to
+  /// set. A time mistyped is
+  /// said under its field.
+  String get _waitsFor =>
+      widget.aboard == null && leaveAt(_leaving, DateTime.now()) is LeavePassed
+      ? txt.pastTimeFirst
+      : !_ready
+      ? txt.setBothEnds
+      : _sameEnds
+      ? txt.sameEnds
+      : switch (leaveAt(_leaving, DateTime.now())) {
+          LeaveNeedsTime() => txt.setTimeFirst,
+          LeavePassed() => txt.pastTimeFirst,
+          _ => txt.setBothEnds,
+        };
 
-  void _toggleFiltersCard() => setState(() {
-    _filtersOpen = !_filtersOpen;
-    if (_filtersOpen) _orderOpen = false;
-  });
+  /// When to set off, unless already on board.
+  Widget _when() => widget.aboard != null
+      ? const SizedBox.shrink()
+      : LeavePicker(
+          leaving: _leaving,
+          onLeaving: _leave,
+          onBad: (bad) {
+            if (mounted && bad != _badTime) setState(() => _badTime = bad);
+          },
+          label: SizedBox(
+            width: 76,
+            child: RowLabel(text: txt.departAt, icon: Icons.schedule),
+          ),
+        );
 
-  /// The filters trigger's one word for what is left out, so the state reads
-  /// without opening the card; the full sentence stays in its tooltip
-  String _filtersWord() {
-    if (!_timetable) return txt.noTimetable;
-    if (_avoid.isEmpty) return txt.filtersAll;
-    if (_avoid.length == 1) return txt.kinds[_avoid.first] ?? _avoid.first;
-    return txt.leftOutCount(_avoid.length);
+  /// What the options trigger and a screen reader say of the choices: the
+  /// order, what is ridden, the timetable when it is off, and the pace when
+  /// it is not the usual one
+  String _optionsSaid() => [
+    txt.prefer(_prefer),
+    if (_avoid.isNotEmpty) _ridden(),
+    if (!_timetable) txt.noTimetable,
+    if (_speed != widget.api.walkSpeed) txt.kmh(_speed),
+  ].join('. ');
+
+  /// What is ridden, by what is included: "Trams only", "All but buses"
+  String _ridden() {
+    final ridden = [
+      for (final m in modes)
+        if (!_avoid.contains(m)) m,
+    ];
+    if (ridden.length == 1) return txt.onlyKind(ridden.single);
+    return txt.allBut([
+      for (final m in modes)
+        if (_avoid.contains(m)) m,
+    ]);
   }
 
   void _setSpeed(double v) {
-    setState(() {
-      _speed = v;
-      _forget();
-    });
-    // The planner's pace is the setting's pace: kept, not per search
-    unawaited(widget.api.setWalkSpeed(v));
+    setState(() => _speed = v);
+    // Shown options were walked at the old pace: ask again
+    if (_options != null || _busy) unawaited(_search());
   }
 
-  Widget _card(Widget child) => Padding(
-    padding: const EdgeInsets.only(top: 8),
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: material.Theme.of(context).colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Material(type: MaterialType.transparency, child: child),
+  void _setPrefer(Prefer p) {
+    setState(() => _prefer = p);
+    widget.api.setPrefer(p);
+  }
+
+  Future<void> _openOptions() => showFloatingSheet<void>(
+    context,
+    (_) => JourneyOptions(
+      prefer: _prefer,
+      onPrefer: _setPrefer,
+      avoid: _avoid,
+      onAvoid: _setAvoid,
+      timetable: _timetable,
+      onTimetable: _toggleTimetable,
+      speed: _speed,
+      usualSpeed: widget.api.walkSpeed,
+      onSpeed: _setSpeed,
     ),
+    scrollControlled: true,
   );
 
-  Widget _orderTrigger() => Tooltip(
-    message: '${txt.preferBy}: ${txt.prefer(_prefer)}',
-    child: TextButton.icon(
-      onPressed: _toggleOrderCard,
-      icon: Badge(
-        isLabelVisible: _prefer != Prefer.fastest,
-        smallSize: 6,
-        backgroundColor: Colors.amber,
-        child: const Icon(Icons.sort),
-      ),
-      label: Text(txt.prefer(_prefer), overflow: TextOverflow.ellipsis),
-    ),
-  );
-
-  Widget _filtersTrigger() => Tooltip(
-    message: [
-      txt.modesHeading,
-      if (_avoid.isNotEmpty)
-        txt.leftOut([for (final m in _avoid) txt.kinds[m] ?? m].join(', ')),
-      if (!_timetable) '${txt.useTimetable}: ${txt.off}',
-    ].join('. '),
-    child: TextButton.icon(
-      onPressed: _toggleFiltersCard,
-      icon: Badge(
-        isLabelVisible: _avoid.isNotEmpty || !_timetable,
-        smallSize: 6,
-        backgroundColor: Colors.amber,
-        child: const Icon(Icons.tune),
-      ),
-      label: Text(_filtersWord(), overflow: TextOverflow.ellipsis),
-    ),
-  );
-
-  Widget _orderCard() => _card(
-    Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final p in Prefer.values)
-          ListTile(
-            dense: true,
-            title: Text(txt.prefer(p)),
-            trailing: p == _prefer ? const Icon(Icons.check) : null,
-            selected: p == _prefer,
-            onTap: () {
-              _orderBy(p);
-              setState(() => _orderOpen = false);
-            },
-          ),
-      ],
-    ),
-  );
-
-  Widget _filtersCard() => _card(
-    Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SwitchListTile(
-          dense: true,
-          title: Text(txt.useTimetable),
-          value: _timetable,
-          onChanged: _toggleTimetable,
-        ),
-        const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: Text(
-            txt.modesHeading,
-            style: material.Theme.of(context).textTheme.labelMedium,
+  /// The order by name, the types still ridden by their icons once some are
+  /// left out, and a pace off the usual and the timetable off each as a
+  /// short tag in words, where a dot only said "something". The sentence is
+  /// the tooltip and what a screen reader says. The web's
+  /// `JourneyOptionsButton` is the same
+  Widget _optionsTrigger() => Tooltip(
+    message: _optionsSaid(),
+    excludeFromSemantics: true,
+    child: Semantics(
+      label: '${txt.journeyOptions}: ${_optionsSaid()}',
+      excludeSemantics: true,
+      button: true,
+      // The label replaces the button's own, so its action must be given too
+      onTap: _openOptions,
+      child: FilledButton(
+        onPressed: _openOptions,
+        style: _quiet.copyWith(
+          alignment: Alignment.centerLeft,
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 14),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final m in modes)
-                FilterChip(
-                  label: Text(txt.kinds[m] ?? m),
-                  selected: !_avoid.contains(m),
-                  // The last type left cannot go: there would be nothing to ride
-                  onSelected:
-                      (_avoid.contains(m) || _avoid.length < modes.length - 1)
-                      ? (_) => _toggleMode(m)
-                      : null,
-                ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-          child: Row(
-            children: [
-              RowLabel(text: txt.walkSpeed, icon: Icons.directions_walk),
-              SpeedStepper(kmh: _speed, onChanged: _setSpeed),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-          child: Text(
-            txt.savedForNextTime,
-            style: material.Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: material.Theme.of(context).colorScheme.onSurfaceVariant,
+        child: Row(
+          spacing: 6,
+          children: [
+            const Icon(Icons.tune, size: 20),
+            Flexible(
+              child: Text(
+                txt.prefer(_prefer),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-          ),
+            if (_avoid.isNotEmpty)
+              for (final m in modes)
+                if (!_avoid.contains(m)) ModeIcon(type: m, size: 18),
+            if (_speed != widget.api.walkSpeed) _Tag(txt.kmh(_speed)),
+            if (!_timetable) _Tag(txt.noTimetable),
+          ],
         ),
-      ],
+      ),
     ),
   );
 
@@ -829,9 +942,11 @@ class _JourneyPanelState extends State<JourneyPanel>
         ? ''
         : '. ${txt.leftOut([for (final m in _avoid) txt.kinds[m] ?? m].join(', '))}';
     if (_timetable) {
-      return _isAskedByNote && !_busy
-          ? _said(Text('${txt.onNoRide}$without'))
-          : null;
+      if (_busy) return null;
+      if (_isAskedByNote) return _said(Text('${txt.onNoRide}$without'));
+      // Only a walk: said above it, so the walk does not read as the plan
+      // for a ride that was missed. Nothing at all is "No journey found"
+      return _options!.isEmpty ? null : _said(Text('${txt.noRideNow}$without'));
     }
     const amber = TextStyle(color: Colors.amber);
     return Visibility(
@@ -856,7 +971,8 @@ class _JourneyPanelState extends State<JourneyPanel>
                 ),
               ],
             ),
-            TextButton(
+            // A button, as on the web: bare text read as a note
+            FilledButton(
               onPressed: () => _toggleTimetable(true, byNote: true),
               child: Text(txt.useTimetable),
             ),
@@ -891,30 +1007,79 @@ class _JourneyPanelState extends State<JourneyPanel>
     }
     final ranked = _prefer.ranked(options);
     final note = _note();
-    return ListView.builder(
+    // A long list puts the ends' Edit, at its head, out of a thumb's reach:
+    // the foot has it too, under the list rather than at its end, so an
+    // option open never scrolls it out of sight
+    final edit = ranked.length > 2 || _shown != null;
+    final list = ListView.builder(
       shrinkWrap: true,
       padding: EdgeInsets.zero,
       itemCount: ranked.length + (note == null ? 0 : 1),
       itemBuilder: (_, n) {
         if (note != null && n == 0) return note;
         final i = note == null ? n : n - 1;
-        return JourneyOption(
+        final listed = listedAs(
+          ranked[i],
+          widget.following,
+          widget.followingLive,
+        );
+        // Searching again, the times found before no longer hold: they keep
+        // their room, so nothing moves, but are not shown
+        return Visibility(
           key: ObjectKey(ranked[i]),
-          journey: ranked[i],
-          shown: ranked[i] == _shown,
-          onShow: () =>
-              setState(() => _show(ranked[i] == _shown ? null : ranked[i])),
-          prefer: _prefer,
-          place: (i) => ranked.indexOf(options[i]) + 1,
-          catalog: widget.catalog,
-          onStop: widget.onStop,
-          onLine: widget.onLine,
-          onWay: (pick) => _takeWay(ranked[i], pick),
-          onFollow: () => widget.onFollow(ranked[i]),
+          visible: !_busy,
+          maintainSize: true,
+          maintainAnimation: true,
+          maintainState: true,
+          child: JourneyOption(
+            journey: listed.journey,
+            followed: listed.followed,
+            shown: ranked[i] == _shown,
+            onShow: () =>
+                setState(() => _show(ranked[i] == _shown ? null : ranked[i])),
+            prefer: _prefer,
+            place: (i) => ranked.indexOf(options[i]) + 1,
+            catalog: widget.catalog,
+            onStop: widget.onStop,
+            onLine: widget.onLine,
+            onWay: (pick) => _takeWay(ranked[i], pick),
+            onFollow: () => widget.onFollow(ranked[i], _speed, _timetable),
+            destination: _endName(widget.to),
+          ),
         );
       },
     );
+    if (!edit) return list;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Flexible(child: list),
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: FilledButton.icon(
+            onPressed: () => setState(() => _editEnds = true),
+            style: _quiet,
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            label: Text(txt.editEnds),
+          ),
+        ),
+      ],
+    );
   }
+}
+
+/// How option [j] is listed while [following] is followed: as the journey
+/// followed, with the live times the follow card says rather than those it
+/// was planned with, when it is that journey; else as it was found
+({Journey journey, bool followed}) listedAs(
+  Journey j,
+  Journey? following,
+  Journey? followingLive,
+) {
+  final followed =
+      following != null && (identical(j, following) || samePlan(j, following));
+  return (journey: followed ? (followingLive ?? j) : j, followed: followed);
 }
 
 /// The panel while an end waits on a tap on the map.
@@ -948,11 +1113,15 @@ class _Picking extends StatelessWidget {
 class _Folded extends StatelessWidget {
   const _Folded({
     required this.shown,
+    required this.ends,
     required this.catalog,
     required this.onOpen,
   });
 
   final Journey? shown;
+
+  /// The ends in brief, when both are set and no option is shown
+  final String? ends;
   final Catalog catalog;
   final VoidCallback onOpen;
 
@@ -967,7 +1136,13 @@ class _Folded extends StatelessWidget {
         child: Row(
           children: [
             if (j == null)
-              Expanded(child: Text(txt.plan, style: theme.titleMedium))
+              Expanded(
+                child: Text(
+                  ends ?? txt.plan,
+                  style: theme.titleMedium,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              )
             else ...[
               Text(
                 txt.minutes(shownSpanMinutes(j.dep, j.arr)),
@@ -1000,4 +1175,26 @@ class _Folded extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A choice off its default, named on the options' trigger.
+class _Tag extends StatelessWidget {
+  const _Tag(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: Colors.white24),
+    ),
+    child: Text(
+      text,
+      maxLines: 1,
+      softWrap: false,
+      style: material.Theme.of(context).textTheme.labelSmall,
+    ),
+  );
 }

@@ -74,3 +74,28 @@ export function pointLabel(catalog: Catalog, at: { lat: number; lon: number }): 
   if (stop) return t.nearStop(stopTitle(stop).name);
   return t.pointOnMap;
 }
+
+/** Metres: past this no stop names a point, as for the stops near me */
+const FARTHEST_NAMING_M = 2000;
+
+/** `pointLabel`, and past `NAMES_NEAR_M` how far the nearest stop is, "650 m
+ *  from Opera", so a point is "a point on the map" only far from every stop:
+ *  the app's `placeLabel`. For a journey's end and a point held */
+export function placeLabel(catalog: Catalog, at: { lat: number; lon: number }): string {
+  const label = pointLabel(catalog, at);
+  if (label !== t.pointOnMap) return label;
+  let best: Stop | null = null;
+  let bestM = FARTHEST_NAMING_M;
+  for (const s of catalog.stops) {
+    const away = metres(at, s);
+    if (away <= bestM) [best, bestM] = [s, away];
+  }
+  return best ? t.awayFrom(t.away(bestM), stopTitle(best).name) : label;
+}
+
+/** The name of the stop `at` stands at, or "" away from every stop: what a
+ *  place saved there is first proposed to be called */
+export function stopNameAt(catalog: Catalog, at: { lat: number; lon: number }): string {
+  const stop = nearestStop(catalog, at);
+  return stop && metres(at, stop) <= AT_STOP_M ? stopTitle(stop).name : "";
+}

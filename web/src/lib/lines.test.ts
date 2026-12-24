@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { directions, HOW_OFTEN_AROUND_S, lineHours, lineRows, loadWatched, opened, recentRoutes, RECENT_LINES, routesNear, saveWatched } from "./lines";
+import { directions, HOW_OFTEN_AROUND_S, lastNextDay, lineHours, lineRows, loadWatched, opened, recentRoutes, routeKept, RECENT_LINES, routesNear, saveWatched, withoutCode } from "./lines";
 import type { Catalog } from "./types";
 
 describe("directions", () => {
@@ -52,6 +52,25 @@ describe("lineRows", () => {
     expect(rows.map((r) => r.vehs)).toEqual([[7], [4], []]);
   });
 
+  test("skips a row that ends its trip at the stop, and says a stop of only such rows ends the line", () => {
+    const rows = lineRows(
+      [0, 1],
+      {
+        "0": [
+          { route: 2, veh: 7, t: 100, ends: true },
+          { route: 2, veh: 7, t: 400, planned: true },
+        ],
+        "1": [{ route: 2, veh: 4, t: 200, ends: true }],
+      },
+      2,
+    );
+
+    expect(rows.map((r) => r.next?.t ?? null)).toEqual([400, null]);
+    expect(rows.map((r) => r.ends)).toEqual([false, true]);
+    // the vehicle still heads for the last stop, so it is marked there
+    expect(rows[1]!.vehs).toEqual([4]);
+  });
+
   test("leaves a vehicle finishing its previous trip off the line", () => {
     const rows = lineRows([0], { "0": [{ route: 2, veh: 7, t: 300, planned: true }] }, 2);
 
@@ -101,6 +120,16 @@ describe("recentRoutes", () => {
     expect(recentRoutes(cat, ["r2", "r1"], new Set(["r2"]), true, null, "")).toEqual([1]);
     expect(recentRoutes(cat, ["r2", "r1"], none, false, new Set([0]), "")).toEqual([0]);
   });
+
+  test("a Latin lookalike finds the Cyrillic line, and the other way round", () => {
+    const route = { id: "r1", short: "А1", long: "Вокзал - Сихів", type: "bus" };
+    const none = new Set<string>();
+    // Latin A and В typed on a Latin keyboard
+    expect(routeKept(route, 0, none, false, null, "A1")).toBe(true);
+    expect(routeKept(route, 0, none, false, null, "B1")).toBe(false);
+    // Cyrillic typed as printed
+    expect(routeKept(route, 0, none, false, null, "а1")).toBe(true);
+  });
 });
 
 describe("lineHours", () => {
@@ -118,6 +147,12 @@ describe("lineHours", () => {
   test("says nothing of a day without departures", () => {
     expect(lineHours([], 0)).toBeNull();
   });
+
+  test("marks a last departure past midnight as on the next day", () => {
+    const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime() / 1000;
+    expect(lastNextDay({ first: at(23, 10), last: at(24, 4), every: null })).toBe(true);
+    expect(lastNextDay({ first: at(23, 6), last: at(23, 23), every: null })).toBe(false);
+  });
 });
 
 describe("the routes watched, kept on the device", () => {
@@ -133,5 +168,13 @@ describe("the routes watched, kept on the device", () => {
 
     saveWatched([]);
     expect(loadWatched()).toEqual([]);
+  });
+});
+
+describe("the end a way is named by", () => {
+  test("drops the stop code the catalog appends, and only that", () => {
+    expect(withoutCode("Опера (482)")).toBe("Опера");
+    expect(withoutCode("Площа Ринок")).toBe("Площа Ринок");
+    expect(withoutCode("Вулиця 1 (2) Листопада")).toBe("Вулиця 1 (2) Листопада");
   });
 });

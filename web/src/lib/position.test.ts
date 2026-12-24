@@ -153,3 +153,38 @@ describe("one fix", () => {
     await expect(got).rejects.toBe("refused");
   });
 });
+
+describe("the opening map's fix", () => {
+  const granted = (state: PermissionState) => {
+    const query = vi.fn(async () => ({ state }));
+    vi.stubGlobal("navigator", { geolocation: geo, permissions: { query } });
+    return query;
+  };
+
+  test("is the fix the browser holds, where location is already granted", async () => {
+    granted("granted");
+    geo.getCurrentPosition.mockImplementation((ok: PositionCallback) => ok(fix(49.83)));
+
+    await expect(position.knownHere()).resolves.toEqual({ lat: 49.83, lon: 24 });
+    expect(geo.getCurrentPosition).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.any(Function),
+      expect.objectContaining({ maximumAge: position.OPENING_FIX_AGE_MS }),
+    );
+  });
+
+  test("never asks for location that is not granted yet", async () => {
+    for (const state of ["prompt", "denied"] as const) {
+      granted(state);
+
+      await expect(position.knownHere()).resolves.toBeNull();
+    }
+    expect(geo.getCurrentPosition).not.toHaveBeenCalled();
+    expect(geo.watchPosition).not.toHaveBeenCalled();
+  });
+
+  test("is none where the browser cannot say whether it is granted", async () => {
+    await expect(position.knownHere()).resolves.toBeNull();
+    expect(geo.getCurrentPosition).not.toHaveBeenCalled();
+  });
+});

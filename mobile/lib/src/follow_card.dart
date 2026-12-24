@@ -14,6 +14,7 @@ import 'eta.dart';
 import 'follow.dart';
 import 'here.dart' show Here, Locating;
 import 'hurry_pill.dart';
+import 'journey_option.dart' show legNote;
 import 'legs.dart';
 import 'live.dart';
 import 'models.dart';
@@ -64,7 +65,11 @@ class FollowCard extends StatefulWidget {
     this.onCaught,
     this.updatedAt,
     this.stage,
+    this.destination,
   });
+
+  /// What the journey's end is called, said on arriving
+  final String? destination;
 
   final Catalog catalog;
   final Journey journey;
@@ -203,8 +208,13 @@ class _FollowCardState extends State<FollowCard> {
     );
   }
 
-  _Said _said(Progress p) =>
-      _say(widget.catalog, widget.journey, widget.live, p);
+  _Said _said(Progress p) => _say(
+    widget.catalog,
+    widget.journey,
+    widget.live,
+    p,
+    destination: widget.destination,
+  );
 
   TransitRoute? _route(Progress p) {
     if (p.stage.kind == StageKind.walk || p.stage.kind == StageKind.arrived) {
@@ -247,29 +257,6 @@ class _FollowCardState extends State<FollowCard> {
     if (!alert && text == _noticed) return;
     _noticed = text;
     unawaited(widget.here.notice(said.head, line, alert: alert));
-  }
-
-  /// Ending a journey still under way asks first: the button sits beside the
-  /// card's other controls, and a stray tap would lose the follow for good.
-  /// Arrived, it just ends.
-  Future<void> _end() async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(txt.endFollowing),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(txt.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(txt.endFollow),
-          ),
-        ],
-      ),
-    );
-    if (yes ?? false) widget.onEnd();
   }
 
   /// The arrivals or the time moved on, so the times said are redrawn.
@@ -337,57 +324,66 @@ class _FollowCardState extends State<FollowCard> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // The steps stand above the header row, so unfolding them does
-              // not push the End button up out of thumb reach
-              if (_steps)
-                _Steps(
-                  catalog: widget.catalog,
-                  journey: widget.journey,
-                  live: widget.live,
-                  progress: progress,
-                ),
-              Row(
-                children: [
-                  Expanded(
-                    child: Tooltip(
-                      message: _steps ? txt.hideSteps : txt.showSteps,
-                      child: InkWell(
-                        onTap: () => setState(() => _steps = !_steps),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: progress != null
-                                  ? _Step(
-                                      said: _said(progress),
-                                      route: _route(progress),
-                                    )
-                                  : widget.here.state == Locating.denied
-                                  ? Text(
-                                      txt.noLocation,
-                                      style: TextStyle(
-                                        color: material.Theme.of(context)
-                                            .colorScheme
-                                            .error,
-                                      ),
-                                    )
-                                  : Text(txt.locating, style: faint),
-                            ),
-                            Icon(
-                              _steps ? Icons.expand_less : Icons.expand_more,
-                              size: 18,
-                            ),
-                          ],
-                        ),
+              // The step is the steps' toggle, its facts and End under it,
+              // and the steps below: the web's card, step for step
+              Tooltip(
+                message: _steps ? txt.hideSteps : txt.showSteps,
+                child: Semantics(
+                  expanded: _steps,
+                  child: InkWell(
+                    onTap: () => setState(() => _steps = !_steps),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: kMinInteractiveDimension,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: progress != null
+                                ? _Head(
+                                    said: _said(progress),
+                                    route: _route(progress),
+                                  )
+                                : widget.here.state == Locating.denied
+                                ? Text(
+                                    txt.noLocation,
+                                    style: TextStyle(
+                                      color: material.Theme.of(context)
+                                          .colorScheme
+                                          .error,
+                                    ),
+                                  )
+                                : Text(txt.locating, style: faint),
+                          ),
+                          Icon(
+                            _steps ? Icons.expand_less : Icons.expand_more,
+                            size: 18,
+                          ),
+                        ],
                       ),
                     ),
                   ),
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: progress == null
+                        ? const SizedBox.shrink()
+                        : _Detail(said: _said(progress)),
+                  ),
                   const SizedBox(width: 8),
-                  done
-                      ? FilledButton(
-                          onPressed: widget.onEnd,
-                          child: Text(txt.endFollow),
-                        )
-                      : TextButton(onPressed: _end, child: Text(txt.endFollow)),
+                  // Ends at once: the toast that says so holds an Undo
+                  FilledButton(
+                    onPressed: widget.onEnd,
+                    style: done
+                        ? null
+                        : FilledButton.styleFrom(
+                            backgroundColor: raised.withValues(alpha: 0.7),
+                            foregroundColor: Colors.white,
+                          ),
+                    child: Text(done ? txt.done : txt.endFollow),
+                  ),
                 ],
               ),
               if (!done &&
@@ -445,6 +441,13 @@ class _FollowCardState extends State<FollowCard> {
                       ? txt.findAnother
                       : null,
                   onTap: () => widget.onSearch(_follower.progress.stage),
+                ),
+              if (_steps)
+                _Steps(
+                  catalog: widget.catalog,
+                  journey: widget.journey,
+                  live: widget.live,
+                  progress: progress,
                 ),
             ],
           ),
@@ -521,21 +524,61 @@ class _CatchRow extends StatelessWidget {
 
 /// What the card says at one moment, and what the notification repeats.
 class _Said {
-  const _Said(this.head, this.sub, this.warning, {this.passed = false});
+  const _Said(
+    this.head,
+    this.sub,
+    this.warning, {
+    this.passed = false,
+    this.later,
+    this.marks = const [],
+    this.note,
+    this.arrived = false,
+  });
 
   final String head;
+
+  /// The step's facts in one line, for the notification
   final String? sub;
+
+  /// The same facts for the card, each its own mark: one "350 m · 14:32"
+  /// string wrapped mid-way, and "Due:" labelled what the clock shows
+  final List<(IconData, String)> marks;
+
+  /// What a ride waited for rests on, as the options' note pill says it
+  final Confidence? note;
+
+  /// The journey is done, said with a success mark
+  final bool arrived;
   final String? warning;
+
+  /// The next ride to board leaves later than the plan said, in words
+  final String? later;
 
   /// The warning is about the stop to get off at, not about the way
   final bool passed;
 
-  String get line => [?sub, ?warning].join(' · ');
+  String get line => [?sub, ?later, ?warning].join(' · ');
 }
 
-_Said _say(Catalog catalog, Journey journey, Live live, Progress progress) {
+_Said _say(
+  Catalog catalog,
+  Journey journey,
+  Live live,
+  Progress progress, {
+  String? destination,
+}) {
   final stage = progress.stage;
-  if (stage.kind == StageKind.arrived) return _Said(txt.arrived, null, null);
+  if (stage.kind == StageKind.arrived) {
+    final last = journey.legs.last;
+    final place =
+        destination ?? (last.b >= 0 ? catalog.stopName(last.b) : null);
+    return _Said(
+      place == null ? txt.arrived : txt.arrivedAt(place),
+      null,
+      null,
+      arrived: true,
+    );
+  }
   final leg = journey.legs[stage.leg];
   String name(int stop) => catalog.stopName(stop);
   final String head;
@@ -568,20 +611,76 @@ _Said _say(Catalog catalog, Journey journey, Live live, Progress progress) {
               leg.dep,
             );
   }
+  // A ride waited for on a doubted ground keeps its mark beside the due
+  // time: an uncertain time must not read as certain at the stop
+  final note = switch (leg.confidence) {
+    Confidence.terminus => txt.terminusPart,
+    Confidence.schedule => txt.schedulePart,
+    Confidence.quiet => txt.quietPart,
+    Confidence.live => null,
+  };
   final sub = stage.kind == StageKind.wait
-      ? (when == null ? null : txt.dueIn(countdown(when.t)))
+      ? (when == null
+            ? note
+            : [txt.dueIn(countdown(when.t)), ?note].join(' · '))
       : [
           txt.toGo(_distance(progress.left)),
           if (walkArr != null) stampTime(walkArr),
           if (when != null) countdown(when.t),
         ].join(' · ');
+  // The ride the plan was chosen by may have slipped since: said, so a time
+  // later than the one picked does not pass unnoticed
+  final slipped = laterThanPlanned(
+    journey,
+    LivePlan(
+      now: now,
+      stage: stage,
+      left: progress.left,
+      arrivals: live.arrivals,
+    ),
+  );
+  final later = slipped == null
+      ? null
+      : txt.laterThanPlanned(stampTime(slipped));
+  final marks = <(IconData, String)>[
+    if (stage.kind == StageKind.wait) ...[
+      if (when != null) (Icons.schedule, countdown(when.t)),
+    ] else ...[
+      (
+        stage.kind == StageKind.walk ? Icons.directions_walk : Icons.place,
+        txt.toGo(_distance(progress.left)),
+      ),
+      if (walkArr != null) (Icons.flag_outlined, stampTime(walkArr)),
+      if (when != null) (Icons.schedule, countdown(when.t)),
+    ],
+  ];
+  final pill = stage.kind == StageKind.wait && note != null
+      ? leg.confidence
+      : null;
   return progress.passed
-      ? _Said(head, sub, txt.passedStop, passed: true)
-      : _Said(head, sub, progress.astray ? txt.offTheWay : null);
+      ? _Said(
+          head,
+          sub,
+          txt.passedStop,
+          passed: true,
+          later: later,
+          marks: marks,
+          note: pill,
+        )
+      : _Said(
+          head,
+          sub,
+          progress.astray ? txt.offTheWay : null,
+          later: later,
+          marks: marks,
+          note: pill,
+        );
 }
 
-class _Step extends StatelessWidget {
-  const _Step({required this.said, required this.route});
+/// What to do now: the step in words, by its line's badge, or arrived with
+/// a success mark.
+class _Head extends StatelessWidget {
+  const _Head({required this.said, required this.route});
 
   final _Said said;
   final TransitRoute? route;
@@ -589,32 +688,80 @@ class _Step extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = material.Theme.of(context);
+    return Row(
+      children: [
+        if (said.arrived) ...[
+          const Icon(Icons.check_circle, color: Colors.green, size: 20),
+          const SizedBox(width: 8),
+        ],
+        if (route != null) ...[
+          RouteBadge(route: route!, fontSize: 10),
+          const SizedBox(width: 8),
+        ],
+        Expanded(
+          child: Text(
+            said.head,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: said.arrived ? Colors.green.shade300 : null,
+            ),
+            maxLines: _headLines,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The step's facts, each its own mark, and what has slipped or gone wrong.
+class _Detail extends StatelessWidget {
+  const _Detail({required this.said});
+
+  final _Said said;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = material.Theme.of(context);
+    final faint = theme.textTheme.bodySmall;
     final warning = said.warning;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            if (route != null) ...[
-              RouteBadge(route: route!, fontSize: 10),
-              const SizedBox(width: 8),
+        if (said.marks.isNotEmpty || said.note != null)
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final (icon, text) in said.marks)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
+                  children: [
+                    Icon(icon, size: 14, color: faint?.color),
+                    Text(text, style: faint, softWrap: false),
+                  ],
+                ),
+              if (said.note case final note?)
+                switch (legNote(note)) {
+                  (final text, final hint) => NotePill(
+                    text: text,
+                    hint: hint,
+                    colour: note == Confidence.quiet
+                        ? Colors.red.shade400
+                        : Colors.amber.shade400,
+                  ),
+                  _ => const SizedBox.shrink(),
+                },
             ],
-            Expanded(
-              child: Text(
-                said.head,
-                style: theme.textTheme.titleSmall,
-                maxLines: _headLines,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-        if (said.sub != null) Text(said.sub!, style: theme.textTheme.bodySmall),
+          ),
+        if (said.later != null)
+          Text(said.later!, style: faint?.copyWith(color: Colors.amber)),
         if (warning != null)
           Text(
             warning,
-            style: theme.textTheme.bodySmall?.copyWith(
+            style: faint?.copyWith(
               color: said.passed ? theme.colorScheme.error : Colors.amber,
             ),
           ),

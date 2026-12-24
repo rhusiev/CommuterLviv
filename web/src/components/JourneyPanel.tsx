@@ -1,10 +1,12 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { api, ApiError } from "../lib/api";
 import { PrivateRequest, searchMode } from "../lib/mode";
-import { pointLabel } from "../lib/catalog";
+import { placeLabel, stopNameAt } from "../lib/catalog";
 import { spanMins } from "../lib/eta";
 import { heldLeave } from "../lib/heldLeave";
 import { t } from "../lib/i18n";
+import { leaveAt, leaveName, type Leaving } from "../lib/leave";
+import { listedAs, sameRides } from "../lib/legs";
 import { samePlace } from "../lib/places";
 import {
   heldAvoid,
@@ -13,27 +15,33 @@ import {
   heldPrefer,
   holdAvoid,
   holdPrefer,
-  holdTimetable,
-  MODES,
   type Mode,
-  PREFERS,
   ranked,
   type Prefer,
 } from "../lib/prefer";
-import { heldHurry, heldSpeed, holdSpeed } from "../lib/walking";
+import { usePhone } from "../lib/screen";
+import { heldHurry, heldSpeed } from "../lib/walking";
 import type { WayPick } from "./Backups";
 import { Prompt } from "./Confirm";
 import { Icon, type IconName } from "./Icon";
 import { JourneyOption } from "./JourneyOption";
+import { JourneyOptionsButton } from "./JourneyOptions";
+import { Leave } from "./Leave";
 import { RouteBadge } from "./RouteBadge";
-import { Speed } from "./Speed";
 import { StopSearch } from "./StopSearch";
+import { NamePlace } from "./NamePlace";
+import { useBackCloses } from "../lib/back";
+import { ScrollCue } from "./ScrollCue";
 import type { Aboard, Catalog, Journey, Place } from "../lib/types";
 import type { Plan } from "../lib/types";
 import type { Planner } from "../lib/planner";
 
 /** How far ahead a tracked vehicle is predicted (`replay.HORIZON`) */
 const TRACKED_MS = 45 * 60_000;
+/** How long the panel may be out of sight before options found to leave now
+ *  are asked for again: chosen, not derived - a wait read off them is a
+ *  minute out by then */
+const RENEW_MS = 60_000;
 
 /** `name` is what it was called where it was chosen, outside the planner */
 export type Point = { lat: number; lon: number; name?: string };
@@ -63,6 +71,9 @@ type Held = { plan: Plan | null; built: Map<string, Journey>; from: Map<Journey,
 const fresh = (plan: Plan | null): Held => ({ plan, built: new Map(), from: new Map() });
 
 export function JourneyPanel({
+  inSight,
+  following,
+  followingLive,
   catalog,
   planner,
   from,
@@ -79,6 +90,7 @@ export function JourneyPanel({
   onPinStop,
   onSavePlace,
   onShow,
+  onFound,
   onFollow,
   ask,
   onAsked,
@@ -105,10 +117,23 @@ export function JourneyPanel({
   onSavePlace: (name: string, lat: number, lon: number) => void;
   /** The option picked to be drawn on the map, or null once none is */
   onShow: (j: Journey | null) => void;
-  onFollow: (j: Journey) => void;
+  /** The options found for the ends as they are, or null while there are
+   *  none: the map frames them all until one is picked */
+  onFound: (options: Journey[] | null) => void;
+  /** `kmh` is the pace it was planned at and `timetable` whether it may ride
+   *  the timetable alone, each when not as the settings say */
+  onFollow: (j: Journey, kmh: number | undefined, timetable: boolean | undefined) => void;
   /** Search as soon as both ends are set, which `onAsked` then says is done */
   ask: boolean;
   onAsked: () => void;
+  /** Whether its tab is up: it stays mounted under another tab, and an hour
+   *  out of sight there makes the leave time now again, as a closed page does */
+  inSight: boolean;
+  /** The journey followed, if any: what is found is kept as it was chosen
+   *  from, and its option is marked */
+  following: Journey | null;
+  /** `following` with its times made live, as the follow card says them */
+  followingLive: Journey | null;
   /** Folded down to a strip, the map and the option on it in view */
   folded: boolean;
   onFold: (folded: boolean) => void;
@@ -119,12 +144,17 @@ export function JourneyPanel({
   const current = searched?.from === from && searched?.to === to;
   const [found, setFound] = useState<Journey[] | null>(null);
   const options = current ? found : null;
+  useEffect(() => onFound(options), [options, onFound]);
   const [picked, setPicked] = useState<Journey | null>(null);
   const shown = current ? picked : null;
   const show = (j: Journey | null) => {
     setPicked(j);
     onShow(j);
   };
+  // Back folds an option open back into the list, not away from the site
+  useBackCloses(shown !== null, () => show(null));
+  // and leaves choosing an end on the map, as the bar's cross does
+  useBackCloses(picking !== null, () => onPick(null));
   // Leaving the planner takes its journey off the map
   useEffect(() => () => onShow(null), [onShow]);
   const [busy, setBusy] = useState(false);
@@ -141,8 +171,22 @@ export function JourneyPanel({
   /** Newest search asked for: an older answer landing later is dropped, so
    * turning the timetable off mid-search cannot be overwritten by it */
   const askSeq = useRef(0);
-  /** Unix seconds, or null for now - which is what the service assumes */
-  const [at, setAt] = useState<number | null>(() => heldLeave.open());
+  /** The day and time to leave as set; null is now */
+  const [leaving, setLeaving] = useState<Leaving>(() => heldLeave.open());
+  const leave = (next: Leaving) => {
+    setLeaving(next);
+    heldLeave.hold(next);
+  };
+  /** What that comes to: unix seconds, or null for now - which is what the
+   *  service assumes - unless it waits for a time to be set */
+  const when = leaveAt(leaving, new Date());
+  const at = when.kind === "at" ? when.at : null;
+  /** The time field holds what is not a time */
+  const [badTime, setBadTime] = useState(false);
+  /** No search goes while the leave time is not one yet */
+  const timeWaits = !(from && "veh" in from) && (badTime || when.kind === "needsTime" || when.kind === "passed");
+  /** Find waits for what the foot says: a time mistyped is said at its field */
+  const footWaits = timeWaits && !badTime;
   /** The last search left later than any vehicle is tracked */
   const [tooFar, setTooFar] = useState(false);
   /** The last search was asked for by the warning's button */
@@ -150,26 +194,21 @@ export function JourneyPanel({
   /** Where what was found is said in words */
   const said = useRef<HTMLDivElement>(null);
   const [prefer, setPrefer] = useState<Prefer>(heldPrefer);
-  /** Whether this search may rest rides on the timetable alone */
-  const [timetable, setTimetable] = useState(heldTimetable);
+  /** Whether this journey may ride the timetable alone. As the pace, it starts
+   *  as the settings say and never changes them: turned off for one journey, it
+   *  went on leaving rides out of every later one */
+  const [usualTimetable] = useState(heldTimetable);
+  const [timetable, setTimetable] = useState(usualTimetable);
   const [avoid, setAvoid] = useState<Mode[]>(heldAvoid);
-  /** km/h, starting at the one kept as the default */
-  const [speed, setSpeed] = useState(heldSpeed);
-  /** The order panel, shown in the sheet under its row: an overlay below the
-   * row is clipped by the sheet's own scroll, under the map on a phone */
-  const [orderOpen, setOrderOpen] = useState(false);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  useEffect(() => {
-    if (!orderOpen && !filtersOpen) return;
-    const off = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOrderOpen(false);
-        setFiltersOpen(false);
-      }
-    };
-    document.addEventListener("keydown", off);
-    return () => document.removeEventListener("keydown", off);
-  }, [orderOpen, filtersOpen]);
+  /** km/h. The usual one is set in the settings; a change here is this
+   *  journey's, kept under another tab and gone once the planner has been out
+   *  of sight as long as the leave time is kept */
+  const [usual] = useState(heldSpeed);
+  const [speed, setSpeed] = useState(usual);
+  /** The ends reopened over the options found for them, which hide meanwhile */
+  const [editing, setEditing] = useState(false);
+  const phone = usePhone();
+  const needsEnds = useId();
   /** What the points picked by name were called, so they keep reading so */
   const [names, setNames] = useState(() => new Map<string, string>());
   /** Options found for other ends or settings are not these ones: an answer
@@ -178,6 +217,7 @@ export function JourneyPanel({
   const forget = () => {
     askSeq.current++;
     setBusy(false);
+    setAskedByNote(false);
     setFound(null);
     setSearched(null);
     held.current = fresh(null);
@@ -188,6 +228,9 @@ export function JourneyPanel({
     forget();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to, onShow]);
+  /** Set by a swap while options stood: the reversed journey is searched at
+   *  once, not left for Find */
+  const swapped = useRef(false);
   const aboard = from && "veh" in from ? from : null;
   const start = from && !("veh" in from) ? from : null;
   /** Both ends the same place: a journey from a place to itself is not one */
@@ -202,8 +245,14 @@ export function JourneyPanel({
   /** Answered with nothing to ride */
   const bare = options !== null && !sameEnd && options.every((j) => j.rides === 0);
 
-  /** `leaving` out these types, the ones held unless just changed */
-  const search = async (leaving: Mode[] = avoid, useTimetable: boolean = timetable, byNote = false) => {
+  /** By the settings held, or by those of `changed` just now;
+   *  `byNote` when the warning's button asked. `reopen` is the option open
+   *  before: an option riding the same in the answer opens in its place */
+  const search = async (
+    changed: { avoid?: Mode[]; timetable?: boolean; speed?: number } = {},
+    byNote = false,
+    reopen: Journey | null = null,
+  ) => {
     if (!from || !to) return;
     if (sameEnd) {
       setSearched({ from, to });
@@ -213,13 +262,13 @@ export function JourneyPanel({
     const mine = ++askSeq.current;
     setSearched({ from, to });
     // Set before it passed, it is no time to leave at any more
-    const leave = at !== null && at * 1000 > Date.now() ? at : null;
-    if (leave !== at) {
-      setAt(null);
-      heldLeave.hold(null);
-    }
-    setTooFar(!aboard && leave !== null && leave * 1000 - Date.now() > TRACKED_MS);
-    setAskedByNote(byNote);
+    const now = leaveAt(leaving, new Date(Date.now()));
+    const at = now.kind === "at" ? now.at : null;
+    if (leaving?.time != null && at === null) leave(null);
+    setTooFar(!aboard && at !== null && at * 1000 - Date.now() > TRACKED_MS);
+    // Once the timetable was turned on for nothing to ride, a search again
+    // with it on still says so: a second Find left a bare "Walk all the way"
+    setAskedByNote((was) => byNote || (was && (changed.timetable ?? timetable)));
     setBusy(true);
     setFailure(null);
     setReportable(null);
@@ -230,17 +279,19 @@ export function JourneyPanel({
       const got = await planner.plan(
         "veh" in from ? { veh: from.veh } : [from.lat, from.lon],
         [to.lat, to.lon],
-        aboard ? null : leave,
-        speed,
+        aboard ? null : at,
+        changed.speed ?? speed,
         heldHurry(),
-        leaving,
+        changed.avoid ?? avoid,
         heldClose(),
-        useTimetable,
+        changed.timetable ?? timetable,
       );
       if (mine !== askSeq.current) return;
       setFound(got.options);
       setReportable(got.report ?? null);
       held.current = fresh(got);
+      const same = reopen && got.options.find((o) => sameRides(o, reopen));
+      if (same) show(same);
     } catch (err) {
       if (mine !== askSeq.current) return;
       setFailure(
@@ -248,9 +299,11 @@ export function JourneyPanel({
           ? t.offlineCity
           : err instanceof ApiError && err.preparing
             ? t.plannerPreparing
-            : err instanceof Error
-              ? err.message
-              : t.failed,
+            : err instanceof TypeError
+              ? t.couldNotSearch
+              : err instanceof Error
+                ? err.message
+                : t.failed,
       );
       setFound(null);
     } finally {
@@ -258,27 +311,38 @@ export function JourneyPanel({
     }
   };
 
-  const allowTimetable = (next: boolean, byNote = false) => {
-    setTimetable(next);
-    // The same switch as in Settings: one state, kept in both
-    holdTimetable(next);
-    // Shown options may rest on what is now left out: ask again, and
-    // supersede a search still in flight that was asked with it on. The
-    // filters stay open, as they do for a vehicle type, so the change can be
-    // taken back without reopening them
-    if (found !== null || busy) void search(avoid, next, byNote);
-  };
-
   // Long out of sight, the leave time is now again, and what was found, for it
   // or for a now long gone, goes with it
+  /** Long out of sight: the leave time is now again, and this journey's own
+   *  pace and timetable choice go back to the usual ones in Settings */
+  const away = () => {
+    leave(null);
+    setSpeed(usual);
+    setTimetable(usualTimetable);
+    forget();
+  };
+  /** In sight again: long away, it starts over; a minute away, options found
+   *  to leave now are found again, as their waits no longer hold - unless one
+   *  is followed, which a new list would lose among others */
+  const back = () => {
+    const gone = heldLeave.gone();
+    if (heldLeave.back()) away();
+    else if (!following && when.kind === "now" && found !== null && gone >= RENEW_MS) void search({}, false, shown);
+  };
   const looked = useEffectEvent(() => {
+    // Under another tab it is out of sight already, counted from then
+    if (!inSight) return;
     if (document.hidden) heldLeave.left();
-    else if (heldLeave.back()) {
-      setAt(null);
-      heldLeave.hold(null);
-      forget();
-    }
+    else back();
   });
+  const seen = useEffectEvent((shown: boolean) => {
+    if (!shown) heldLeave.left();
+    else back();
+  });
+  // The tab coming and going is the outside event: the held leave time, kept
+  // outside React, says whether it was gone long enough to reset
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => seen(inSight), [inSight]);
   useEffect(() => {
     document.addEventListener("visibilitychange", looked);
     return () => {
@@ -290,6 +354,7 @@ export function JourneyPanel({
   // Only a new ask or new ends search; `search` reads the rest as it is
   const searchAsked = useEffectEvent(() => {
     onAsked();
+    setEditing(false);
     void search();
   });
   useEffect(() => {
@@ -298,6 +363,15 @@ export function JourneyPanel({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (ask && from && to) searchAsked();
   }, [ask, from, to]);
+
+  const swappedSearch = useEffectEvent(() => {
+    if (!swapped.current) return;
+    swapped.current = false;
+    setEditing(false);
+    void search();
+  });
+  // After the effect by `forget`, which dropped the options for the old ends
+  useEffect(() => swappedSearch(), [from, to]);
 
   const sendReport = async (note: string) => {
     setAskingNote(false);
@@ -335,9 +409,11 @@ export function JourneyPanel({
         setFailure(
           err instanceof PrivateRequest
             ? t.offlineCity
-            : err instanceof Error
-              ? err.message
-              : t.failed,
+            : err instanceof TypeError
+              ? t.couldNotSearch
+              : err instanceof Error
+                ? err.message
+                : t.failed,
         );
         return;
       }
@@ -355,11 +431,25 @@ export function JourneyPanel({
       <div className="flex items-center gap-2 text-sm">
         <Label text={END[picking].label} icon={END[picking].icon} />
         <span className="flex-1">{t.tapMap}</span>
-        <button onClick={() => onPick(null)} className="btn-quiet px-2">
+        <button
+          onClick={() => onPick(null)}
+          aria-label={t.cancel}
+          title={t.cancel}
+          className="btn-quiet px-2"
+        >
           <Icon name="clear" className="size-4" />
         </button>
       </div>
     );
+
+  /** What `point` is called: as it was saved or picked, else by its stop */
+  const endName = (point: Point | null) =>
+    point === null
+      ? t.findStop
+      : (places.find((p) => samePlace(point, p))?.name ??
+        names.get(key(point)) ??
+        point.name ??
+        placeLabel(catalog, point));
 
   if (folded)
     return (
@@ -388,12 +478,14 @@ export function JourneyPanel({
             </span>
           </>
         ) : (
-          <span className="flex-1 font-medium">{t.plan}</span>
+          <span className="min-w-0 flex-1 truncate font-medium">
+            {from && to ? `${"veh" in from ? t.aboard : endName(from)} → ${endName(to)}` : t.plan}
+          </span>
         )}
-        {/* Folded up under the search bar: it opens downwards. Drawn as the
-            fold button it was, though the whole strip is the target */}
+        {/* It opens away from the edge it stands on: up on a phone, where the
+            panel is at the foot of the page. The whole strip is the target */}
         <span className="btn-quiet px-2">
-          <Icon name="down" className="size-4" />
+          <Icon name={phone ? "up" : "down"} className="size-4" />
         </span>
       </button>
     );
@@ -407,7 +499,7 @@ export function JourneyPanel({
       end={which}
       point={point}
       aboard={on}
-      name={point && (names.get(key(point)) ?? point.name)}
+      name={endName(point)}
       catalog={catalog}
       onPick={() => onPick(which)}
       onHere={() => onHere(which)}
@@ -422,109 +514,130 @@ export function JourneyPanel({
     />
   );
 
-  return (
-    <div className="flex h-full flex-col gap-2 overflow-y-auto">
-      <div className="flex items-center">
-        <span className="flex-1 font-medium">{t.plan}</span>
-        <button
-          onClick={() => onFold(true)}
-          title={t.hidePanel}
-          aria-label={t.hidePanel}
-          className="btn-quiet px-2"
-        >
-          <Icon name="up" className="size-4" />
-        </button>
-      </div>
-      {field("from", start, aboard)}
-      {field("to", to)}
-
-      {/* A new leave time makes the shown options another time's: drop them,
-          as a change of ends does */}
-      {!aboard && (
-        <Departure
-          at={at}
-          onAt={(v) => {
-            setAt(v);
-            heldLeave.hold(v);
-            forget();
-          }}
-        />
-      )}
-
-      <div className="relative flex flex-col gap-2">
-        <div className="flex gap-2">
-          <button
-            onClick={() => {
-              setOrderOpen(false);
-              setFiltersOpen(false);
-              void search();
-            }}
-            disabled={!from || !to || busy || sameEnd}
-            className="btn flex-1 disabled:bg-raised/70 disabled:text-slate-400"
-          >
-            {busy ? t.searching : t.findJourney}
-          </button>
-          <FiltersButton
-            avoid={avoid}
-            timetable={timetable}
-            open={filtersOpen}
-            onToggle={() => {
-              setFiltersOpen(!filtersOpen);
-              setOrderOpen(false);
-            }}
-          />
-          <OrderButton
-            prefer={prefer}
-            open={orderOpen}
-            onToggle={() => {
-              setOrderOpen(!orderOpen);
-              setFiltersOpen(false);
-            }}
-          />
-          <button
-            onClick={onSwap}
-            disabled={aboard !== null}
-            title={t.swap}
-            aria-label={t.swap}
-            className="btn-quiet px-2 disabled:text-slate-600"
-          >
-            <Icon name="swap" />
-          </button>
+  const reporting = (
+    <>
+      {options !== null && (report || reportSaid) && (
+        <div className="flex flex-col items-start gap-1 text-xs text-slate-400">
+          {reportSaid && <p>{reportSaid}</p>}
+          {/* A button that says what it sends and to whom, as the app's */}
+          {report && (
+            <button
+              onClick={() => setAskingNote(true)}
+              className="btn-quiet flex min-h-11 items-center gap-2 px-3 py-2 text-left text-sm"
+            >
+              <Icon name="flag" className="size-4 shrink-0" />
+              {t.report}
+            </button>
+          )}
         </div>
-        {orderOpen && (
-          <OrderPanel
-            prefer={prefer}
-            onPrefer={(p) => {
-              setPrefer(p);
-              holdPrefer(p);
-              setOrderOpen(false);
-            }}
-          />
-        )}
-        {filtersOpen && (
-          <div className="absolute right-0 top-full z-30 mt-2">
-          <FiltersPanel
-            avoid={avoid}
-            timetable={timetable}
-            speed={speed}
-            onSpeed={(v) => {
-              setSpeed(v);
-              // The planner's pace is the setting's pace: kept, not per search
-              holdSpeed(v);
-              // At another pace the shown options are another search's
-              forget();
-            }}
-            onTimetable={(next) => allowTimetable(next)}
-            onAvoid={(next) => {
-              setAvoid(next);
-              holdAvoid(next);
-              // Shown options rode what is now left out: ask again
-              if (found !== null) void search(next);
-            }}
-          />
+      )}
+      {options !== null && searchMode() === "private" && (
+        <p className="text-xs text-slate-400">{t.reportingOff}</p>
+      )}
+    </>
+  );
+
+  /** Once there is something to ride, the ends fold into a line, which leaves
+   *  the options the height */
+  const listed = options !== null && options.length > 0 && !editing;
+  const again = (changed: Parameters<typeof search>[0]) => {
+    // Shown options rest on what was just changed: ask again, superseding a
+    // search still in flight
+    if (found !== null || busy) void search(changed);
+  };
+  const fold = (
+    <button
+      onClick={() => onFold(true)}
+      title={t.hidePanel}
+      aria-label={t.hidePanel}
+      className="btn-quiet grid size-11 shrink-0 place-items-center p-0"
+    >
+      <Icon name={phone ? "down" : "up"} className="size-4" />
+    </button>
+  );
+
+  return (
+    <div className="flex min-h-0 flex-col gap-2">
+      {listed ? (
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => setEditing(true)}
+            title={t.editEnds}
+            className="flex h-11 min-w-0 flex-1 items-center gap-1.5 rounded-control px-1 text-left text-sm text-slate-200 hover:bg-white/5"
+          >
+            {aboard && catalog.routes[aboard.route ?? -1] && (
+              <RouteBadge route={catalog.routes[aboard.route!]!} className="shrink-0 px-1.5 text-xs" />
+            )}
+            <span className="min-w-0">
+              <span className="flex items-center gap-1.5">
+                <span className="min-w-0 truncate">{aboard ? t.aboard : endName(start)}</span>
+                {/* An arrow, as the app writes it: a chevron read as a breadcrumb */}
+                <span className="shrink-0 text-slate-400">→</span>
+                <span className="min-w-0 truncate">{endName(to)}</span>
+              </span>
+              {/* A time set earlier must not pass for now: a journey two days
+                  off read as today's */}
+              {!aboard && at !== null && (
+                <span className="flex items-center gap-1 text-xs text-slate-400">
+                  <Icon name="clock" className="size-3.5 shrink-0" />
+                  <span className="truncate tabular-nums">{leaveName(at, new Date())}</span>
+                </span>
+              )}
+            </span>
+            <Icon name="edit" className="ml-auto size-4 shrink-0 text-slate-400" />
+          </button>
+          {fold}
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center gap-1">
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              {field("from", start, aboard)}
+              {field("to", to)}
+            </div>
+            <div className="flex shrink-0 flex-col gap-2">
+              {editing && options !== null && options.length > 0 ? (
+                <button
+                  onClick={() => setEditing(false)}
+                  title={t.done}
+                  aria-label={t.done}
+                  className="btn-quiet grid size-11 place-items-center p-0"
+                >
+                  <Icon name="check" className="size-4" />
+                </button>
+              ) : (
+                fold
+              )}
+              <button
+                onClick={() => {
+                  swapped.current = options !== null;
+                  onSwap();
+                }}
+                disabled={aboard !== null}
+                title={t.swap}
+                aria-label={t.swap}
+                className="btn-quiet grid size-11 place-items-center p-0 disabled:text-slate-600"
+              >
+                <Icon name="swap" />
+              </button>
+            </div>
           </div>
-        )}
-      </div>
+          {/* A new leave time makes the shown options another time's: drop
+              them, as a change of ends does */}
+          {!aboard && (
+            <Leave
+              label={<Label text={t.leaveAt} icon="clock" className="w-20" />}
+              why={needsEnds}
+              onBad={setBadTime}
+              leaving={leaving}
+              onLeaving={(v) => {
+                leave(v);
+                forget();
+              }}
+            />
+          )}
+        </>
+      )}
 
       {failed !== null && (
         <p role="alert" className="text-sm text-rose-300">
@@ -538,7 +651,7 @@ export function JourneyPanel({
           out */}
       <div ref={said} role="status" tabIndex={-1} className="text-sm outline-none empty:-mt-2">
         {options !== null && sameEnd && <p className="text-slate-400">{t.alreadyThere}</p>}
-        {bare && (!timetable || (busy && askedByNote)) && (
+        {bare && !editing && (!timetable || (busy && askedByNote)) && (
           <div className={`flex flex-col gap-1 pr-0.5 pb-0.5 text-amber-300 ${busy ? "invisible" : ""}`}>
             <div className="flex items-center gap-2">
               <Icon name="warning" className="size-5 shrink-0" />
@@ -551,7 +664,8 @@ export function JourneyPanel({
               onClick={() => {
                 // The button goes, so focus stays where the answer will be said
                 said.current?.focus();
-                allowTimetable(true, true);
+                setTimetable(true);
+                void search({ timetable: true }, true);
               }}
               className="btn h-11 self-end"
             >
@@ -559,43 +673,126 @@ export function JourneyPanel({
             </button>
           </div>
         )}
-        {bare && !busy && timetable && (askedByNote || options.length === 0) && (
-          <p className="text-slate-400">{askedByNote ? t.onNoRide + without : t.noJourney}</p>
+        {/* Only a walk is said above it, so the walk does not read as the
+            plan for a ride that was missed */}
+        {bare && !editing && !busy && timetable && (
+          <p className="text-slate-400">
+            {askedByNote ? t.onNoRide + without : options.length === 0 ? t.noJourney : t.noRideNow + without}
+          </p>
         )}
       </div>
 
-      {options &&
-        order.map((j) => (
-          <JourneyOption
-            key={keyOf(j)}
-            journey={j}
-            shown={j === shown}
-            onShow={() => show(j === shown ? null : j)}
-            onFollow={() => onFollow(j)}
-            onWay={(pick) => takeWay(j, pick)}
-            prefer={prefer}
-            place={place}
-            catalog={catalog}
-            onStop={onStop}
-            onLine={onLine}
-          />
-        ))}
-
-      {options !== null && (report || reportSaid) && (
-        <p className="flex gap-2 text-xs text-slate-400">
-          {reportSaid}
-          {report && (
-            <button
-              onClick={() => setAskingNote(true)}
-              className="underline decoration-dotted underline-offset-2 hover:text-slate-300"
-            >
-              {t.report}
-            </button>
-          )}
-        </p>
+      {listed && (
+        // Searching again, the times found before no longer hold: they keep
+        // their room, so nothing moves, but are not shown
+        <div
+          aria-busy={busy}
+          className={`flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain rounded-control p-0.5 *:shrink-0 ${busy ? "invisible" : ""}`}
+        >
+          {order.map((j) => {
+            const { journey, followed } = listedAs(j, following, followingLive);
+            return (
+            <JourneyOption
+              key={keyOf(j)}
+              journey={journey}
+              followed={followed}
+              shown={j === shown}
+              onShow={() => show(j === shown ? null : j)}
+              onFollow={() => onFollow(j, speed === usual ? undefined : speed, timetable === usualTimetable ? undefined : timetable)}
+              onWay={(pick) => takeWay(j, pick)}
+              destination={endName(to)}
+              prefer={prefer}
+              place={place}
+              catalog={catalog}
+              onStop={onStop}
+              onLine={onLine}
+            />
+            );
+          })}
+          {reporting}
+          <ScrollCue />
+        </div>
       )}
-      {options !== null && searchMode() === "private" && (
-        <p className="text-xs text-slate-400">{t.reportingOff}</p>
+      {/* A long list puts the ends' Edit, at its head, out of a thumb's
+          reach: the foot has it too, under the list rather than at its end,
+          so an option open never scrolls it out of sight */}
+      {listed && phone && (order.length > 2 || shown !== null) && (
+        <button
+          onClick={() => setEditing(true)}
+          className="btn-quiet flex h-11 shrink-0 items-center gap-1.5 self-start text-slate-100"
+        >
+          <Icon name="edit" className="size-4" />
+          {t.editEnds}
+        </button>
+      )}
+      {!listed && !editing && reporting}
+
+      {/* The options over Find, a row of their own: beside it, the order's
+          name and the tags of what is changed were cut */}
+      <JourneyOptionsButton
+        prefer={prefer}
+        onPrefer={(p) => {
+          setPrefer(p);
+          holdPrefer(p);
+        }}
+        avoid={avoid}
+        onAvoid={(next) => {
+          setAvoid(next);
+          holdAvoid(next);
+          again({ avoid: next });
+        }}
+        timetable={timetable}
+        onTimetable={(next) => {
+          setTimetable(next);
+          again({ timetable: next });
+        }}
+        speed={speed}
+        usual={usual}
+        onSpeed={(kmh) => {
+          setSpeed(kmh);
+          again({ speed: kmh });
+        }}
+      />
+      <button
+        onClick={() => {
+          setEditing(false);
+          void search();
+        }}
+        disabled={!from || !to || busy || sameEnd || timeWaits}
+        // The label stays its name; the note under it says why it is off
+        aria-describedby={!from || !to || sameEnd || timeWaits ? needsEnds : undefined}
+        // Once options stand it is the quiet act: the raised fill, its text
+        // white and its glyph, apart from a disabled grey
+        className={`${options ? "btn-quiet flex items-center justify-center gap-1.5 text-slate-100" : "btn"} h-11 w-full min-w-0 shrink-0 whitespace-nowrap disabled:bg-raised/70 disabled:text-slate-400`}
+      >
+        {options && <Icon name="search" className="size-4 shrink-0" />}
+        {busy ? t.searching : t.findJourney}
+      </button>
+      {/* Disabled, Find keeps its name and this says what enables it */}
+      {/* Its row is kept until options stand, so setting the second end
+          moves nothing under a tap */}
+      {(!from || !to || !options || sameEnd || timeWaits) && (
+        <p
+          id={needsEnds}
+          aria-hidden={!!from && !!to && !sameEnd && !footWaits}
+          className={`text-xs ${
+            aboard ? "text-slate-400" : when.kind === "passed" ? "text-amber-300" : "text-slate-400"
+          } ${
+            from && to && !sameEnd && !footWaits ? "invisible" : ""
+          }`}
+        >
+          {/* What is wrong with the time first, as it is just set; a time
+              mistyped is said under its field */}
+          {when.kind === "passed" && !aboard
+              ? t.pastTimeFirst
+              : !from || !to
+                ? t.setBothEnds
+                : sameEnd
+                  ? t.sameEnds
+                  : when.kind === "needsTime"
+                  ? t.setTimeFirst
+                  : t.setBothEnds}
+        </p>
       )}
       {askingNote && (
         <Prompt
@@ -615,221 +812,6 @@ const END: Record<End, { label: string; icon: IconName }> = {
   to: { label: t.to, icon: "destination" },
 };
 
-/** How the options are ordered - and nothing else. What may be ridden (the
- *  timetable, the vehicle types) lives in the filters menu beside it: mixing
- *  the two made the sort button a grab-bag nobody could predict. The panels
- *  are shown in the sheet under the row, not over it: an overlay below the
- *  row is clipped by the sheet's own scrollport, under the map on a phone. */
-function OrderButton({
-  prefer,
-  open,
-  onToggle,
-}: {
-  prefer: Prefer;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      onClick={onToggle}
-      aria-expanded={open}
-      aria-label={`${t.preferBy}: ${t.prefer[prefer]}`}
-      title={`${t.preferBy}: ${t.prefer[prefer]}`}
-      className={`btn-quiet relative flex h-full items-center px-2 ${open ? "text-accent" : ""}`}
-    >
-      <Icon name="sort" />
-      <span className="ml-1 max-w-24 truncate text-xs">{t.prefer[prefer]}</span>
-      {/* A dot while ordered other than fastest: the active order must read
-          without a hover, not only in the tooltip */}
-      {prefer !== "fastest" && (
-        <span className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-400" />
-      )}
-    </button>
-  );
-}
-
-/** What may be ridden: the timetable (a data source, under the setting's own
- *  name, not a vehicle type) and the vehicle types, with a dot on the button
- *  while anything is left out or the timetable is off. */
-function FiltersButton({
-  avoid,
-  timetable,
-  open,
-  onToggle,
-}: {
-  avoid: Mode[];
-  timetable: boolean;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  // One word for what is left out, so the state reads without opening the
-  // panel; the full sentence stays in the tooltip and aria-label
-  const word = !timetable
-    ? t.noTimetable
-    : avoid.length === 0
-      ? t.filtersAll
-      : avoid.length === 1
-        ? t.kinds[avoid[0]!]
-        : t.leftOutCount(avoid.length);
-  return (
-    <button
-      onClick={onToggle}
-      aria-expanded={open}
-      aria-label={`${t.modesHeading}: ${t.useTimetable}: ${timetable ? t.on : t.off}${avoid.length ? `. ${t.leftOut(avoid.map((m) => t.kinds[m]!).join(", "))}` : ""}`}
-      title={`${t.useTimetable}: ${timetable ? t.on : t.off}${avoid.length ? `. ${t.leftOut(avoid.map((m) => t.kinds[m]!).join(", "))}` : ""}`}
-      className={`btn-quiet relative flex h-full items-center px-2 ${open ? "text-accent" : ""}`}
-    >
-      <Icon name="tune" />
-      <span className="ml-1 max-w-24 truncate text-xs">{word}</span>
-      {(avoid.length > 0 || !timetable) && (
-        <span className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-400" />
-      )}
-    </button>
-  );
-}
-
-function OrderPanel({
-  prefer,
-  onPrefer,
-}: {
-  prefer: Prefer;
-  onPrefer: (p: Prefer) => void;
-}) {
-  return (
-    <div className="panel ml-auto w-52 p-1 text-sm">
-      <p className="px-2 pb-0.5 pt-1.5 text-xs uppercase tracking-wide text-slate-400">
-        {t.preferBy}
-      </p>
-      {PREFERS.map((p) => (
-        <button
-          key={p}
-          onClick={() => onPrefer(p)}
-          title={p === "reliable" ? t.backupHint : undefined}
-          className={`w-full rounded-md px-2 py-1 text-left hover:bg-raised ${p === prefer ? "text-accent" : ""}`}
-        >
-          {t.prefer[p]}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function FiltersPanel({
-  avoid,
-  onAvoid,
-  timetable,
-  onTimetable,
-  speed,
-  onSpeed,
-}: {
-  avoid: Mode[];
-  onAvoid: (avoid: Mode[]) => void;
-  timetable: boolean;
-  onTimetable: (on: boolean) => void;
-  speed: number;
-  onSpeed: (kmh: number) => void;
-}) {
-  const toggle = (m: Mode) =>
-    onAvoid(avoid.includes(m) ? avoid.filter((x) => x !== m) : [...avoid, m]);
-  return (
-    <div className="panel ml-auto w-52 p-1 text-sm">
-      <div className="px-2 py-1">
-        <Label text={t.walkSpeed} icon="walk" />
-        <div className="mt-1 flex justify-end">
-          <Speed kmh={speed} onKmh={onSpeed} />
-        </div>
-      </div>
-      <div className="my-1 border-t border-hair" />
-      <button
-        role="menuitemcheckbox"
-        aria-checked={timetable}
-        onClick={() => onTimetable(!timetable)}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-raised"
-      >
-        <span className="w-4">{timetable && <Icon name="check" className="size-4" />}</span>
-        {t.useTimetable}
-      </button>
-      <div className="my-1 border-t border-hair" />
-      <p className="px-2 pb-0.5 pt-1 text-xs uppercase tracking-wide text-slate-400">
-        {t.modesHeading}
-      </p>
-      {MODES.map((m) => {
-        const riding = !avoid.includes(m);
-        // The last type left cannot go: there would be nothing to ride
-        const last = riding && avoid.length === MODES.length - 1;
-        return (
-          <button
-            key={m}
-            role="menuitemcheckbox"
-            aria-checked={riding}
-            disabled={last}
-            onClick={() => toggle(m)}
-            className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-raised disabled:opacity-50 ${riding ? "" : "text-slate-400"}`}
-          >
-            <span className="w-4">{riding && <Icon name="check" className="size-4" />}</span>
-            {t.kinds[m]}
-          </button>
-        );
-      })}
-      <p className="px-2 pb-1 pt-1 text-xs text-slate-400">{t.savedForNextTime}</p>
-    </div>
-  );
-}
-
-/** As far ahead as the server plans */
-const AHEAD_S = 30 * 86400;
-
-const MINUTE_MS = 60_000;
-
-/** What `<input type="datetime-local">` wants: local wall clock, no zone */
-const onClock = (at: number) => {
-  const d = new Date(at * 1000);
-  return new Date(d.getTime() - d.getTimezoneOffset() * MINUTE_MS).toISOString().slice(0, 16);
-};
-
-/** When to leave: unix seconds, or null for now */
-function Departure({ at, onAt }: { at: number | null; onAt: (at: number | null) => void }) {
-  /** Unix seconds the picker counts from, renewed as it is opened */
-  const [now, setNow] = useState(() => Date.now() / 1000);
-  const [editing, setEditing] = useState(false);
-  // An empty picker shows the locale's blank pattern (`mm/dd/yyyy, --:--`),
-  // so until it is opened it reads "leaving now" instead
-  const blank = at === null && !editing;
-  return (
-    <div className="flex items-center gap-2">
-      <Label text={t.leaveAt} icon="clock" className="w-20" />
-      <div className="relative min-w-0 flex-1">
-        <input
-          type="datetime-local"
-          aria-label={t.leaveAt}
-          value={at === null ? "" : onClock(at)}
-          min={onClock(now)}
-          max={onClock(now + AHEAD_S)}
-          onFocus={() => {
-            setNow(Date.now() / 1000);
-            setEditing(true);
-          }}
-          onBlur={() => setEditing(false)}
-          onChange={(e) =>
-            onAt(e.target.value === "" ? null : Math.round(new Date(e.target.value).getTime() / 1000))
-          }
-          className={`field py-1.5 ${blank ? "text-transparent" : ""}`}
-        />
-        {blank && (
-          <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-sm text-slate-300">
-            {t.leavingNow}
-          </span>
-        )}
-      </div>
-      {at !== null && (
-        <button onClick={() => onAt(null)} className="btn-quiet shrink-0 px-2 text-xs">
-          {t.leaveNow}
-        </button>
-      )}
-    </div>
-  );
-}
-
 /** A row's name beside its icon, said in words: an icon alone leaves the
  *  rider guessing which end is the start, or that the stepper is walking pace */
 function Label({
@@ -843,14 +825,16 @@ function Label({
 }) {
   return (
     <span className={`flex shrink-0 items-center gap-1.5 text-slate-400 ${className}`}>
-      <Icon name={icon} />
-      <span className="text-sm">{text}</span>
+      {/* Kept whole: "Вирушити" squeezed the icon out */}
+      <Icon name={icon} className="size-5 shrink-0" />
+      <span className="text-sm whitespace-nowrap">{text}</span>
     </span>
   );
 }
 
-/** One end: a search that, before anything is typed, offers where I am, the
- *  map and the saved places */
+/** One end: a search that, before anything is typed, offers where I am and
+ *  the map next to the field, then the saved places and recent picks the
+ *  search offers everywhere */
 function Field({
   end,
   point,
@@ -869,8 +853,8 @@ function Field({
   point: Point | null;
   /** The vehicle it is on board of, in place of a point */
   aboard: Aboard | null;
-  /** What it was called when picked by name */
-  name: string | null | undefined;
+  /** What the point is called, or what tapping an empty field does */
+  name: string;
   catalog: Catalog;
   onPick: () => void;
   onHere: () => void;
@@ -880,6 +864,7 @@ function Field({
   onPlace: (at: Point, name?: string) => void;
   onSave: (name: string, at: Point) => void;
 }) {
+  const phone = usePhone();
   const [open, setOpen] = useState(false);
   const [naming, setNaming] = useState(false);
   const known = point && places.find((p) => samePlace(point, p));
@@ -887,13 +872,14 @@ function Field({
     setOpen(false);
     act();
   };
+  const self = useRef<HTMLDivElement>(null);
   const row =
-    "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-raised";
+    "flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-slate-300 hover:bg-raised";
   return (
-    <div className="flex items-center gap-2">
+    <div ref={self} className="flex items-center gap-1">
       <Label text={END[end].label} icon={END[end].icon} className="w-20" />
       <div className="relative min-w-0 flex-1">
-        {open ? (
+        {open && (
           <StopSearch
             catalog={catalog}
             onGo={(i) => {
@@ -906,8 +892,11 @@ function Field({
             pinned={pinned}
             onPinStop={onPinStop}
             inline={{
-              placeholder: t.findStop,
+              // A filled end says what it holds while it is changed
+              placeholder: point || aboard ? (aboard ? t.aboard : name) : t.findStop,
               onDismiss: () => setOpen(false),
+              onMap: onPick,
+              end: END[end],
               idle: (
                 <>
                   <button onClick={then(onHere)} className={row}>
@@ -923,51 +912,38 @@ function Field({
                       onClick={then(() => setNaming(true))}
                       className={row}
                     >
-                      <span className="w-4 text-center">☆</span>
+                      <Icon name="star" className="size-4" />
                       {t.savePlace}
                     </button>
                   )}
-                  <p className="px-2 pb-0.5 pt-1.5 text-xs uppercase tracking-wide text-slate-400">
-                    {t.places}
-                  </p>
-                  {places.length === 0 && (
-                    <p className="px-2 py-1 text-xs text-slate-400">
-                      {t.noPlaces}
-                    </p>
-                  )}
-                  {places.map((p) => (
-                    <button
-                      key={p.name}
-                      onClick={then(() => onPlace({ lat: p.lat, lon: p.lon }))}
-                      className={row}
-                    >
-                      <span className="w-4 text-center text-accent">★</span>
-                      <span className="truncate">{p.name}</span>
-                    </button>
-                  ))}
                 </>
               ),
             }}
           />
-        ) : (
+        )}
+        {/* On a phone the search covers the screen, and the focus returns here */}
+        {(!open || phone) && (
           <button
             onClick={() => setOpen(true)}
+            // Named with its end: two buttons both read "Stop or place"
+            aria-label={`${END[end].label}: ${aboard ? t.aboard : name}`}
             // A field, as the search it opens into and the time below are
             className="field flex min-w-0 items-center gap-2 py-1.5 text-left hover:bg-raised"
           >
+            {/* The glyph the app's field has: tapping it searches */}
             <Icon name="search" className="size-4 shrink-0 text-slate-400" />
             {aboard && catalog.routes[aboard.route ?? -1] && (
               <RouteBadge route={catalog.routes[aboard.route!]!} className="shrink-0 px-1.5 text-xs" />
             )}
-            <span className="truncate">
-              {aboard
-                ? t.aboard
-                : (known?.name ??
-                  name ??
-                  // The row's label already says which end this is: the
-                  // field says what tapping it does, not the same word twice
-                  (point ? pointLabel(catalog, point) : t.findStop))}
-            </span>
+            {aboard ? (
+              <span className="truncate">{t.aboard}</span>
+            ) : point ? (
+              <Named name={name} />
+            ) : (
+              // Nothing set yet: what to do, muted as the time's "Now" is,
+              // not white as a value set
+              <span className="truncate text-slate-400">{name}</span>
+            )}
           </button>
         )}
       </div>
@@ -975,21 +951,34 @@ function Field({
         onClick={onHere}
         title={t.useHere}
         aria-label={t.useHere}
-        className="btn-quiet shrink-0 px-2"
+        className="btn-quiet grid size-11 shrink-0 place-items-center p-0"
       >
         <Icon name="locate" className="size-4" />
       </button>
       {naming && point && (
-        <Prompt
-          text={t.namePlace}
-          action={t.save}
-          onAnswer={(n) => {
+        <NamePlace
+          anchor={self}
+          // What it was picked as, else the stop it stands at
+          was={point.name ?? stopNameAt(catalog, point)}
+          onSave={(n) => {
             setNaming(false);
             onSave(n, point);
           }}
-          onCancel={() => setNaming(false)}
+          onClose={() => setNaming(false)}
         />
       )}
     </div>
+  );
+}
+
+/** An end's name, wrapped onto a second line rather than cut ("My locati…"),
+ *  its clock time kept whole on one line: the time tells a fix's age */
+function Named({ name }: { name: string }) {
+  const [, head, time] = /^(.*\S)\s+(\d{2}:\d{2})$/.exec(name) ?? [];
+  if (head === undefined || time === undefined) return <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>;
+  return (
+    <span className="min-w-0 [overflow-wrap:anywhere]">
+      {head} <span className="whitespace-nowrap tabular-nums">{time}</span>
+    </span>
   );
 }

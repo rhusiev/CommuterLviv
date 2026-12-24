@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Map as MapLibre } from "maplibre-gl";
 import WORKER from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import {
   ALL_STOPS_ZOOM,
   BOUNDS,
-  loadView,
+  savedView,
+  START,
   MAX_ZOOM,
   metresPerPixel,
   MIN_ZOOM,
@@ -20,7 +21,7 @@ import { ensureMapPack, loadPack } from "../lib/mapPack";
 import { searchMode } from "../lib/mode";
 import { registerPackProtocols, styleFromPack } from "../lib/privateMap";
 import { sample, type Live } from "../lib/live";
-import { watchHere } from "../lib/position";
+import { knownHere, watchHere } from "../lib/position";
 import type { Pace } from "../lib/traffic";
 import { build, colour, R, type Sprites } from "../lib/sprites";
 import { t } from "../lib/i18n";
@@ -37,9 +38,11 @@ import { Icon, PATHS_WHEELCHAIR } from "./Icon";
  * event, so the two agree within a frame; drawing on a separate animation frame
  * reads the camera one frame late. No React state changes during the draw. */
 
-const STOP_R = 3.5;
-/** How strongly a stop no route on the map calls at is drawn */
-const FAINT_ALPHA = 0.35;
+/** Large enough to see and aim at over the basemap's own dots */
+const STOP_R = 5;
+/** How strongly a stop no route on the map calls at is drawn: at 0.35 three
+ * first-time riders saw no stops at all (2026-12-23) */
+const FAINT_ALPHA = 0.7;
 
 /** A pinned stop is ringed at every zoom, a saved place is a dot with its name.
  * The ring is the quieter of the two: a pin marks a stop that is already drawn,
@@ -109,6 +112,8 @@ type Props = {
   stops: number[];
   /** Every other stop: drawn faint and clickable from `ALL_STOPS_ZOOM` */
   faint: number[];
+  /** `stops` drawn at every zoom: an open line's, framed whole */
+  stopsAlways?: boolean;
   selected: number | null;
   onPickStop: (i: number | null) => void;
   vehicle: number | null;
@@ -124,14 +129,17 @@ type Props = {
   panel: RefObject<HTMLElement | null>;
   /** A click sets a journey end instead of choosing a stop */
   picking: boolean;
-  /** The private header takes two rows on a phone: keep clear of it */
-  privateMode?: boolean;
   onPickPoint: (lat: number, lon: number) => void;
   /** A long press or right click: the point, and where on the page it was */
   onHoldPoint: (at: Held) => void;
+  /** Where I am was tapped and the browser refuses the location: said
+   *  where a touch user reads it, not only in the button's name */
+  onRefused?: () => void;
   marks: { lat: number; lon: number; label: string }[];
   /** The planner option picked: walks dotted, rides solid, each leg timed */
   journey: Journey | null;
+  /** Whether `journey` starts with a walk under way */
+  walking: boolean;
   /** Turns on the dot where the device is, as the locate button does, and
    * keeps the camera on it until the map is panned */
   locate: boolean;
@@ -144,9 +152,14 @@ type Props = {
   directed: number | null;
   traffic: Pace | null;
   theme: Theme;
-  /** A panel lies over the map's corner, which on a phone hides the locate
-   * button under it */
+  /** A panel lies over the map's side, which on a phone hides the map's
+   * buttons under it */
   covered: boolean;
+  /** The layers button, first of the map's buttons */
+  layers: ReactNode;
+  /** Its panel is open: the stack then stands over the cards, which
+   *  otherwise go over it */
+  layersOpen: boolean;
 };
 
 const viewOf = (m: MapLibre): View => {
@@ -167,7 +180,8 @@ export function MapCanvas(props: Props) {
     traffic,
     theme,
     covered,
-    privateMode,
+    layers,
+    layersOpen,
   } = props;
   const box = useRef<HTMLDivElement>(null);
   const under = useRef<HTMLDivElement>(null);
@@ -285,7 +299,7 @@ export function MapCanvas(props: Props) {
       const m = map!;
       const p = screen(viewOf(m), w, h);
       const now = performance.now();
-      const { lines, stops, faint, selected, pinned, places, journey, marks, vehicle, lowFloor } =
+      const { lines, stops, faint, stopsAlways, selected, pinned, places, journey, walking, marks, vehicle, lowFloor } =
         latest.current;
       const c = paint.current;
 
@@ -338,13 +352,13 @@ export function MapCanvas(props: Props) {
         g.globalAlpha = alpha;
         g.fillStyle = c.stop;
         g.strokeStyle = c.edge;
-        g.lineWidth = 1.5;
+        g.lineWidth = 2;
         g.fill(ring);
         g.stroke(ring);
         g.globalAlpha = 1;
       };
       if (m.getZoom() >= ALL_STOPS_ZOOM) rings(faint, FAINT_ALPHA);
-      if (m.getZoom() >= STOPS_ZOOM) {
+      if (stopsAlways || m.getZoom() >= STOPS_ZOOM) {
         rings(stops, 1);
         if (selected !== null && catalog.stops[selected]) {
           const s = catalog.stops[selected]!;
@@ -517,7 +531,7 @@ export function MapCanvas(props: Props) {
       // list. The pills name the ends while the journey is drawn, so the A/B
       // marks rest until it is cleared. On a saved place a pill stands above
       // it, clear of the name.
-      const tags: PlacedTag[] = journeyTags(legs).map((tag) => ({
+      const tags: PlacedTag[] = journeyTags(legs, walking).map((tag) => ({
         x: p.x(tag.lon),
         y: p.y(tag.lat),
         rise: onPlace(tag, places) ? -(TAG_H / 2 + TAG_LIFT) : 0,
@@ -530,7 +544,7 @@ export function MapCanvas(props: Props) {
       if (now < live.easingUntil) m.triggerRepaint();
     };
 
-    void Promise.all([import("maplibre-gl"), import("maplibre-gl/dist/maplibre-gl.css")]).then(async ([{ Map, NavigationControl, setWorkerUrl, addProtocol }]) => {
+    void Promise.all([import("maplibre-gl"), import("maplibre-gl/dist/maplibre-gl.css")]).then(async ([{ Map, AttributionControl, setWorkerUrl, addProtocol }]) => {
       if (gone) return;
       // Left alone maplibre looks for `maplibre-gl-worker.mjs` beside its own
       // module, which neither the dev optimiser nor the build serves: no tile
@@ -545,7 +559,10 @@ export function MapCanvas(props: Props) {
         setStyleFailed(true);
         return;
       }
-      const v = loadView();
+      // The view last left; on a first visit `START`, moved below to where
+      // the device already is when the browser can say
+      const saved = savedView();
+      const v = saved ?? START;
       map = new Map({
         container: under.current!,
         style,
@@ -558,18 +575,22 @@ export function MapCanvas(props: Props) {
         dragRotate: false,
         pitchWithRotate: false,
         touchPitch: false,
-        attributionControl: { compact: true },
+        attributionControl: false,
         locale: t.mapLocale,
         canvasContextAttributes: { antialias: false, powerPreference: "high-performance" },
       });
       map.touchZoomRotate.disableRotation();
       map.keyboard.disableRotation();
       // No compass: the overlay projects from centre and zoom alone, so
-      // rotation is disabled and the map is held at north
-      map.addControl(new NavigationControl({ showCompass: false }), "bottom-right");
+      // rotation is disabled and the map is held at north. The zoom buttons
+      // are the map stack's own, below
+      // On a phone the foot holds the search and the tab bar, and the (i) in
+      // the bottom corner sat over both: it stands in the free top-left there
+      const narrow = matchMedia(NARROW).matches;
+      map.addControl(new AttributionControl({ compact: true }), narrow ? "top-left" : "bottom-right");
       // A compact attribution opens on its own and stays open until the first
-      // drag; on a phone it then runs under the tab bar. The (i) still opens it
-      if (matchMedia(NARROW).matches) {
+      // drag; on a phone it then runs over the map. The (i) still opens it
+      if (narrow) {
         map.once("idle", () =>
           map?.getContainer().querySelector(".maplibregl-compact-show")?.classList.remove("maplibregl-compact-show"),
         );
@@ -589,6 +610,19 @@ export function MapCanvas(props: Props) {
         if (!styleReady) setStyleFailed(true);
       });
       map.on("moveend", () => saveView(viewOf(map!)));
+      // A first visit opens around where the device already is, once the
+      // browser says, unless the camera has moved since, by a hand, a card or
+      // a fit. A view left before is the rider's own and stays
+      if (!saved) {
+        void knownHere().then((at) => {
+          if (!at || gone || !map) return;
+          // A resize fires `movestart` too, so a move is told by the camera
+          // having left where it opened
+          const c = map.getCenter();
+          if (c.lat !== START.lat || c.lng !== START.lon || map.getZoom() !== START.zoom) return;
+          map.jumpTo({ center: [at.lon, at.lat], zoom: START.zoom });
+        });
+      }
       // A pan lets go of the dot; a zoom keeps it in the middle
       map.on("dragstart", () => {
         keep.current = false;
@@ -736,6 +770,8 @@ export function MapCanvas(props: Props) {
   // A boolean and not the state: the watch must not restart when the first fix
   // turns "waiting" into "on"
   const tracking = locating === "waiting" || locating === "on";
+  /** The rider tapped Where I am for the fix being waited for */
+  const asked = useRef(false);
   useEffect(() => {
     if (!tracking) return;
     // Only the first fix moves the camera
@@ -752,6 +788,7 @@ export function MapCanvas(props: Props) {
           held.current?.easeTo({ center: [longitude, latitude] });
         }
         setLocating("on");
+        asked.current = false;
       },
       (err) => {
         // A fix that could not be had this time is followed by the next one;
@@ -760,6 +797,8 @@ export function MapCanvas(props: Props) {
         here.current = null;
         held.current?.triggerRepaint();
         setLocating("denied");
+        if (asked.current) latest.current.onRefused?.();
+        asked.current = false;
       },
     );
   }, [tracking]);
@@ -812,28 +851,58 @@ export function MapCanvas(props: Props) {
           </button>
         </div>
       )}
-      <button
-        onClick={() => {
-          if (locating === "on" && here.current) {
-            const f = here.current;
-            held.current?.flyTo({ center: [f.lon, f.lat], zoom: NEAR_ZOOM, speed: FLY_SPEED });
-            keep.current = locate;
-          } else if (locating !== "denied") {
-            setLocating("waiting");
-          }
-        }}
-        title={locating === "denied" ? t.noFix.refused : t.whereAmI}
-        aria-label={locating === "denied" ? t.noFix.refused : t.whereAmI}
-        className={`fab mapfab absolute ${privateMode ? "right-16 top-31 lg:right-3 lg:top-19" : "right-3 top-19"} z-10 ${covered ? "max-sm:hidden" : ""} ${
-          locating === "denied"
-            ? "text-slate-600"
-            : locating === "on"
-              ? "text-accent"
-              : "text-slate-300 hover:text-slate-100"
+      {/* The map's buttons, one stack in one order on every size and in the
+          app: layers, where I am, zoom. On a phone it stands at the middle
+          right, within a thumb's reach (layout rules); above, under the
+          header. A card open over it goes on top, unless the layers are open */}
+      <div
+        className={`absolute right-3 top-1/2 ${layersOpen ? "z-30" : "z-10"} flex -translate-y-1/2 flex-col items-center gap-2 sm:top-19 sm:translate-y-0 ${
+          covered ? "max-sm:hidden" : ""
         }`}
       >
-        <Icon name="follow" />
-      </button>
+        <div className="relative">{layers}</div>
+        <button
+          onClick={() => {
+            if (locating === "on" && here.current) {
+              const f = here.current;
+              held.current?.flyTo({ center: [f.lon, f.lat], zoom: NEAR_ZOOM, speed: FLY_SPEED });
+              keep.current = locate;
+            } else if (locating === "denied") {
+              props.onRefused?.();
+            } else {
+              asked.current = true;
+              setLocating("waiting");
+            }
+          }}
+          title={locating === "denied" ? t.noFix.refused : t.whereAmI}
+          aria-label={locating === "denied" ? t.noFix.refused : t.whereAmI}
+          className={`fab ${
+            locating === "denied"
+              ? "text-slate-600"
+              : locating === "on"
+                ? "text-accent"
+                : "text-slate-300 hover:text-slate-100"
+          }`}
+        >
+          <Icon name="follow" />
+        </button>
+        <button
+          onClick={() => held.current?.zoomIn()}
+          title={t.zoomIn}
+          aria-label={t.zoomIn}
+          className="fab text-slate-300 hover:text-slate-100"
+        >
+          <Icon name="plus" />
+        </button>
+        <button
+          onClick={() => held.current?.zoomOut()}
+          title={t.zoomOut}
+          aria-label={t.zoomOut}
+          className="fab text-slate-300 hover:text-slate-100"
+        >
+          <Icon name="minus" />
+        </button>
+      </div>
     </div>
   );
 }

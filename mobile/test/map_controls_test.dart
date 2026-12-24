@@ -13,6 +13,8 @@ Future<MapController> pump(
   WidgetTester tester, {
   double zoom = 13,
   bool gpsOnly = false,
+  VoidCallback? onLayers,
+  Here? here,
 }) async {
   final map = MapController();
   await tester.pumpWidget(
@@ -31,8 +33,10 @@ Future<MapController> pump(
           ),
           MapControls(
             map: map,
-            here: Here(onFirstFix: (_) {}),
+            here: here ?? Here(onFirstFix: (_) {}),
             gpsOnly: gpsOnly,
+            onLayers: onLayers ?? () {},
+            layered: false,
           ),
         ],
       ),
@@ -70,6 +74,21 @@ void main() {
           .onPressed,
       isNull,
     );
+  });
+
+  testWidgets('the layers button sits with the map buttons and opens layers', (
+    tester,
+  ) async {
+    var opened = 0;
+    await pump(tester, onLayers: () => opened++);
+
+    final layers = find.byTooltip(txt.layers);
+    expect(
+      tester.getCenter(layers).dx,
+      moreOrLessEquals(tester.getCenter(find.byTooltip(txt.zoomIn)).dx),
+    );
+    await tester.tap(layers);
+    expect(opened, 1);
   });
 
   testWidgets('the compass shows up only off north, and puts the map back', (
@@ -140,5 +159,19 @@ void main() {
     expect(starts, hasLength(1));
     expect(starts.single.method, 'start');
     expect(starts.single.arguments, {'gpsOnly': true});
+  });
+
+  testWidgets('locate shows it is waiting for the first fix', (tester) async {
+    final here = Here(onFirstFix: (_) {});
+    await pump(tester, here: here);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    here
+      ..state = Locating.waiting
+      ..notifyListeners();
+    await tester.pump();
+
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byTooltip(txt.locating), findsOneWidget);
   });
 }

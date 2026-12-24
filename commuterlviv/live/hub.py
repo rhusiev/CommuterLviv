@@ -42,6 +42,8 @@ def _row(r, flags):
     out = {"route": int(r["route"]), "veh": int(r["veh"]), "t": int(r["t"])}
     if r["planned"]:
         out["planned"] = True
+    if r["ends"]:
+        out["ends"] = True
     f = flags.get(int(r["veh"]), 0)
     if f & state.LOW_FLOOR:
         out["low_floor"] = True

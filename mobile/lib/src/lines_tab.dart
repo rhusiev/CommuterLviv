@@ -3,25 +3,29 @@
 library;
 
 import 'dart:async' show unawaited;
+import 'dart:math' show max, min;
 
 import 'package:flutter/material.dart' hide Theme;
 import 'package:flutter/material.dart' as material show Theme;
 
 import 'api.dart';
 import 'eta.dart';
+import 'explain.dart';
 import 'here.dart';
 import 'lines.dart';
 import 'live.dart';
 import 'models.dart';
 import 'route_badge.dart';
 import 'route_chip.dart';
-import 'sheets.dart' show askName;
+import 'search_field.dart';
+import 'sheets.dart' show SaveSet, SetSaving, showFloatingSheet;
 import 'strings.dart';
 import 'theme.dart';
+import 'toast.dart';
 
-/// What the map watches, in one row above the list - a box that watches every
-/// route or none, the saved sets, and saving the routes ticked as one - kept
-/// apart from the list of routes below, which its own filters only narrow.
+/// What the map watches, in one row at the panel's foot - a box that watches
+/// every route or none, the saved sets, and saving the routes ticked as one -
+/// kept apart from the list of routes above, which its own filters only narrow.
 /// Sets live on the server, or on this device while a guest or in private
 /// mode; the current ticks are local until saved as one.
 /// Renaming and deleting a set is in the Mine tab.
@@ -79,10 +83,8 @@ class _LinesTabState extends State<LinesTab> {
   /// The space between two route chips
   static const _gap = 6.0;
 
-  /// The widest a set's name is shown in the toolbar before it is cut short.
-  static const _setNameWidth = 120.0;
-
   String _query = '';
+  final _filter = TextEditingController();
   bool _nearOnly = false;
   bool _watchedOnly = false;
 
@@ -112,9 +114,26 @@ class _LinesTabState extends State<LinesTab> {
     if (mounted) widget.onSets(sets);
   }
 
-  Future<void> _save() async {
-    final name = await askName(context, txt.nameSet);
-    if (name == null || name.isEmpty) return;
+  /// As a new set, or over [shown] once the lines watched differ from it, or
+  /// over the set already saved under the name typed.
+  Future<void> _save(RouteSet? shown) async {
+    // The filter would take the keyboard back once the sheet closes
+    FocusManager.instance.primaryFocus?.unfocus();
+    final sets = widget.sets?.sets ?? const <RouteSet>[];
+    final saving = await showFloatingSheet<SetSaving>(
+      context,
+      (_) => SaveSet(
+        over: shown?.name,
+        empty: _ids.isEmpty,
+        taken: [for (final s in sets) s.name],
+      ),
+      scrollControlled: true,
+    );
+    if (saving == null || !mounted) return;
+    if (saving.over) return _update(shown!);
+    final name = saving.name;
+    final same = sets.where((s) => s.name == name).firstOrNull;
+    if (same != null) return _update(same);
     if (widget.local) {
       final made = await widget.api.createLocalSet(
         name,
@@ -123,6 +142,7 @@ class _LinesTabState extends State<LinesTab> {
       );
       await widget.api.activateLocalSet(made.id, user: widget.username);
       if (mounted) await _reload();
+      _saved(name);
       return;
     }
     final made = await widget.api.createSet(name, _ids);
@@ -132,6 +152,12 @@ class _LinesTabState extends State<LinesTab> {
       // made, the set belongs in the list even if it could not be activated
       if (mounted) await _reload();
     }
+    _saved(name);
+  }
+
+  /// Saved, it says so, as the web does: the pill's name alone was missed
+  void _saved(String name) {
+    if (mounted) showToast(context, txt.savedSet(name));
   }
 
   Future<void> _update(RouteSet set) async {
@@ -146,6 +172,7 @@ class _LinesTabState extends State<LinesTab> {
       await widget.api.updateSet(set.id, set.name, _ids);
     }
     await _reload();
+    _saved(set.name);
   }
 
   Future<void> _activate(RouteSet set) async {
@@ -179,57 +206,72 @@ class _LinesTabState extends State<LinesTab> {
     if (on) unawaited(widget.here.start(gpsOnly: widget.api.gpsOnly));
   }
 
+  /// A panel over the map, as the planner's: the list on top, to read, and
+  /// at the foot, where the thumb is, the filter and what the map watches
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.here,
-    builder: (context, _) => Column(
-      children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(16, floatingTop(context), 16, 0),
-          child: Column(
-            children: [
-              _toolbar(context),
-              if (_failed case final failed?)
-                Text(
-                  failed,
-                  style: material.Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(
-                        color: material.Theme.of(context).colorScheme.error,
+  Widget build(BuildContext context) => Material(
+    elevation: 8,
+    color: panel,
+    surfaceTintColor: Colors.transparent,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(panelRadius),
+      side: const BorderSide(color: hair),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: AnimatedBuilder(
+      animation: widget.here,
+      builder: (context, _) => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  ..._recent(context),
+                  const SizedBox(height: 12),
+                  if (_why() case final why?) _Note(why),
+                  // Nothing passes: the way back is one tap, not three
+                  if (_why() == txt.noLinesMatch)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FilledButton.tonalIcon(
+                          onPressed: _clearFilters,
+                          icon: const Icon(
+                            Icons.filter_alt_off_outlined,
+                            size: 18,
+                          ),
+                          label: Text(txt.clearFilter),
+                        ),
                       ),
-                ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            children: [
-              ..._recent(context),
-              const SizedBox(height: 12),
-              if (_why() case final why?) _Note(why),
-              _grid(),
-            ],
-          ),
-        ),
-        // The filter sits just above the tab bar, where the thumb is; the
-        // toolbar it narrows stays at the top with the rare actions
-        Padding(
-          padding: EdgeInsets.fromLTRB(16, 6, 16, floatingBottom(context)),
-          child: Column(
-            children: [
-              TextField(
-                onChanged: (v) => setState(() => _query = v),
-                decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.search),
-                  hintText: txt.filterRoutes,
+                    ),
+                  _grid(),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            SearchField(
+              controller: _filter,
+              hint: txt.filterRoutes,
+              onChanged: (v) => setState(() => _query = v),
+            ),
+            const SizedBox(height: 6),
+            Align(alignment: Alignment.centerLeft, child: _narrowing()),
+            _toolbar(context),
+            if (_failed case final failed?)
+              Text(
+                failed,
+                style: material.Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: material.Theme.of(context).colorScheme.error,
                 ),
               ),
-              const SizedBox(height: 6),
-              Align(alignment: Alignment.centerLeft, child: _narrowing()),
-            ],
-          ),
+          ],
         ),
-      ],
+      ),
     ),
   );
 
@@ -262,16 +304,32 @@ class _LinesTabState extends State<LinesTab> {
     null => null,
   };
 
+  @override
+  void dispose() {
+    _filter.dispose();
+    super.dispose();
+  }
+
+  void _clearFilters() {
+    _filter.clear();
+    setState(() {
+      _query = '';
+      _watchedOnly = false;
+      _nearOnly = false;
+    });
+  }
+
   /// What stands in for routes the filters leave out, if anything does.
-  String? _why() => _nearOnly
-      ? _nearWhy()
-      : _query.trim().isNotEmpty && !_anyKept()
-      ? txt.noLinesMatch
-      : _watchedOnly && widget.picked.isEmpty
-      ? txt.noneWatchedFiltered
-      : _watchedOnly && !_anyKept()
-      ? txt.noLinesMatch
-      : null;
+  String? _why() {
+    final nearWhy = _nearOnly ? _nearWhy() : null;
+    if (nearWhy != null) return nearWhy;
+    if (_watchedOnly && widget.picked.isEmpty) return txt.noneWatchedFiltered;
+    if (!_anyKept() &&
+        (_query.trim().isNotEmpty || _watchedOnly || _nearOnly)) {
+      return txt.noLinesMatch;
+    }
+    return null;
+  }
 
   /// Whether any route passes the filters, for the empty-filter note
   bool _anyKept() {
@@ -290,109 +348,197 @@ class _LinesTabState extends State<LinesTab> {
 
   /// What the map watches, in one row: a box that, as a mail client's
   /// select-all, watches every route when none is and none otherwise, how
-  /// many are watched, the saved sets, and saving these as one.
+  /// many are watched, the saved sets, and saving these as one. Only the box
+  /// and its count toggle: the space after them is not a target.
   Widget _toolbar(BuildContext context) {
     final total = widget.catalog.routes.length;
     final n = widget.picked.length;
     final sets = widget.sets?.sets ?? const <RouteSet>[];
-    return InkWell(
-      onTap: () => _guard(() => _pick(n == 0)),
-      child: Row(
-        children: [
-          Tooltip(
-            message: n == 0 ? txt.watchAll : txt.watchNone,
-            child: Checkbox(
-              tristate: true,
-              value: n == 0 ? false : (n == total ? true : null),
-              onChanged: (_) => _guard(() => _pick(n == 0)),
-            ),
+    final (set: active, edited: changed) = shownSet(
+      sets,
+      widget.sets?.active,
+      _ids.toSet(),
+    );
+    // The count is a fact and stays whole; the set's name gives way
+    return Row(
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(controlRadius),
+          onTap: () => _guard(() => _pick(n == 0)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Tooltip(
+                message: n == 0 ? txt.watchAll : txt.watchNone,
+                child: Checkbox(
+                  tristate: true,
+                  value: n == 0 ? false : (n == total ? true : null),
+                  onChanged: (_) => _guard(() => _pick(n == 0)),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Text(
+                  txt.onMapOf(n, total),
+                  softWrap: false,
+                  style: material.Theme.of(context).textTheme.labelLarge,
+                ),
+              ),
+            ],
           ),
-          Expanded(
-            child: Text(
-              txt.onMapOf(n, total),
-              style: material.Theme.of(context).textTheme.labelLarge,
-            ),
+        ),
+        Expanded(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              if (sets.isNotEmpty)
+                Flexible(child: _setPicker(sets, active, changed)),
+              IconButton(
+                // Opened with nothing watched, the sheet says what to watch
+                // first, so a tap is never silent
+                tooltip: txt.saveAsSet,
+                onPressed: () => _guard(() => _save(changed ? active : null)),
+                icon: const Icon(Icons.bookmark_add_outlined),
+              ),
+            ],
           ),
-          if (sets.isNotEmpty) _setPicker(sets),
-          _setMenu(),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  /// The saved sets, one of which may be what the map watches.
-  Widget _setPicker(List<RouteSet> sets) {
-    final active = widget.sets?.active;
-    final name = sets.where((s) => s.id == active).firstOrNull?.name;
-    return PopupMenuButton<RouteSet>(
-      tooltip: txt.setsMenu,
-      onSelected: (s) => _guard(() => _activate(s)),
-      itemBuilder: (_) => [
-        for (final s in sets)
-          CheckedPopupMenuItem(
-            value: s,
-            checked: s.id == active,
-            child: Text(s.name),
-          ),
-      ],
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: _setNameWidth),
-              child: Text(
-                name ?? txt.setsMenu,
-                overflow: TextOverflow.ellipsis,
+  /// The saved sets, one of which may be what the map watches: a pill with
+  /// the watched set's name, opening the list with that one ticked. When
+  /// what is watched no longer matches it, [changed], the pill marks it
+  /// edited, as the name alone would claim the map shows that set, and the
+  /// list offers Update first. The web's `SetPicker`.
+  Widget _setPicker(List<RouteSet> sets, RouteSet? active, bool changed) =>
+      UpMenu(
+        tooltip: txt.setsMenu,
+        items: (close) => [
+          if (active != null && changed) ...[
+            _menuRow(
+              onTap: widget.picked.isEmpty
+                  ? null
+                  : () {
+                      close();
+                      _guard(() => _update(active));
+                    },
+              lead: const Icon(Icons.bookmark_add_outlined, size: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(txt.updateSet(active.name)),
+                  // Off with nothing watched: why, in sight
+                  if (widget.picked.isEmpty)
+                    Text(
+                      txt.saveNeedsLine,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.white.withValues(alpha: 0.62),
+                      ),
+                    ),
+                ],
               ),
             ),
-            const Icon(Icons.arrow_drop_down),
+            const Divider(height: 9),
           ],
+          for (final s in sets)
+            _menuRow(
+              onTap: () {
+                close();
+                _guard(() => _activate(s));
+              },
+              selected: s.id == active?.id,
+              lead: s.id == active?.id
+                  ? const Icon(Icons.check, size: 20, color: accent)
+                  : const SizedBox(width: 20),
+              child: Text(s.name),
+            ),
+        ],
+        // A full touch target, drawn 36 tall
+        button: SizedBox(
+          height: kMinInteractiveDimension,
+          child: Center(
+            child: Container(
+              height: 36,
+              padding: const EdgeInsets.only(left: 12, right: 6),
+              decoration: ShapeDecoration(color: raised, shape: stadium),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // The name takes the row's free width; the edited mark is
+                  // an icon, so the name stays readable beside it
+                  Flexible(
+                    child: Text(
+                      active?.name ?? txt.setsMenu,
+                      overflow: TextOverflow.ellipsis,
+                      softWrap: false,
+                    ),
+                  ),
+                  if (active != null && changed) ...[
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.edit_outlined,
+                      size: 16,
+                      color: Colors.white.withValues(alpha: 0.62),
+                      semanticLabel: txt.setChanged,
+                    ),
+                  ],
+                  const Icon(Icons.arrow_drop_down),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+  /// One row of the set menu: [lead], then [child]; off without [onTap].
+  Widget _menuRow({
+    required VoidCallback? onTap,
+    required Widget lead,
+    required Widget child,
+    bool selected = false,
+  }) => Semantics(
+    button: true,
+    selected: selected,
+    enabled: onTap != null,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: DefaultTextStyle.merge(
+            style: onTap == null
+                ? TextStyle(color: Colors.white.withValues(alpha: 0.38))
+                : null,
+            child: Row(
+              children: [
+                lead,
+                const SizedBox(width: 12),
+                Flexible(child: child),
+              ],
+            ),
+          ),
         ),
       ),
-    );
-  }
-
-  /// Saving the routes ticked as a new set, or into the set watched once they
-  /// differ from it.
-  Widget _setMenu() {
-    final active = widget.sets?.sets
-        .where((s) => s.id == widget.sets?.active)
-        .firstOrNull;
-    final ids = _ids;
-    final changed =
-        active != null &&
-        (active.routes.length != ids.length ||
-            !active.routes.toSet().containsAll(ids));
-    return PopupMenuButton<Future<void> Function()>(
-      onSelected: _guard,
-      itemBuilder: (_) => [
-        PopupMenuItem(
-          value: _save,
-          enabled: widget.picked.isNotEmpty,
-          child: Text(txt.saveAsSet),
-        ),
-        if (changed)
-          PopupMenuItem(
-            value: () => _update(active),
-            child: Text(txt.updateSet(active.name)),
-          ),
-      ],
-    );
-  }
+    ),
+  );
 
   /// Whether the filters keep route [i]: watched-only, near, and the typed
   /// filter on its number or name. The grid and the lines opened lately
   /// are narrowed by this alike.
   bool _kept(int i) {
     final r = widget.catalog.routes[i];
-    final needle = _query.trim().toLowerCase();
+    final needle = _fold(_query.trim());
     return (!_watchedOnly || widget.picked.contains(i)) &&
         (!_nearOnly || (_near ?? const {}).contains(i)) &&
         (needle.isEmpty ||
-            r.short.toLowerCase().contains(needle) ||
-            r.long.toLowerCase().contains(needle));
+            _fold(r.short).contains(needle) ||
+            _fold(r.long).contains(needle));
   }
 
   /// The lines opened lately, as the chips the grid has, narrowed by the
@@ -608,11 +754,14 @@ class LinePanel extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Align(
             alignment: AlignmentDirectional.centerStart,
+            // The way named by its last stop, without the stop's code; the
+            // swap glyph says a tap turns it, and is gone on a one-way line
             child: Tooltip(
               message: txt.otherWay,
               child: ActionChip(
+                avatar: ways.length < 2 ? null : const Icon(Icons.swap_vert),
                 label: Text(
-                  '→ ${catalog.stops[last].name}',
+                  txt.towards(withoutCode(catalog.stops[last].name)),
                   overflow: TextOverflow.ellipsis,
                 ),
                 onPressed: ways.length < 2
@@ -643,15 +792,48 @@ class LinePanel extends StatelessWidget {
       shrinkWrap: true,
       padding: const EdgeInsets.only(bottom: 8),
       children: [
-        if (rows.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-            child: Text(
-              txt.nextAtStop,
-              style: material.Theme.of(context).textTheme.bodySmall,
+        // A label with its reason behind an ⓘ, not a sentence over the list
+        // A heading over times, so none while no row has one
+        if (rows.any((r) => r.next != null))
+          Align(
+            alignment: Alignment.centerLeft,
+            // Its own context, so the bubble hangs from the label
+            child: Builder(
+              builder: (context) => InkWell(
+                onTap: () =>
+                    explain(context, txt.nextAtStop, txt.nextAtStopWhy),
+                borderRadius: BorderRadius.circular(controlRadius),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: kMinInteractiveDimension,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            txt.nextAtStop,
+                            style: material.Theme.of(context)
+                                .textTheme
+                                .bodySmall,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.info_outline, size: infoIconSize),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
-        if (rows.isNotEmpty && rows.every((r) => r.next == null))
+        // Only a live feed knows nothing more comes: without one the times
+        // are missing, not over
+        if (rows.isNotEmpty &&
+            live.connection == Connection.live &&
+            rows.every((r) => r.next == null))
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
             child: Text(
@@ -659,19 +841,23 @@ class LinePanel extends StatelessWidget {
               style: material.Theme.of(context).textTheme.bodySmall,
             ),
           ),
-        for (final (:stop, :next, :vehs) in rows)
+        for (final (:stop, :next, :vehs, :ends) in rows)
           ListTile(
             dense: true,
             visualDensity: VisualDensity.compact,
+            // Compact to read down the line, yet a full target to tap
+            minTileHeight: kMinInteractiveDimension,
             leading: SizedBox(
               width: 24,
               child: vehs.isEmpty
                   ? const Icon(Icons.circle, size: 6, color: Colors.white38)
-                  : Icon(
-                      Icons.directions_bus,
-                      size: 18,
-                      color: accent,
-                      semanticLabel: txt.vehicleHere,
+                  : Semantics(
+                      label: txt.vehicleHere,
+                      child: ModeIcon(
+                        type: catalog.routes[route].type,
+                        size: 18,
+                        colour: accent,
+                      ),
                     ),
             ),
             title: Text(
@@ -679,13 +865,33 @@ class LinePanel extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
             trailing: next == null
-                ? null
-                : Text(
-                    countdown(next.t),
-                    style: TextStyle(
-                      color: next.planned ? Colors.white38 : null,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                ? (ends
+                      ? Text(
+                          txt.lineEnds,
+                          style: material.Theme.of(context).textTheme.bodySmall,
+                        )
+                      : null)
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // A timetable time is greyer, and the clock says why:
+                      // still readable, never struck through by faintness
+                      if (next.planned)
+                        Icon(
+                          Icons.schedule,
+                          size: 14,
+                          color: Colors.white.withValues(alpha: 0.62),
+                        ),
+                      Text(
+                        countdown(next.t),
+                        style: TextStyle(
+                          color: next.planned
+                              ? Colors.white.withValues(alpha: 0.62)
+                              : null,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ),
             onTap: () => onStop(stop),
           ),
@@ -731,7 +937,7 @@ class _LineHoursState extends State<LineHours> {
     final style = material.Theme.of(context).textTheme.bodySmall;
     final chips = [
       txt.firstDeparture(clockTime(h.first)),
-      txt.lastDeparture(clockTime(h.last)),
+      txt.lastDeparture(clockTime(h.last), nextDay: lastNextDay(h)),
       if (h.every case final every?) txt.everyMinutes(spanMinutes(every)),
     ];
     return Tooltip(
@@ -756,4 +962,134 @@ class _LineHoursState extends State<LineHours> {
       ),
     );
   }
+}
+
+/// A stop's name without the code the timetable puts after it, "(0123)"
+String withoutCode(String name) =>
+    name.replaceFirst(RegExp(r'\s*\(\d+\)$'), '');
+
+/// Cyrillic letters that read as Latin ones, folded to the Latin letter: a
+/// rider typing the number they were given, on either keyboard layout,
+/// finds the line either way
+String _fold(String s) {
+  var out = s.toLowerCase();
+  for (final MapEntry(key: from, value: to) in _lookalikes.entries) {
+    out = out.replaceAll(from, to);
+  }
+  return out;
+}
+
+const _lookalikes = {
+  'а': 'a',
+  'в': 'b',
+  'с': 'c',
+  'е': 'e',
+  'н': 'h',
+  'к': 'k',
+  'м': 'm',
+  'о': 'o',
+  'р': 'p',
+  'т': 't',
+  'х': 'x',
+  'і': 'i',
+};
+
+/// A menu that opens upward from [button], clear of it and of the tab bar
+/// below, as the web's set menu does; it moves nothing. A tap outside or Back
+/// closes it. [items] get the way to close it, for a pick.
+class UpMenu extends StatefulWidget {
+  const UpMenu({
+    super.key,
+    required this.tooltip,
+    required this.items,
+    required this.button,
+  });
+
+  final String tooltip;
+  final List<Widget> Function(VoidCallback close) items;
+  final Widget button;
+
+  @override
+  State<UpMenu> createState() => _UpMenuState();
+}
+
+class _UpMenuState extends State<UpMenu> {
+  final _menu = OverlayPortalController();
+  final _anchor = GlobalKey();
+
+  /// As wide as the web's, `w-64`
+  static const _width = 256.0;
+
+  void _close() {
+    if (_menu.isShowing) setState(_menu.hide);
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_menu.isShowing,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _close();
+    },
+    child: OverlayPortal(
+      controller: _menu,
+      overlayChildBuilder: (context) {
+        final box = _anchor.currentContext!.findRenderObject()! as RenderBox;
+        final at = box.localToGlobal(Offset.zero) & box.size;
+        final screen = MediaQuery.sizeOf(context);
+        final top = MediaQuery.paddingOf(context).top + floatingGap;
+        final double left = at.left.clamp(
+          8.0,
+          max(8.0, screen.width - 8 - _width),
+        );
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _close,
+              ),
+            ),
+            Positioned(
+              left: left,
+              bottom: screen.height - at.top + 4,
+              width: min(_width, screen.width - 16),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: at.top - 4 - top),
+                child: Material(
+                  color: panel,
+                  elevation: 4,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(controlRadius),
+                    side: const BorderSide(color: hair),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(4),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: widget.items(_close),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+      child: Tooltip(
+        message: widget.tooltip,
+        child: Semantics(
+          button: true,
+          expanded: _menu.isShowing,
+          child: InkWell(
+            key: _anchor,
+            customBorder: stadium,
+            onTap: () => setState(_menu.isShowing ? _menu.hide : _menu.show),
+            child: widget.button,
+          ),
+        ),
+      ),
+    ),
+  );
 }

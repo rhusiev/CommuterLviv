@@ -8,9 +8,11 @@ import 'package:flutter/material.dart';
 
 import 'backups_dialog.dart';
 import 'eta.dart';
+import 'explain.dart';
 import 'follow.dart' show followable, plannedKmh;
 import 'hurry_pill.dart';
 import 'legs.dart' show Part, PlanRowKind, partMinutes, waitBefore, waitMinS;
+import 'map_theme.dart' show routeColour;
 import 'models.dart';
 import 'route_badge.dart';
 import 'strings.dart';
@@ -72,9 +74,17 @@ class JourneyOption extends StatelessWidget {
     required this.onLine,
     required this.onWay,
     required this.onFollow,
+    this.followed = false,
+    this.destination,
   });
 
   final Journey journey;
+
+  /// What the journey's end is called, which its last walk names.
+  final String? destination;
+
+  /// The journey followed now: marked so, and not offered to follow again
+  final bool followed;
 
   /// Whether this is the option drawn on the map, and opened
   final bool shown;
@@ -109,9 +119,20 @@ class JourneyOption extends StatelessWidget {
           expanded: shown,
           child: InkWell(
             onTap: onShow,
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: _Summary(journey: journey, catalog: catalog, shown: shown),
+            // Open, the summary is one line: it stays a full-size target
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: kMinInteractiveDimension + 8,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: _Summary(
+                  journey: journey,
+                  catalog: catalog,
+                  shown: shown,
+                  followed: followed,
+                ),
+              ),
             ),
           ),
         ),
@@ -130,6 +151,8 @@ class JourneyOption extends StatelessWidget {
               onWay: onWay,
             ),
             onFollow: onFollow,
+            followed: followed,
+            destination: destination,
           ),
       ],
     ),
@@ -143,11 +166,13 @@ class _Summary extends StatelessWidget {
     required this.journey,
     required this.catalog,
     required this.shown,
+    required this.followed,
   });
 
   final Journey journey;
   final Catalog catalog;
   final bool shown;
+  final bool followed;
 
   @override
   Widget build(BuildContext context) {
@@ -159,23 +184,24 @@ class _Summary extends StatelessWidget {
       children: [
         Row(
           children: [
-            Text(
-              txt.minutes(shownSpanMinutes(journey.dep, journey.arr)),
-              style: theme.textTheme.titleMedium,
-            ),
-            const SizedBox(width: _gap),
-            Text('${clockTime(journey.dep)} - ${clockTime(journey.arr)}'),
-            const SizedBox(width: _gap),
+            // A wrap: at a large font the changes take a line of their own
+            // rather than cutting the times short
             Expanded(
-              child: Text(
-                journey.rides == 0
-                    ? txt.wholeWalk
-                    : changes <= 0
-                    ? txt.noChange
-                    : txt.changeCount(changes),
-                style: small,
-                textAlign: TextAlign.end,
-                overflow: TextOverflow.ellipsis,
+              child: Wrap(
+                spacing: _gap,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    txt.minutes(shownSpanMinutes(journey.dep, journey.arr)),
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  Text('${clockTime(journey.dep)} - ${clockTime(journey.arr)}'),
+                  // A direct ride says nothing: only a change is news
+                  if (journey.rides == 0)
+                    Text(txt.wholeWalk, style: small)
+                  else if (changes > 0)
+                    Text(txt.changeCount(changes), style: small),
+                ],
               ),
             ),
             Icon(
@@ -184,9 +210,12 @@ class _Summary extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 6),
-        _Strip(journey: journey, catalog: catalog),
-        if (!shown) _Flags(journey: journey),
+        // Open, the rows below say each leg: the strip would say it twice
+        if (!shown) ...[
+          const SizedBox(height: 6),
+          _Strip(journey: journey, catalog: catalog),
+          _Flags(journey: journey, followed: followed),
+        ],
       ],
     );
   }
@@ -207,15 +236,21 @@ class _Strip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final small = theme.textTheme.bodySmall;
-    final legs = journey.legs;
     final parts = partMinutes(journey);
+    int walkMinutes(int i, Leg leg) =>
+        _partAt(parts, i, PlanRowKind.walk) ?? spanMinutes(leg.arr - leg.dep);
+    // A walk of no minutes, from a stop or within one, says nothing here
+    final shown = [
+      for (final (i, leg) in journey.legs.indexed)
+        if (!leg.walking || walkMinutes(i, leg) > 0) (i, leg),
+    ];
     return Wrap(
       spacing: 4,
       runSpacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        for (final (i, leg) in legs.indexed) ...[
-          if (i > 0)
+        for (final (n, (i, leg)) in shown.indexed) ...[
+          if (n > 0)
             Icon(
               Icons.chevron_right,
               size: _smallIconSize,
@@ -230,13 +265,7 @@ class _Strip extends StatelessWidget {
                   size: _smallIconSize,
                   color: small?.color,
                 ),
-                Text(
-                  txt.minutes(
-                    _partAt(parts, i, PlanRowKind.walk) ??
-                        spanMinutes(leg.arr - leg.dep),
-                  ),
-                  style: small,
-                ),
+                Text(txt.minutes(walkMinutes(i, leg)), style: small),
               ],
             )
           else
@@ -299,7 +328,9 @@ class _StripRide extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(Icons.schedule, size: _smallIconSize, color: small?.color),
-                Text(txt.minutes(w), style: small),
+                // In words: three first-time riders read a bare clock and
+                // minutes as a walk, a ride or nothing at all
+                Text(txt.waitLeg(w), style: small),
               ],
             ),
           ),
@@ -317,7 +348,7 @@ class _StripRide extends StatelessWidget {
 /// A dimmer shade of a text style's colour, for what only separates
 Color? _dimmed(TextStyle? style) => style?.color?.withValues(alpha: 0.5);
 
-/// The apportioned minutes of one part of leg [leg], or null when the part
+/// The shown minutes of one part of leg [leg], or null when the part
 /// is not listed (a wait too short to show)
 int? _partAt(List<Part> parts, int leg, PlanRowKind kind) {
   for (final p in parts) {
@@ -326,12 +357,41 @@ int? _partAt(List<Part> parts, int leg, PlanRowKind kind) {
   return null;
 }
 
+/// The mark of the journey followed now: a state, not a control
+class _Following extends StatelessWidget {
+  const _Following({this.small = false});
+
+  final bool small;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colour = theme.colorScheme.primary;
+    final style =
+        (small ? theme.textTheme.bodySmall : theme.textTheme.bodyMedium)
+            ?.copyWith(color: colour, fontWeight: FontWeight.w500);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      children: [
+        Icon(
+          Icons.center_focus_strong,
+          size: small ? _smallIconSize : 18,
+          color: colour,
+        ),
+        Flexible(child: Text(txt.followingIt, style: style)),
+      ],
+    );
+  }
+}
+
 /// What a folded card says beyond its legs, only as words: the hurry, the
 /// loudest note, and the backups
 class _Flags extends StatelessWidget {
-  const _Flags({required this.journey});
+  const _Flags({required this.journey, required this.followed});
 
   final Journey journey;
+  final bool followed;
 
   @override
   Widget build(BuildContext context) {
@@ -342,7 +402,7 @@ class _Flags extends StatelessWidget {
         noted.where((l) => l.confidence == Confidence.quiet).firstOrNull ??
         noted.firstOrNull;
     final backups = journey.rides > 0 && journey.backup > 0;
-    if (!journey.hurry && loudest == null && !backups) {
+    if (!followed && !journey.hurry && loudest == null && !backups) {
       return const SizedBox.shrink();
     }
     return Padding(
@@ -352,6 +412,7 @@ class _Flags extends StatelessWidget {
         runSpacing: 4,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          if (followed) const _Following(small: true),
           if (journey.hurry)
             switch (_hurried(journey)) {
               (final text, final hint) => HurryPill(
@@ -361,12 +422,15 @@ class _Flags extends StatelessWidget {
               ),
             },
           if (loudest != null)
-            Text(
-              legNote(loudest.confidence)!.$1,
-              style: small?.copyWith(
-                color: _noteColour(theme, loudest.confidence),
+            switch (legNote(loudest.confidence)) {
+              (final text, final hint) => NotePill(
+                text: text,
+                hint: hint,
+                colour: _noteColour(theme, loudest.confidence)!,
+                explains: false,
               ),
-            ),
+              _ => const SizedBox.shrink(),
+            },
           if (backups)
             Text(
               txt.backupCount(journey.backup),
@@ -387,6 +451,8 @@ class _Opened extends StatelessWidget {
     required this.onLine,
     required this.onBackups,
     required this.onFollow,
+    required this.followed,
+    this.destination,
   });
 
   final Journey journey;
@@ -395,10 +461,11 @@ class _Opened extends StatelessWidget {
   final void Function(int route) onLine;
   final VoidCallback onBackups;
   final VoidCallback onFollow;
+  final bool followed;
+  final String? destination;
 
   @override
   Widget build(BuildContext context) {
-    final small = Theme.of(context).textTheme.bodySmall;
     final legs = journey.legs;
     final parts = partMinutes(journey);
     return Padding(
@@ -406,18 +473,14 @@ class _Opened extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Divider(),
+          const SizedBox(height: 8),
           if (journey.hurry)
             switch (_hurried(journey)) {
               (final text, final hint) => Padding(
-                padding: const EdgeInsets.all(6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    HurryPill(text: text, hint: hint, explains: false),
-                    const SizedBox(height: 4),
-                    Text(hint, style: small),
-                  ],
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: HurryPill(text: text, hint: hint),
                 ),
               ),
             },
@@ -433,6 +496,7 @@ class _Opened extends StatelessWidget {
                     // Consecutive walks are folded before they are sent, so a
                     // walk with a ride either side is the change itself
                     change: i > 0 && i < legs.length - 1,
+                    destination: destination,
                     catalog: catalog,
                     onStop: onStop,
                   )
@@ -465,24 +529,38 @@ class _Opened extends StatelessWidget {
                       ],
                     ),
                   ),
-                if (followable(journey))
-                  Expanded(
-                    child: Tooltip(
-                      message: txt.followHint,
-                      child: FilledButton.tonal(
-                        onPressed: onFollow,
-                        child: Text(txt.follow),
-                      ),
+                // Followed already, it says so where Follow stood
+                if (followed)
+                  const Expanded(
+                    child: SizedBox(
+                      height: kMinInteractiveDimension,
+                      child: Center(child: _Following()),
                     ),
                   ),
+                if (!followed && followable(journey)) ...[
+                  Expanded(
+                    // Solid, the one strong action of an open option: the
+                    // tint read as disabled
+                    child: FilledButton(
+                      onPressed: onFollow,
+                      child: Text(txt.follow),
+                    ),
+                  ),
+                  // What following keeps on the device and what it sends,
+                  // beside the button rather than as a paragraph under it
+                  HintTap(
+                    title: txt.follow,
+                    why: txt.followHint,
+                    builder: (open) => IconButton(
+                      tooltip: txt.followAbout,
+                      onPressed: open,
+                      icon: const Icon(Icons.info_outline),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
-          if (followable(journey))
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
-              child: Text(txt.followHint, style: small),
-            ),
         ],
       ),
     );
@@ -496,10 +574,15 @@ class _Walk extends StatelessWidget {
     required this.change,
     required this.catalog,
     required this.onStop,
+    this.destination,
   });
 
   final Leg leg;
   final int minutes;
+
+  /// What the end walked to is called: a stop or a place by its name, not
+  /// "To the destination"
+  final String? destination;
 
   /// Whether it is the walk between two rides
   final bool change;
@@ -509,16 +592,21 @@ class _Walk extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final small = Theme.of(context).textTheme.bodySmall;
-    final lead = _MinutesLead(
-      icon: Icons.directions_walk,
-      minutes: minutes,
-      said: txt.walkLeg(minutes),
-    );
+    // A walk of no minutes keeps its row for the stop, without "0 min"
+    final Widget lead = minutes > 0
+        ? _MinutesLead(
+            icon: Icons.directions_walk,
+            minutes: minutes,
+            said: txt.walkLeg(minutes),
+          )
+        : const SizedBox.shrink();
     if (leg.b < 0) {
+      // A walk of no minutes to the door ends where the ride above it says
+      if (minutes == 0) return const SizedBox.shrink();
       return _Row(
         lead: lead,
         minHeight: _quietRow,
-        child: Text(txt.toDoor, style: small),
+        child: Text(destination ?? txt.toDoor, style: small),
       );
     }
     final name = catalog.stopName(leg.b);
@@ -570,16 +658,10 @@ class _MinutesLead extends StatelessWidget {
     return Tooltip(
       message: said,
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: _smallIconSize, color: small?.color),
-          Flexible(
-            child: Text(
-              txt.minutes(minutes),
-              style: small,
-              softWrap: false,
-              overflow: TextOverflow.fade,
-            ),
-          ),
+          Text(txt.minutes(minutes), style: small, softWrap: false),
         ],
       ),
     );
@@ -606,44 +688,51 @@ class _Ride extends StatelessWidget {
     final theme = Theme.of(context);
     final small = theme.textTheme.bodySmall;
     final note = _noteOn(leg);
+    final route = catalog.routeAt(leg.route);
+    // The ride is set apart by a rail in its line's colour, the way a route
+    // map draws it, rather than by a card inside the option's card
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 2),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.03),
-        borderRadius: BorderRadius.circular(_gap),
+        border: Border(
+          left: BorderSide(
+            color: route == null
+                ? theme.colorScheme.outlineVariant
+                : routeColour(route.short, route.type),
+            width: 3,
+          ),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _Row(
             lead: Text(clockTime(leg.dep)),
-            child: Row(
+            // A wrap, not a row: at a large font the note takes a line of
+            // its own rather than running past the card's edge
+            child: Wrap(
+              spacing: _gap,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (catalog.routeAt(leg.route) case final route?)
+                if (route != null)
                   _LineButton(route: route, onTap: () => onLine(leg.route!)),
-                Text(txt.rideLeg(minutes), style: small),
-                const Spacer(),
-                if (note case (final part, _))
-                  Text(
-                    part,
-                    style: small?.copyWith(
-                      color: _noteColour(theme, leg.confidence),
-                    ),
+                Tooltip(
+                  message: txt.rideLeg(minutes),
+                  child: Text(txt.minutes(minutes), style: small),
+                ),
+                // The word, and why on a tap: not a sentence on every ride
+                if (note case (final part, final why))
+                  NotePill(
+                    text: part,
+                    hint: why,
+                    colour: _noteColour(theme, leg.confidence)!,
                   ),
               ],
             ),
           ),
-          if (note case (_, final why))
-            Padding(
-              padding: const EdgeInsets.fromLTRB(_gap + _leadWidth, 0, _gap, 4),
-              child: Text(why, style: small),
-            ),
           _StopRow(
-            lead: Icon(
-              Icons.place_outlined,
-              size: _smallIconSize,
-              color: small?.color,
-            ),
+            // When the ride gets there, as the ride's row says when it leaves
+            lead: Text(clockTime(leg.arr)),
             name: catalog.stopName(leg.b),
             onTap: () => onStop(leg.b),
           ),
@@ -751,7 +840,16 @@ class _Row extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: _gap),
       child: Row(
         children: [
-          SizedBox(width: _leadWidth, child: lead),
+          // At least the column's width, so leads line up; wider where a
+          // large font needs it, rather than cutting "11 min" to "11 mi"
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: _leadWidth),
+            // A gap kept where the lead fills the column
+            child: Padding(
+              padding: const EdgeInsets.only(right: _gap),
+              child: lead,
+            ),
+          ),
           Expanded(child: child),
         ],
       ),

@@ -50,70 +50,69 @@ int waitBefore(Journey j, int i) =>
 /// ride's minutes instead.
 typedef Part = ({int leg, PlanRowKind kind, int minutes});
 
-/// The minutes shown for each part of [j], apportioned so the parts sum to
-/// the headline [shownSpanMinutes] of the whole: each part rounded on its own
-/// would add up past it (1 + 14 + 7 + 1 under a 20 min headline), which
-/// reads as a journey that cannot be added up. Largest remainders take the
-/// minutes the floors leave, and no part with seconds shows 0.
+/// The minutes shown for each part of [j], read off the clock times shown: a
+/// part lasts from the shown minute it starts at to the shown minute it ends
+/// at. So the parts sum to the headline [shownSpanMinutes], and a ride's shown
+/// clock time is the leave time plus the parts before it. Parts rounded on
+/// their own read as a journey that cannot be added up (22 min over a 16 min
+/// wait and a 7 min ride). A part inside one clock minute shows 0, as its two
+/// clock times do.
 List<Part> partMinutes(Journey j) {
-  final segs = <({int leg, PlanRowKind kind, int seconds})>[];
+  int minute(int s) => s ~/ 60;
+  final out = <Part>[];
   for (final (i, leg) in j.legs.indexed) {
     if (leg.kind == 'walk') {
-      segs.add((leg: i, kind: PlanRowKind.walk, seconds: leg.arr - leg.dep));
+      out.add((
+        leg: i,
+        kind: PlanRowKind.walk,
+        minutes: minute(leg.arr) - minute(leg.dep),
+      ));
       continue;
     }
-    final wait = waitBefore(j, i);
-    if (wait >= waitMinS) {
-      segs.add((leg: i, kind: PlanRowKind.wait, seconds: wait));
-      segs.add((leg: i, kind: PlanRowKind.ride, seconds: leg.arr - leg.dep));
-    } else {
-      segs.add((
+    final from = i > 0 ? j.legs[i - 1].arr : leg.dep;
+    if (waitBefore(j, i) >= waitMinS) {
+      out.add((
+        leg: i,
+        kind: PlanRowKind.wait,
+        minutes: minute(leg.dep) - minute(from),
+      ));
+      out.add((
         leg: i,
         kind: PlanRowKind.ride,
-        seconds: leg.arr - leg.dep + wait,
+        minutes: minute(leg.arr) - minute(leg.dep),
+      ));
+    } else {
+      out.add((
+        leg: i,
+        kind: PlanRowKind.ride,
+        minutes: minute(leg.arr) - minute(from),
       ));
     }
   }
-  final total = shownSpanMinutes(j.dep, j.arr);
-  final exact = [for (final s in segs) math.max(0, s.seconds) / 60];
-  final shown = [
-    for (var i = 0; i < segs.length; i++)
-      segs[i].seconds > 0 ? math.max(1, exact[i].floor()) : 0,
-  ];
-  var rest = total - shown.fold<int>(0, (a, b) => a + b);
-  final order = [for (var i = 0; i < segs.length; i++) i]
-    ..sort(
-      (a, b) =>
-          (exact[b] - exact[b].floor()).compareTo(exact[a] - exact[a].floor()),
-    );
-  for (var k = 0; rest > 0 && order.isNotEmpty; k++) {
-    shown[order[k % order.length]]++;
-    rest--;
-  }
-  for (var k = order.length - 1; rest < 0 && order.isNotEmpty; k--) {
-    final i = order[(k % order.length + order.length) % order.length];
-    if (shown[i] > 1) {
-      shown[i]--;
-      rest++;
-    } else if (order.every((x) => shown[x] <= 1)) {
-      break;
-    }
-  }
-  return [
-    for (var i = 0; i < segs.length; i++)
-      (leg: segs[i].leg, kind: segs[i].kind, minutes: shown[i]),
-  ];
+  return out;
 }
 
 /// The journey's legs in order, with a wait wherever a ride leaves a minute or
 /// more after the leg before it got there
-List<PlanRow> rows(Journey j) => rowsOf(j.legs);
+List<PlanRow> rows(Journey j) => rowsOf(j.legs, j.legs);
 
-/// [rows] of legs already carrying their times
-List<PlanRow> rowsOf(List<Leg> legs) {
+/// A walk that starts where it ends, from a stop or to the door beside it,
+/// and that the plan gives no time: a step with nothing to do, so it is not
+/// listed
+bool emptyWalk(Leg leg) =>
+    leg.kind == 'walk' && leg.arr <= leg.dep && along(leg.pts) < _emptyM;
+
+/// A walk shorter than this goes nowhere: a stop's own position, rounded
+const _emptyM = 1.0;
+
+/// [rows] of legs already carrying their times. Which walks are empty is read
+/// off the [planned] legs: a walk under way that live times end now is still
+/// the step under way
+List<PlanRow> rowsOf(List<Leg> legs, List<Leg> planned) {
   final out = <PlanRow>[];
   for (final (i, leg) in legs.indexed) {
     if (leg.kind == 'walk') {
+      if (emptyWalk(planned[i])) continue;
       // Consecutive walks are folded before they are sent, so a walk with a
       // ride either side is the change itself
       final change = leg.b >= 0 && i > 0 && i < legs.length - 1;
@@ -164,13 +163,18 @@ const _rowOf = {
 };
 
 /// The row [stage] is at: its own kind on its leg, else the leg's last row -
-/// the ride, when its wait was too short to list. -1 once arrived
+/// the ride, when its wait was too short to list. On an empty walk, which has
+/// no row, the next row: the step it leads straight into, or past the end
+/// when it was the last. -1 once arrived
 int current(List<PlanRow> list, Stage stage) {
   final kind = _rowOf[stage.kind];
   if (kind == null) return -1;
   final same = list.indexWhere((r) => r.leg == stage.leg && r.kind == kind);
   if (same >= 0) return same;
   final next = list.indexWhere((r) => r.leg > stage.leg);
+  if (!list.any((r) => r.leg == stage.leg)) {
+    return next < 0 ? list.length : next;
+  }
   return (next < 0 ? list.length : next) - 1;
 }
 
@@ -208,7 +212,28 @@ const _flatMps = 1.25;
 /// [rows] of the followed journey with every time still to come taken from
 /// live predictions and how far along the device is; the legs done keep the
 /// times they were planned with. Nothing here asks the service.
-List<PlanRow> liveRows(Journey j, LivePlan plan) => rowsOf(liveLegs(j, plan));
+List<PlanRow> liveRows(Journey j, LivePlan plan) =>
+    rowsOf(liveLegs(j, plan), j.legs);
+
+/// [j] with its times made live as [liveRows] makes its rows'; its dep and
+/// arr are the first and last legs' then. The map's pills and the follow
+/// steps read this one journey, so they cannot disagree on when a ride
+/// leaves or gets in.
+Journey liveJourney(Journey j, LivePlan plan) {
+  final legs = liveLegs(j, plan);
+  if (identical(legs, j.legs) || legs.isEmpty) return j;
+  return Journey(
+    dep: legs.first.dep,
+    arr: legs.last.arr,
+    rides: j.rides,
+    live: j.live,
+    confidence: j.confidence,
+    legs: legs,
+    backup: j.backup,
+    aboard: j.aboard,
+    hurry: j.hurry,
+  );
+}
 
 /// The followed journey's legs with their times still to come made live, as
 /// [liveRows] describes.
@@ -222,8 +247,13 @@ List<Leg> liveLegs(Journey j, LivePlan plan) {
   for (var i = 0; i < j.legs.length; i++) {
     final leg = j.legs[i];
     if (i < stage.leg) {
-      out.add(leg);
-      inAt = leg.arr;
+      // A leg done keeps its planned times, unless they are still to come: a
+      // journey planned for later and followed now did it just now
+      final late = math.max(0, leg.arr - plan.now);
+      out.add(
+        late == 0 ? leg : leg.copyWith(dep: leg.dep - late, arr: plan.now),
+      );
+      inAt = leg.arr - late;
       continue;
     }
     if (leg.kind == 'walk') {
@@ -277,6 +307,29 @@ List<Leg> liveLegs(Journey j, LivePlan plan) {
   return out;
 }
 
+/// How much later than planned the next ride to board may leave before the
+/// follow card says so: chosen, not derived - a minute is the planner's own
+/// rounding
+const laterS = 120;
+
+/// When the next ride still to board leaves by the live times, once that is
+/// [laterS] or more after the plan's time; else null, and on a ride or
+/// arrived
+int? laterThanPlanned(Journey j, LivePlan plan) {
+  final stage = plan.stage;
+  if (stage == null ||
+      (stage.kind != StageKind.walk && stage.kind != StageKind.wait)) {
+    return null;
+  }
+  final i = j.legs.indexed
+      .where((e) => e.$1 >= stage.leg && e.$2.kind == 'ride')
+      .firstOrNull
+      ?.$1;
+  if (i == null) return null;
+  final dep = liveLegs(j, plan)[i].dep;
+  return dep - j.legs[i].dep >= laterS ? dep : null;
+}
+
 /// Seconds the rest of [leg] takes at the pace it was planned at. The service
 /// times a walk over the footpaths, slopes and all, so its own seconds are kept
 /// and shared out by distance rather than assumed flat.
@@ -297,10 +350,12 @@ Arrival? arrivalOf(List<Arrival> list, int veh, int from) =>
     list.where((a) => a.veh == veh && a.t >= from).firstOrNull;
 
 /// The arrival of [route] to leave at or after [from], preferring the planned
-/// vehicle [veh] whenever it is still catchable
+/// vehicle [veh] whenever it is still catchable. A row that ends its trip here
+/// is passed over: at a terminus a vehicle is listed once getting in and again
+/// leaving, and only the second carries the rider
 Arrival? leavingAt(List<Arrival> list, int? route, int? veh, int from) {
   if (route == null) return null;
-  final ofRoute = list.where((a) => a.route == route).toList()
+  final ofRoute = list.where((a) => a.route == route && !a.ends).toList()
     ..sort((a, b) => a.t.compareTo(b.t));
   if (veh != null) {
     // The current trip only: a `planned` row is the vehicle's next lap at its
@@ -329,6 +384,18 @@ Journey? betterPlan(int currentArr, List<Journey> options, bool broken) {
   if (first == null) return null;
   if (broken) return first;
   return first.arr <= currentArr - betterS ? first : null;
+}
+
+/// Whether [a] and [b] ride the same: the same routes, boarded at the same
+/// stops, whatever their times
+bool sameRides(Journey a, Journey b) {
+  final ra = a.legs.where((l) => l.kind == 'ride').toList();
+  final rb = b.legs.where((l) => l.kind == 'ride').toList();
+  if (ra.length != rb.length) return false;
+  for (var i = 0; i < ra.length; i++) {
+    if (ra[i].route != rb[i].route || ra[i].a != rb[i].a) return false;
+  }
+  return true;
 }
 
 /// Whether [b] is the plan [a] already is, so following it would change

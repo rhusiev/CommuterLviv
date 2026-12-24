@@ -8,7 +8,8 @@ import UserNotifications
 /// The two channels and their shapes are the Android ones exactly, because
 /// `lib/src/here.dart` talks to both through one code path: `start` answers
 /// true once something is feeding fixes, and each fix is one
-/// `{lat, lon, accuracy, t}` map. Nothing is asked of the system until `start`,
+/// `{lat, lon, accuracy, t}` map. Nothing is asked of the system until `start`
+/// (`known` only reads a fix already held, under a grant already given),
 /// and the updates stop when the app leaves the screen - unless `away` asked
 /// for them to go on while a journey is followed. iOS then keeps them with its
 /// location indicator up, and `notice` sounds a local notification for the
@@ -53,6 +54,12 @@ final class Here: NSObject, CLLocationManagerDelegate, FlutterStreamHandler {
         // CoreLocation offers no provider choice: the radio is not switched
         // off, and this starts as it always did
         case "start": self.start(result)
+        // The opening map's centre: a fix the phone already holds, never a
+        // permission request or a watch
+        case "known":
+          let args = call.arguments as? [String: Any]
+          let maxAgeMs = (args?["maxAgeMs"] as? NSNumber)?.doubleValue ?? 0
+          result(self.known(maxAgeS: maxAgeMs / 1000))
         case "stop":
           self.unlisten()
           result(nil)
@@ -112,6 +119,19 @@ final class Here: NSObject, CLLocationManagerDelegate, FlutterStreamHandler {
     // One identifier, so each alert replaces the one before
     UNUserNotificationCenter.current().add(
       UNNotificationRequest(identifier: alertId, content: content, trigger: nil))
+  }
+
+  /// The fix CoreLocation holds, taken at most `maxAgeS` ago, as a
+  /// `{lat, lon}` map; nil without the grant or without such a fix
+  private func known(maxAgeS: TimeInterval) -> [String: Double]? {
+    switch locations.authorizationStatus {
+    case .authorizedWhenInUse, .authorizedAlways: break
+    default: return nil
+    }
+    guard let fix = locations.location, -fix.timestamp.timeIntervalSinceNow <= maxAgeS else {
+      return nil
+    }
+    return ["lat": fix.coordinate.latitude, "lon": fix.coordinate.longitude]
   }
 
   /// True if anything is now feeding the stream

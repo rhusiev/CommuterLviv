@@ -85,6 +85,27 @@ describe("StopCard", () => {
     expect(html([{ route: 1, veh: 8, t: soon() }])).not.toContain("text-amber-300");
   });
 
+  test("lists no departure from a row that ends its trip here", () => {
+    const shown = html([
+      { route: 0, veh: 7, t: soon(), ends: true },
+      { route: 0, veh: 7, t: soon() + DUE_S, planned: true },
+      { route: 1, veh: 8, t: soon() + 2 * DUE_S },
+    ]);
+
+    expect(shown).not.toMatch(/(^|\D)5 min/);
+    expect(shown).toContain(t.minutes(10));
+    expect(shown).toContain(t.minutes(15));
+  });
+
+  test("says the line ends here when every row at the stop ends a trip", () => {
+    const ending = html([{ route: 0, veh: 7, t: soon(), ends: true }]);
+
+    expect(ending).toContain(t.lineEnds);
+    expect(ending).not.toContain(t.dueNext);
+    expect(ending).not.toMatch(/(^|\D)5 min/);
+    expect(html([])).toContain(t.nothingDue);
+  });
+
   test("marks a low-floor vehicle only when asked to", () => {
     const low = [{ route: 1, veh: 8, t: soon(), low_floor: true }];
 
@@ -93,3 +114,26 @@ describe("StopCard", () => {
   });
 });
 
+
+describe("StopCard title", () => {
+  test("names the stop and carries its code as a tag named as a code", () => {
+    const html = renderToStaticMarkup(
+      <StopCard
+        catalog={{ ...CATALOG, stops: [{ ...CATALOG.stops[0]!, name: "Stop 2 (102)" }] }}
+        stop={0}
+        arrivals={[]}
+        pinned={false}
+        onPin={() => {}}
+        watching={new Set()}
+        onToggle={() => {}}
+        onRoute={() => {}}
+        onFromHere={() => {}}
+        onToHere={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(html).toContain(`<span class="sr-only">${t.stopCode} </span>102</span>`);
+    expect(html.indexOf(t.fromHere)).toBeLessThan(html.indexOf(t.toHere));
+    expect(html).not.toContain("✕");
+  });
+});

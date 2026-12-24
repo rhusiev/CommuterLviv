@@ -23,12 +23,20 @@ const floatingGap = 12.0;
 const topBarHeight = 48.0;
 const tabBarHeight = 52.0;
 
-/// Clear of the top bar: the title pill it sits under, plus the gaps around it
+/// Clear of the status bar, a gap below it
 double floatingTop(BuildContext context) =>
-    MediaQuery.paddingOf(context).top + topBarHeight + floatingGap * 2;
+    MediaQuery.paddingOf(context).top + floatingGap;
 
+/// Whether the keyboard is up, whatever a Scaffold in between made of the
+/// insets: it takes them out for its body, which stands above the keyboard
+bool keyboardUp(BuildContext context) => View.of(context).viewInsets.bottom > 0;
+
+/// Clear of the tab bar, which steps aside while the keyboard is up: what
+/// floats then stands right on the keyboard
 double floatingBottom(BuildContext context) =>
-    MediaQuery.paddingOf(context).bottom + tabBarHeight + floatingGap * 2;
+    MediaQuery.paddingOf(context).bottom +
+    floatingGap +
+    (keyboardUp(context) ? 0 : tabBarHeight + floatingGap);
 
 const stadium = StadiumBorder(side: BorderSide(color: hair));
 const circle = CircleBorder(side: BorderSide(color: hair));
@@ -176,6 +184,38 @@ ThemeData appTheme() {
       color: panel,
       surfaceTintColor: Colors.transparent,
       shape: panelShape,
+    ),
+    // Dialogs take the sheets' surface and shape, not the framework's gray
+    dialogTheme: DialogThemeData(
+      backgroundColor: panel,
+      surfaceTintColor: Colors.transparent,
+      shape: panelShape,
+    ),
+    // One chip style in both clients (the web's `Choice` and `Narrow`): an
+    // outlined choice, lit in the accent, fill, ring and text, while chosen
+    chipTheme: ChipThemeData(
+      shape: const StadiumBorder(),
+      showCheckmark: false,
+      color: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? accent.withValues(alpha: 0.15)
+            : Colors.transparent,
+      ),
+      side: WidgetStateBorderSide.resolveWith(
+        (states) => BorderSide(
+          color: states.contains(WidgetState.selected)
+              ? accent.withValues(alpha: 0.6)
+              : Colors.white.withValues(alpha: 0.15),
+        ),
+      ),
+      labelStyle: WidgetStateTextStyle.resolveWith(
+        (states) => TextStyle(
+          color: states.contains(WidgetState.selected)
+              ? accent
+              : const Color(0xffcbd5e1),
+        ),
+      ),
+      iconTheme: const IconThemeData(size: 18),
     ),
     dividerTheme: const DividerThemeData(color: hair, space: 1, thickness: 1),
     listTileTheme: const ListTileThemeData(
