@@ -1,14 +1,14 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { canKeepAwake, heldAwake, holdAwake, useAwake } from "../lib/awake";
 import { stopName } from "../lib/catalog";
 import { clock, countdown, nowS } from "../lib/eta";
 import type { Catch, Progress } from "../lib/follow";
 import { t } from "../lib/i18n";
-import { arrivalOf, current, leavingAt, liveRows, walkRest, type Row } from "../lib/legs";
+import { arrivalOf, current, laterThanPlanned, leavingAt, liveRows, walkRest, type Row } from "../lib/legs";
 import type { Live } from "../lib/live";
 import type { Catalog, Journey } from "../lib/types";
 import { HurryPill } from "./HurryPill";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 import { RouteBadge } from "./RouteBadge";
 
 /** What to do now on a journey being followed; a tap on it lists every step */
@@ -22,9 +22,12 @@ export function FollowCard({
   onSearch,
   onRebuild,
   onEnd,
+  destination,
 }: {
   catalog: Catalog;
   journey: Journey;
+  /** What the journey's end is called, said on arriving */
+  destination?: string;
   live: Live;
   progress: Progress | "denied" | null;
   /** Whether the next ride to board is still caught */
@@ -41,41 +44,31 @@ export function FollowCard({
   const done = progress !== null && progress !== "denied" && progress.stage.kind === "arrived";
   const [awake, setAwake] = useState(heldAwake);
   const [steps, setSteps] = useState(false);
-  const [confirmEnd, setConfirmEnd] = useState(false);
   /** The route update already seen: the notice stays until tapped away, so
    *  the bus changing under the rider is not missed in fifteen seconds */
   const [seenUpdate, setSeenUpdate] = useState<number | null>(null);
   useAwake(awake && !done);
   return (
     <div className="panel pointer-events-auto p-3">
-      {/* The buttons move under the step once it would be left too narrow to read */}
       <div className="flex flex-col gap-2">
-        {/* A div, as a button may not hold the paragraphs of the step */}
-        <div
-          role="button"
-          tabIndex={0}
+        {/* The step is the steps' toggle: a button that says it opens them */}
+        <button
           onClick={() => setSteps(!steps)}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter" && e.key !== " ") return;
-            e.preventDefault();
-            setSteps(!steps);
-          }}
           aria-expanded={steps}
-          aria-label={steps ? t.hideSteps : t.showSteps}
           title={steps ? t.hideSteps : t.showSteps}
-          className="flex w-full cursor-pointer items-start gap-1 text-sm"
+          className="flex min-h-11 w-full items-center gap-1 rounded-control text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
         >
-          <div className="min-w-0 flex-1">
+          <span className="min-w-0 flex-1">
             {progress === null ? (
-              <p className="text-slate-400">{t.locating}</p>
+              <span className="text-slate-400">{t.locating}</span>
             ) : progress === "denied" ? (
-              <p className="text-rose-300">{t.noFix.refused}</p>
+              <span className="text-rose-300">{t.noFix.refused}</span>
             ) : (
-              <Step catalog={catalog} journey={journey} progress={progress} />
+              <Step catalog={catalog} journey={journey} progress={progress} destination={destination} />
             )}
-          </div>
+          </span>
           <Icon name={steps ? "up" : "down"} className="size-4 shrink-0 text-slate-400" />
-        </div>
+        </button>
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
             {progress !== null && progress !== "denied" && (
@@ -92,7 +85,7 @@ export function FollowCard({
               }}
               aria-checked={awake}
               title={t.keepAwakeHint}
-              className="btn-quiet flex items-center gap-2"
+              className="btn-quiet flex h-11 items-center gap-2"
             >
               <span
                 className={`flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors ${
@@ -104,30 +97,12 @@ export function FollowCard({
               {t.keepAwake}
             </button>
           )}
-          {(done || !confirmEnd) && (
-            <button
-              onClick={done ? onEnd : () => setConfirmEnd(true)}
-              className={done ? "btn" : "btn-quiet"}
-            >
-              {done ? t.ok : t.endFollow}
-            </button>
-          )}
+          {/* Ends at once: the toast that says so holds an Undo, as the app's */}
+          <button onClick={onEnd} className={`${done ? "btn" : "btn-quiet"} h-11 shrink-0`}>
+            {done ? t.done : t.endFollow}
+          </button>
         </div>
       </div>
-      {canKeepAwake() && !done && (
-        <p className="mt-1 text-xs text-slate-400">{t.keepAwakeHint}</p>
-      )}
-      {confirmEnd && !done && (
-        <div className="mt-2 flex items-center gap-2">
-          <p className="flex-1 text-sm text-slate-300">{t.endFollowing}</p>
-          <button onClick={() => setConfirmEnd(false)} className="btn-quiet">
-            {t.cancel}
-          </button>
-          <button onClick={onEnd} className="btn">
-            {t.endFollow}
-          </button>
-        </div>
-      )}
       {!done && progress !== null && progress !== "denied" && (progress.astray || progress.passed) && (
         <button onClick={onRebuild} className="btn-quiet mt-1">
           {t.showJourneys}
@@ -253,7 +228,7 @@ function StepRow({ catalog, row }: { catalog: Catalog; row: Row }) {
     return (
       <>
         {route && <RouteBadge route={route} className="shrink-0 px-1.5 text-xs" />}
-        <span className="min-w-0 truncate">
+        <span className="line-clamp-2 min-w-0">
           {name(row.a)} → {name(row.b)}
         </span>
       </>
@@ -266,7 +241,7 @@ function StepRow({ catalog, row }: { catalog: Catalog; row: Row }) {
   return (
     <>
       <Icon name={icon} className="size-4 shrink-0 text-slate-400" />
-      <span className="min-w-0 truncate">{text}</span>
+      <span className="line-clamp-2 min-w-0">{text}</span>
     </>
   );
 }
@@ -275,13 +250,24 @@ function Step({
   catalog,
   journey,
   progress,
+  destination,
 }: {
   catalog: Catalog;
   journey: Journey;
   progress: Progress;
+  destination?: string;
 }) {
   const { stage } = progress;
-  if (stage.kind === "arrived") return <p className="font-medium text-slate-100">{t.arrived}</p>;
+  if (stage.kind === "arrived") {
+    const last = journey.legs[journey.legs.length - 1]!;
+    const place = destination ?? (last.b >= 0 ? stopName(catalog, last.b) : null);
+    return (
+      <span className="flex items-center gap-2 font-medium text-emerald-300">
+        <Icon name="check" className="size-5 shrink-0" />
+        <span className="min-w-0 break-words">{place ? t.arrivedAt(place) : t.arrived}</span>
+      </span>
+    );
+  }
   const leg = journey.legs[stage.leg]!;
   const route = leg.route === undefined ? undefined : catalog.routes[leg.route];
   const name = (i: number) => stopName(catalog, i);
@@ -299,7 +285,7 @@ function Step({
   }
   return (
     <>
-      <p className="flex items-baseline gap-2">
+      <span className="flex items-baseline gap-2">
         {stage.kind !== "walk" && route && (
           <RouteBadge route={route} className="shrink-0 px-1.5 text-xs" />
         )}
@@ -313,7 +299,7 @@ function Step({
             head
           )}
         </span>
-      </p>
+      </span>
     </>
   );
 }
@@ -332,14 +318,41 @@ function DetailLine({
   const { stage } = progress;
   if (stage.kind === "arrived") return null;
   const leg = journey.legs[stage.leg]!;
-  let line: string;
+  /** Each fact its own mark, kept whole: one "350 m · 14:32" string wrapped
+   *  mid-way on a phone */
+  let marks: ReactNode;
   if (stage.kind === "walk") {
     // When the metres left get there, at the pace the walk was planned at
-    line = `${t.toGo(distance(progress.left))} · ${clock(nowS() + walkRest(leg, progress.left))}`;
+    marks = (
+      <>
+        <Mark icon="walk">{t.toGo(distance(progress.left))}</Mark>
+        <Mark icon="flag">{clock(nowS() + walkRest(leg, progress.left))}</Mark>
+      </>
+    );
   } else if (stage.kind === "wait") {
-    // The planned vehicle on its current trip, or the route's next one
-    const when = leavingAt(live.arrivals[String(leg.a)] ?? [], leg.route, leg.veh ?? null, nowS());
-    line = when ? t.dueIn(countdown(when.t)) : "";
+    // The planned vehicle on its current trip, or the route's next one. A
+    // ride waited for on a doubted ground keeps its mark beside the due
+    // time: an uncertain time must not read as certain at the stop
+    const when = leavingAt(
+      live.arrivals[String(leg.a)] ?? [],
+      leg.route,
+      leg.veh ?? null,
+      nowS(),
+    );
+    const note =
+      leg.confidence === "terminus"
+        ? { word: t.terminusPart, tone: "text-amber-400" }
+        : leg.confidence === "schedule"
+          ? { word: t.schedulePart, tone: "text-amber-400" }
+          : leg.confidence === "quiet"
+            ? { word: t.quietPart, tone: "text-red-400" }
+            : null;
+    marks = (
+      <>
+        {when && <Mark icon="clock">{countdown(when.t)}</Mark>}
+        {note && <span className={`${NOTE_PILL} ${note.tone}`}>{note.word}</span>}
+      </>
+    );
   } else {
     // Only the vehicle ridden says when it gets there; another of its route
     // could be the one ahead
@@ -347,16 +360,43 @@ function DetailLine({
       stage.veh === null
         ? undefined
         : arrivalOf(live.arrivals[String(leg.b)] ?? [], stage.veh, leg.dep);
-    line = `${t.toGo(distance(progress.left))}${when ? ` · ${countdown(when.t)}` : ""}`;
+    marks = (
+      <>
+        <Mark icon="destination">{t.toGo(distance(progress.left))}</Mark>
+        {when && <Mark icon="clock">{countdown(when.t)}</Mark>}
+      </>
+    );
   }
+  // The ride the plan was chosen by may have slipped since: said, so a time
+  // later than the one picked does not pass unnoticed
+  const later = laterThanPlanned(journey, {
+    now: nowS(),
+    stage,
+    left: progress.left,
+    arrivals: live.arrivals,
+  });
   return (
     <>
-      <p className="text-xs text-slate-400">{line}</p>
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">{marks}</p>
+      {later !== null && <p className="mt-1 text-xs text-amber-300">{t.laterThanPlanned(clock(later))}</p>}
       {progress.passed && <p className="mt-1 text-xs text-rose-300">{t.passedStop}</p>}
       {!progress.passed && progress.astray && (
         <p className="mt-1 text-xs text-amber-300">{t.offTheWay}</p>
       )}
     </>
+  );
+}
+
+/** A note on a ride, as the options draw it */
+const NOTE_PILL = "whitespace-nowrap rounded-full bg-current/15 px-2 py-0.5 text-xs font-medium ring-1 ring-current/50";
+
+/** One fact of the step, by its icon, never broken across lines */
+function Mark({ icon, children }: { icon: IconName; children: ReactNode }) {
+  return (
+    <span className="flex items-center gap-1 whitespace-nowrap tabular-nums">
+      <Icon name={icon} className="size-3.5 shrink-0" />
+      {children}
+    </span>
   );
 }
 

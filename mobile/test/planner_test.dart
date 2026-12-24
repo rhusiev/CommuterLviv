@@ -89,7 +89,7 @@ void main() {
             onSave: (_, _) {},
             onPlace: (_, _) {},
             onShow: (_) {},
-            onFollow: (_) {},
+            onFollow: (_, _, _) {},
             ask: false,
             onAsked: () {},
           ),

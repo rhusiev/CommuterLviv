@@ -46,6 +46,15 @@ describe("journeyTags", () => {
     ]);
   });
 
+  test("a walk under way tells no time where I am", () => {
+    const legs = [walk(T0, T0 + 5 * MIN_S), ride(T0 + 8 * MIN_S, T0 + 10 * MIN_S)];
+
+    expect(journeyTags(legs, true).map((tag) => tag.text)).toEqual([
+      `${clock(T0 + 5 * MIN_S)} → ${clock(T0 + 8 * MIN_S)}`,
+      clock(T0 + 10 * MIN_S),
+    ]);
+  });
+
   test("getting off and on again within a minute reads as one time", () => {
     const legs = [ride(T0, T0 + 5, OTHER, STOP), ride(T0 + 30, T0 + 10 * MIN_S, STOP, OTHER)];
 

@@ -268,6 +268,7 @@ class Arrival {
     required this.veh,
     required this.t,
     this.planned = false,
+    this.ends = false,
     this.lowFloor = false,
     this.doubt,
   });
@@ -277,6 +278,7 @@ class Arrival {
     veh: j['veh'] as int,
     t: j['t'] as int,
     planned: j['planned'] as bool? ?? false,
+    ends: j['ends'] as bool? ?? false,
     lowFloor: j['low_floor'] as bool? ?? false,
     doubt: Doubt.values.asNameMap()[j['doubt']],
   );
@@ -290,6 +292,10 @@ class Arrival {
   /// A vehicle still finishing its previous trip: the time is its timetabled
   /// departure or when it can turn around, whichever is later
   final bool planned;
+
+  /// The stop is the last of the vehicle's trip: it gets in here and does not
+  /// leave on this row. Its next trip is a [planned] row of its own
+  final bool ends;
 
   /// The feed calls its vehicle low floor; false is unknown, not high floor
   final bool lowFloor;
@@ -327,6 +333,22 @@ class VehicleSaid {
 
   /// Unix seconds; absent from an older service
   final int? seen;
+}
+
+/// Whether every row ends its trip here: the stop is the last of the line, and
+/// nothing leaves it.
+bool allEnd(Iterable<Arrival> rows) =>
+    rows.isNotEmpty && rows.every((a) => a.ends);
+
+/// The next departure of each route, in [rows]' order, as the web's
+/// `nextPerRoute`: a row that ends its trip here leaves nobody, and a later
+/// call of a route already listed is left out.
+List<Arrival> nextPerRoute(Iterable<Arrival> rows) {
+  final seen = <int>{};
+  return [
+    for (final a in rows)
+      if (!a.ends && seen.add(a.route)) a,
+  ];
 }
 
 /// One leg of a planned journey. `a` and `b` are catalog stop indexes, or -1

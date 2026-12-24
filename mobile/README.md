@@ -293,8 +293,7 @@ rebuild from the root is the entire mechanism and no widget below has to know
 the language can change. Nothing may cache a string in a field or in
 `initState`, or that copy will be the old language. The same rebuild hands
 `MaterialApp` the language as its `locale`, so Flutter's own words from
-`flutter_localizations` - the date and time pickers, Back, the screen reader's
-labels - and the pickers' week, from Monday in Ukrainian, follow the app's
+`flutter_localizations` - Back, the screen reader's labels - follow the app's
 language rather than the phone's. flutter_map's ⓘ names itself in English
 whatever the locale, so `map_tab.dart` passes the same button with its own
 tooltip.

@@ -1,6 +1,8 @@
-/// Where the phone thinks it is. Nothing is asked of the OS until the button
-/// is pressed. Following sends no fix, but planning from here, rebuilding a
-/// followed way and route updates do send it to the server.
+/// Where the phone thinks it is. No permission is asked for and no fix is
+/// watched until the button is pressed; the opening map only reads a fix the
+/// phone already holds ([Here.known]). Following sends no fix, but planning
+/// from here, rebuilding a followed way and route updates do send it to the
+/// server.
 ///
 /// The platform half is hand-written (`MainActivity.kt`, `ios/Runner/Here.swift`)
 /// rather than `geolocator`, which would pull Play services and bar F-Droid.
@@ -31,6 +33,11 @@ enum Locating {
   /// Refused, or location is switched off.
   denied,
 }
+
+/// How old a fix the phone holds may be to open the map around: chosen, not
+/// derived. A rider seldom crosses more than a district in that time, so the
+/// map still opens on the streets they are in or next to.
+const openingFixAge = Duration(minutes: 10);
 
 class Fix {
   const Fix(this.point, this.accuracy, this.t);
@@ -80,6 +87,27 @@ class Here extends ChangeNotifier {
 
     if (!await _call('start', {'gpsOnly': gpsOnly})) return _deny();
     return null;
+  }
+
+  /// Where the phone already knows it is, without asking: a fix it holds
+  /// from before, taken at most [openingFixAge] ago, where location is
+  /// already granted. Null otherwise, and on a platform with no answer. No
+  /// permission dialog, no watch, no dot: only the opening map uses it.
+  Future<LatLng?> known() async {
+    final Object? f;
+    try {
+      f = await _channel.invokeMethod<Object?>('known', {
+        'maxAgeMs': openingFixAge.inMilliseconds,
+      });
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+    if (f is! Map) return null;
+    final lat = f['lat'];
+    final lon = f['lon'];
+    return lat is double && lon is double ? LatLng(lat, lon) : null;
   }
 
   /// Whether fixes go on with the app off the screen. [channel] and [alerts]

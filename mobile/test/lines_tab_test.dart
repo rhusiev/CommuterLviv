@@ -16,7 +16,10 @@ import 'package:commuterlviv/src/live.dart';
 import 'package:commuterlviv/src/models.dart';
 import 'package:commuterlviv/src/route_badge.dart';
 import 'package:commuterlviv/src/route_chip.dart';
+import 'package:commuterlviv/src/search_field.dart';
+import 'package:commuterlviv/src/sheets.dart' show SaveSet;
 import 'package:commuterlviv/src/strings.dart';
+import 'package:commuterlviv/src/toast.dart' show toastFor;
 
 import 'real_server.dart';
 
@@ -172,7 +175,33 @@ Future<HttpServer> _accepting(List<Object?> activated) async {
   return server;
 }
 
+/// Answers every request with the sets [sets], noting each as "METHOD path".
+Future<HttpServer> _noting(
+  List<String> asked,
+  Map<String, Object?> sets,
+) async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen((req) async {
+    await utf8.decodeStream(req);
+    asked.add('${req.method} ${req.uri.path}');
+    final body = req.method == 'GET' ? sets : _made;
+    req.response
+      ..persistentConnection = false
+      ..headers.contentType = ContentType.json
+      ..write(jsonEncode(body))
+      ..close();
+  });
+  return server;
+}
+
 void main() {
+  test('the end of a way reads without its stop code', () {
+    expect(withoutCode('Опера (482)'), 'Опера');
+    expect(withoutCode('Площа Ринок'), 'Площа Ринок');
+    // Only a trailing code: a number inside the name stays
+    expect(withoutCode('Вулиця 1 (2) Листопада'), 'Вулиця 1 (2) Листопада');
+  });
+
   Future<List<(RouteSet?, List<int>)>> boxTapped(
     WidgetTester tester, {
     required Set<int> picked,
@@ -212,6 +241,258 @@ void main() {
 
     expect(got.single.$1, isNull);
     expect(got.single.$2, isEmpty);
+  });
+
+  testWidgets('what the map watches stands at the foot, under the filter and '
+      'the list', (tester) async {
+    await _pump(
+      tester,
+      sets: const Sets(
+        sets: [
+          RouteSet(id: 'set-1', name: 'home', routes: ['r48'], ord: 0),
+        ],
+        active: null,
+        pins: [],
+        places: [],
+      ),
+    );
+    final chip = tester.getRect(_chip('r48'));
+    final filter = tester.getRect(find.byType(SearchField));
+    final box = tester.getRect(find.byType(Checkbox));
+    final sets = tester.getRect(find.text(txt.setsMenu));
+    final save = tester.getRect(find.byTooltip(txt.saveAsSet));
+    final panel = tester.getRect(find.byType(LinesTab));
+
+    // Read at the top, pressed at the foot: the list, the filter, then the
+    // select-all, the sets and Save in one row last
+    expect(chip.bottom, lessThanOrEqualTo(filter.top));
+    expect(filter.bottom, lessThanOrEqualTo(box.top));
+    for (final r in [sets, save]) {
+      expect(r.center.dy, moreOrLessEquals(box.center.dy, epsilon: 1));
+    }
+    expect(panel.bottom - box.bottom, lessThan(kMinInteractiveDimension));
+  });
+
+  testWidgets('the space between the count and the sets is not a target', (
+    tester,
+  ) async {
+    final activated = <RouteSet?>[];
+    await _pump(
+      tester,
+      catalog: _mixed,
+      sets: const Sets(
+        sets: [
+          RouteSet(id: 'set-1', name: 'home', routes: ['r48'], ord: 0),
+        ],
+        active: null,
+        pins: [],
+        places: [],
+      ),
+      onActivated: (set, _) => activated.add(set),
+    );
+    final count = tester.getRect(
+      find.text(txt.onMapOf(0, _mixed.routes.length)),
+    );
+    final sets = tester.getRect(find.text(txt.setsMenu));
+
+    await tester.tapAt(Offset((count.right + sets.left) / 2, count.center.dy));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+
+    expect(count.right + 24, lessThan(sets.left));
+    expect(activated, isEmpty);
+  });
+
+  testWidgets('lines differing from the set shown are saved over it by name', (
+    tester,
+  ) async {
+    const sets = Sets(
+      sets: [
+        RouteSet(id: 'set-1', name: 'home', routes: ['r48'], ord: 0),
+      ],
+      active: 'set-1',
+      pins: [],
+      places: [],
+    );
+    await _pump(tester, catalog: _mixed, sets: sets, picked: const {0, 1});
+    // The row keeps the set's name whole; what overwrites it is in the sheet
+    expect(find.text('home'), findsOneWidget);
+    // and marks it edited: the map no longer shows that set
+    expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+    expect(find.text(txt.updateSet('home')), findsNothing);
+
+    await tester.tap(find.byTooltip(txt.saveAsSet));
+    await tester.pumpAndSettle();
+
+    expect(find.text(txt.updateSet('home')), findsOneWidget);
+    FilledButton save() => tester.widget<FilledButton>(
+      find.ancestor(
+        of: find.text(txt.save),
+        matching: find.byType(FilledButton),
+      ),
+    );
+    // Nothing is saved without a name
+    expect(save().onPressed, isNull);
+    await tester.enterText(find.byType(TextField).last, 'work');
+    await tester.pump();
+    expect(save().onPressed, isNotNull);
+  });
+
+  testWidgets('an edited set offers Update by its name in its menu', (
+    tester,
+  ) async {
+    const sets = Sets(
+      sets: [
+        RouteSet(id: 'set-1', name: 'home', routes: ['r48'], ord: 0),
+      ],
+      active: 'set-1',
+      pins: [],
+      places: [],
+    );
+    await _pump(tester, catalog: _mixed, sets: sets, picked: const {0, 1});
+
+    await tester.tap(find.text('home'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(txt.updateSet('home')), findsOneWidget);
+  });
+
+  testWidgets('the set menu opens upward, clear of its pill', (tester) async {
+    const sets = Sets(
+      sets: [
+        RouteSet(id: 'set-1', name: 'home', routes: ['r48'], ord: 0),
+        RouteSet(id: 'set-2', name: 'work', routes: ['r9'], ord: 1),
+      ],
+      active: 'set-1',
+      pins: [],
+      places: [],
+    );
+    await _pump(tester, catalog: _mixed, sets: sets, picked: const {0, 1});
+    final pill = tester.getRect(find.byTooltip(txt.setsMenu));
+
+    await tester.tap(find.byTooltip(txt.setsMenu));
+    await tester.pumpAndSettle();
+
+    for (final item in [txt.updateSet('home'), 'work']) {
+      expect(
+        tester.getRect(find.text(item).last).bottom,
+        lessThan(pill.top),
+        reason: item,
+      );
+    }
+    // A pick closes it
+    await tester.tap(find.text('work'));
+    await tester.pumpAndSettle();
+    expect(find.text(txt.updateSet('home')), findsNothing);
+  });
+
+  testWidgets('Update, off with nothing watched, says why in sight', (
+    tester,
+  ) async {
+    const sets = Sets(
+      sets: [
+        RouteSet(id: 'set-1', name: 'home', routes: ['r48'], ord: 0),
+      ],
+      active: 'set-1',
+      pins: [],
+      places: [],
+    );
+    await _pump(tester, catalog: _mixed, sets: sets, picked: const {});
+    expect(find.text(txt.saveNeedsLine), findsNothing);
+
+    await tester.tap(find.text('home'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(txt.updateSet('home')), findsOneWidget);
+    expect(find.text(txt.saveNeedsLine), findsOneWidget);
+  });
+
+  testWidgets("lines watched that are exactly a set's show that set", (
+    tester,
+  ) async {
+    const sets = Sets(
+      sets: [
+        RouteSet(id: 'set-1', name: 'home', routes: ['b1'], ord: 0),
+      ],
+      active: null,
+      pins: [],
+      places: [],
+    );
+    await _pump(tester, catalog: _mixed, sets: sets, picked: const {0});
+
+    expect(find.text('home'), findsOneWidget);
+    expect(find.text(txt.setsMenu), findsNothing);
+    expect(find.byIcon(Icons.edit_outlined), findsNothing);
+  });
+
+  testWidgets('a name already saved updates that set, not a twin of it', (
+    tester,
+  ) async {
+    allowRealHttp();
+    final asked = <String>[];
+    final server = (await tester.runAsync(
+      () => _noting(asked, {
+        'sets': [_made],
+        'active': null,
+        'pins': [],
+        'places': [],
+      }),
+    ))!;
+    addTearDown(() => server.close(force: true));
+    const sets = Sets(
+      sets: [
+        RouteSet(id: 'set-1', name: 'home', routes: ['r48'], ord: 0),
+      ],
+      active: null,
+      pins: [],
+      places: [],
+    );
+    await _pump(
+      tester,
+      catalog: _mixed,
+      sets: sets,
+      picked: const {1},
+      server: 'http://${server.address.host}:${server.port}',
+    );
+
+    await tester.tap(find.byTooltip(txt.saveAsSet));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, ' Home ');
+    await tester.pump();
+    expect(find.text(txt.save), findsNothing);
+    await tester.tap(find.text(txt.updateSet('home')));
+    await pumpUntil(tester, () => asked.contains('GET /api/sets'));
+
+    expect(asked, ['PUT /api/sets/set-1', 'GET /api/sets']);
+    // Saved, it says so in a toast, as on the web
+    await pumpUntil(tester, () => tester.any(find.text(txt.savedSet('home'))));
+    await tester.pump(toastFor);
+    expect(find.text(txt.savedSet('home')), findsNothing);
+  });
+
+  testWidgets('no line watched overwrites no set', (tester) async {
+    const sets = Sets(
+      sets: [
+        RouteSet(id: 'set-1', name: 'home', routes: ['r48'], ord: 0),
+      ],
+      active: 'set-1',
+      pins: [],
+      places: [],
+    );
+    await _pump(tester, sets: sets);
+
+    await tester.tap(find.byTooltip(txt.saveAsSet));
+    await tester.pumpAndSettle();
+
+    // The sheet says what to watch first, and offers neither Update nor Save
+    expect(find.text(txt.saveNeedsLine), findsOneWidget);
+    expect(find.text(txt.updateSet('home')), findsNothing);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, txt.save))
+          .onPressed,
+      isNull,
+    );
   });
 
   testWidgets('the box is empty, part-ticked or ticked as the routes watched', (
@@ -261,6 +542,21 @@ void main() {
     await tester.pump();
     expect(find.text(txt.kinds['bus']!), findsNothing);
     expect(find.byType(RouteChip), findsOneWidget);
+  });
+
+  testWidgets('a filter nothing passes offers to clear it', (tester) async {
+    await _pump(tester, catalog: _mixed);
+
+    await tester.enterText(find.byType(TextField), 'zzzz');
+    await tester.pump();
+    expect(find.text(txt.noLinesMatch), findsOneWidget);
+    expect(find.byType(RouteChip), findsNothing);
+    await tester.tap(find.text(txt.clearFilter));
+    await tester.pump();
+
+    expect(find.text(txt.noLinesMatch), findsNothing);
+    expect(find.byType(RouteChip), findsWidgets);
+    expect(find.text('zzzz'), findsNothing);
   });
 
   testWidgets('a screen reader hears each vehicle type as its own heading', (
@@ -360,6 +656,23 @@ void main() {
     expect(_chip('t1'), findsNothing);
   });
 
+  testWidgets('a Latin lookalike finds the Cyrillic line in the filter', (
+    tester,
+  ) async {
+    await _pump(tester, catalog: _mixed);
+
+    // Latin A and T typed as given, on a Latin keyboard
+    await tester.enterText(find.byType(TextField), 'A01');
+    await tester.pump();
+    expect(_chip('b1'), findsOneWidget);
+    expect(_chip('t1'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'T01');
+    await tester.pump();
+    expect(_chip('b1'), findsNothing);
+    expect(_chip('t1'), findsOneWidget);
+  });
+
   testWidgets('a set the server refuses to show says why', (tester) async {
     // The test binding answers every request 400
     await _pump(
@@ -395,23 +708,64 @@ void main() {
       server: 'http://${server.address.host}:${server.port}',
     );
 
-    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.tap(find.byTooltip(txt.saveAsSet));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(txt.saveAsSet));
-    await tester.pumpAndSettle();
-    final dialog = find.byType(Dialog);
+    final dialog = find.byType(SaveSet);
     await tester.enterText(
       find.descendant(of: dialog, matching: find.byType(TextField)),
       'home',
     );
+    await tester.pump();
     await tester.tap(
       find.descendant(of: dialog, matching: find.text(txt.save)),
     );
     await pumpUntil(tester, () => tester.any(find.text('down')));
 
-    await tester.tap(find.text(txt.setsMenu));
+    // The lines watched are the set's, so the pill names it
+    await tester.tap(find.byTooltip(txt.setsMenu));
     await tester.pumpAndSettle();
-    expect(find.text('home'), findsOneWidget);
+    expect(find.text('home'), findsNWidgets(2));
+  });
+
+  testWidgets('a line skips a row that ends its trip and says it ends at the '
+      'last stop', (tester) async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    final api = (await tester.runAsync(Api.open))!;
+    final live = Live(api, onRenewed: () {})
+      ..arrivals = {
+        0: [
+          Arrival(route: 0, veh: 7, t: now + 300, ends: true),
+          Arrival(route: 0, veh: 8, t: now + 600),
+        ],
+        1: [Arrival(route: 0, veh: 7, t: now + 900, ends: true)],
+      };
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LinePanel(
+            catalog: _mixed,
+            live: live,
+            route: 0,
+            ways: const [
+              (dir: 0, stops: [0, 1]),
+            ],
+            way: 0,
+            onWay: (_) {},
+            onStop: (_) {},
+            onBack: () {},
+            folded: false,
+            onFold: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text(txt.minutes(10)), findsOneWidget);
+    expect(find.text(txt.minutes(5)), findsNothing);
+    expect(find.text(txt.minutes(15)), findsNothing);
+    expect(find.text(txt.lineEnds), findsOneWidget);
   });
 
   testWidgets(
@@ -454,7 +808,7 @@ void main() {
         ),
       );
 
-      expect(find.text('→ C'), findsOneWidget);
+      expect(find.text(txt.towards('C')), findsOneWidget);
       expect(find.text(txt.minutes(5)), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('A')).dy,
@@ -462,16 +816,16 @@ void main() {
       );
       expect(find.bySemanticsLabel(RegExp(txt.vehicleHere)), findsOneWidget);
       final vehicle = find.byWidgetPredicate(
-        (w) => w is Icon && w.semanticLabel == txt.vehicleHere,
+        (w) => w is Semantics && w.properties.label == txt.vehicleHere,
       );
       expect(
         tester.getCenter(vehicle).dy,
         closeTo(tester.getCenter(find.text('C')).dy, 8),
       );
 
-      await tester.tap(find.text('→ C'));
+      await tester.tap(find.text(txt.towards('C')));
       await tester.pumpAndSettle();
-      expect(find.text('→ A'), findsOneWidget);
+      expect(find.text(txt.towards('A')), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('C')).dy,
         lessThan(tester.getTopLeft(find.text('A')).dy),
@@ -537,12 +891,49 @@ void main() {
           ),
         ),
       );
-      return tester.renderObject<RenderParagraph>(find.text('→ $end'));
+      return tester.renderObject<RenderParagraph>(find.text(txt.towards(end)));
     }
 
     // Short enough to fit the panel in the test's square glyphs
     expect((await way('Sykhiv')).didExceedMaxLines, isFalse);
     expect((await way('Pohulianka' * 4)).didExceedMaxLines, isTrue);
+  });
+
+  testWidgets('without a live feed the open line claims no last vehicle', (
+    tester,
+  ) async {
+    tester.view.physicalSize = _phone;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    // Never connected: no times, which is not the same as none to come
+    final live = Live((await tester.runAsync(Api.open))!, onRenewed: () {});
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LinePanel(
+            catalog: _mixed,
+            live: live,
+            route: 0,
+            ways: const [
+              (dir: 0, stops: [0]),
+            ],
+            way: 0,
+            onWay: (_) {},
+            onStop: (_) {},
+            onBack: () {},
+            folded: false,
+            onFold: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text(_mixed.stops.first.name), findsOneWidget);
+    expect(find.text(txt.noMoreToday), findsNothing);
+    // And no heading over times that are not there
+    expect(find.text(txt.nextAtStop), findsNothing);
   });
 
   testWidgets('the open line says when it runs, from its first stop this way', (

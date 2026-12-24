@@ -43,9 +43,11 @@ describe("LayersPanel", () => {
   });
 
   test("offers the blur as a switch, on until turned off", async () => {
-    const box = (html: string) => html.match(/Blur behind panels<input[^>]*>/)?.[0] ?? "";
+    // The switch after the setting's label, whatever wraps the two
+    const box = (html: string) =>
+      html.match(/Blur behind panels<\/label>(?:(?!<input).)*<input[^>]*role="switch"[^>]*>/)?.[0] ?? "";
 
-    expect(box(await panel("en"))).toContain("checked");
-    expect(box(await panel("en", false))).not.toContain("checked");
+    expect(box(await panel("en"))).toContain(`checked=""`);
+    expect(box(await panel("en", false))).not.toContain(`checked=""`);
   });
 });

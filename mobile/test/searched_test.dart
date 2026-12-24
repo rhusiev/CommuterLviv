@@ -22,13 +22,20 @@ void main() {
     },
   );
 
+  test('more are kept than are offered at a glance, for the Recent list', () {
+    expect(searchedKept, greaterThan(searchedShown));
+  });
+
   test('only the last few are kept', () {
     var held = <Searched>[];
     for (var i = 0; i < searchedKept + 2; i++) {
       held = withPicked(held, Searched.stop('s$i'));
     }
 
-    expect([for (final s in held) s.stop], ['s4', 's3', 's2']);
+    expect(
+      [for (final s in held) s.stop],
+      [for (var i = searchedKept + 1; i > 1; i--) 's$i'],
+    );
   });
 
   test('a pick reads back as it was kept, and junk reads as nothing', () {

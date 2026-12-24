@@ -82,6 +82,9 @@ class MainActivity : FlutterActivity(), LocationListener {
                         asking = result
                         ActivityCompat.requestPermissions(this, PERMISSIONS, REQUEST)
                     }
+                // The opening map's centre: a fix the phone already holds,
+                // never a permission request or a watch
+                "known" -> result.success(known(call.argument<Number>("maxAgeMs")?.toLong() ?: 0L))
                 "stop" -> {
                     unlisten()
                     result.success(null)
@@ -162,6 +165,22 @@ class MainActivity : FlutterActivity(), LocationListener {
             return
         }
         ActivityCompat.requestPermissions(this, arrayOf(notify), NOTIFY_REQUEST)
+    }
+
+    /**
+     * The newest fix any provider holds, taken at most `maxAgeMs` ago, as a
+     * `{lat, lon}` map; null without the grant or without such a fix
+     */
+    private fun known(maxAgeMs: Long): Map<String, Double>? {
+        if (!granted()) return null
+        val newest =
+            try {
+                locations.allProviders.mapNotNull { locations.getLastKnownLocation(it) }.maxByOrNull { it.time }
+            } catch (_: SecurityException) {
+                null
+            } ?: return null
+        if (System.currentTimeMillis() - newest.time > maxAgeMs) return null
+        return mapOf("lat" to newest.latitude, "lon" to newest.longitude)
     }
 
     /** True if anything is now feeding the stream */

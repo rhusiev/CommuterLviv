@@ -1,18 +1,22 @@
 import type { Arrival } from "./types";
 import { t } from "./i18n";
 
-/** The soonest arrival per route. Relies on the service sorting a stop's
- * arrivals soonest first. */
+/** The soonest departure per route: a row that ends its vehicle's trip here is
+ * not one. Relies on the service sorting a stop's arrivals soonest first. */
 export function nextPerRoute(list: Arrival[]): Arrival[] {
   const seen = new Set<number>();
   const out: Arrival[] = [];
   for (const a of list) {
-    if (seen.has(a.route)) continue;
+    if (a.ends || seen.has(a.route)) continue;
     seen.add(a.route);
     out.push(a);
   }
   return out;
 }
+
+/** Whether every row says its trip ends here: the stop is the last of the
+ * line, and nothing leaves it */
+export const allEnd = (list: Arrival[]) => list.length > 0 && list.every((a) => a.ends);
 
 export function countdown(at: number, now = Date.now() / 1000): string {
   const s = at - now;

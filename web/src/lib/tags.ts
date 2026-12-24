@@ -12,8 +12,9 @@ export const SHORT_WALK_S = 60;
 
 /** One pill per stop of the picked journey: getting off and getting on share
  * a pill reading off → on, or one time when both are the same minute. `legs`
- * are the ones drawn, each with a path */
-export function journeyTags(legs: Leg[]): Tag[] {
+ * are the ones drawn, each with a path. With `walking`, the first is a walk
+ * under way: it starts where I am, which has no time to tell */
+export function journeyTags(legs: Leg[], walking = false): Tag[] {
   type Group = { lat: number; lon: number; off: number[]; on: number[] };
   const groups: Group[] = [];
   const at = (lat: number, lon: number): Group => {
@@ -24,12 +25,12 @@ export function journeyTags(legs: Leg[]): Tag[] {
     groups.push(g);
     return g;
   };
-  for (const leg of legs) {
+  for (const [i, leg] of legs.entries()) {
     if (leg.kind === "walk" && leg.arr - leg.dep < SHORT_WALK_S) continue;
     const pts = leg.pts!;
     const s = pts[0]!;
     const e = pts[pts.length - 1]!;
-    at(s[0], s[1]).on.push(leg.dep);
+    if (!walking || i > 0) at(s[0], s[1]).on.push(leg.dep);
     at(e[0], e[1]).off.push(leg.arr);
   }
   const out: Tag[] = [];

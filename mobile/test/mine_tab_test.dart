@@ -9,11 +9,13 @@ import 'package:commuterlviv/src/due.dart';
 import 'package:commuterlviv/src/live.dart';
 import 'package:commuterlviv/src/mine_tab.dart';
 import 'package:commuterlviv/src/models.dart';
+import 'package:commuterlviv/src/route_chip.dart';
 import 'package:commuterlviv/src/strings.dart';
 
 final _catalog = Catalog(
   routes: const [
     TransitRoute(id: 'r48', short: '48', long: 'A to B', type: 'bus'),
+    TransitRoute(id: 'r9', short: '9', long: 'C to D', type: 'tram'),
   ],
   stops: const [
     Stop(
@@ -22,10 +24,10 @@ final _catalog = Catalog(
       code: '1',
       lat: 49.84,
       lon: 24.03,
-      routes: [0],
+      routes: [0, 1],
     ),
   ],
-  index: const {'r48': 0},
+  index: const {'r48': 0, 'r9': 1},
   stopIndex: const {'s1': 0},
 );
 
@@ -54,6 +56,8 @@ Future<_Heard> _pump(
   List<Place> places = const [],
   List<RouteSet> sets = const [],
   Map<int, List<Arrival>> arrivals = const {},
+  String? active,
+  Set<int> watching = const {},
 }) async {
   SharedPreferences.setMockInitialValues({});
   FlutterSecureStorage.setMockInitialValues({});
@@ -68,13 +72,18 @@ Future<_Heard> _pump(
           pins: pins,
           onPins: (next) => heard.pins = next,
           onStop: (stop) => heard.stop = stop,
-          watching: const {},
+          watching: watching,
           onWatch: (_) {},
           onLine: (_) {},
           places: places,
           onPlaces: (next) => heard.places = next,
           onPlace: (place) => heard.place = place,
-          sets: Sets(sets: sets, active: null, pins: const [], places: places),
+          sets: Sets(
+            sets: sets,
+            active: active,
+            pins: const [],
+            places: places,
+          ),
           onActivate: (set) => heard.activated = set,
           onRename: (set, name) async => heard.renamed = (set, name),
           onDelete: (set) async => heard.deleted = set,
@@ -119,14 +128,49 @@ void main() {
     expect(_shown(), ['Commute']);
   });
 
+  testWidgets('a pinned stop shows a line once, its next calls in one chip', (
+    tester,
+  ) async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    await _pump(
+      tester,
+      pins: const [0],
+      arrivals: {
+        0: [
+          for (final (veh, m) in [(1, 4), (2, 10), (3, 22), (4, 40)])
+            Arrival(route: 0, veh: veh, t: now + m * 60 + 20),
+        ],
+      },
+    );
+
+    expect(find.byType(RouteChip), findsOneWidget);
+    for (final m in [4, 10, 22]) {
+      expect(find.text(txt.minutes(m)), findsOneWidget);
+    }
+    expect(find.text(txt.minutes(40)), findsNothing);
+  });
+
   testWidgets('the account opens from beside the switch, whichever list is '
-      'shown', (tester) async {
+      'shown, by a button named settings', (tester) async {
     final heard = await _pump(tester, sets: const [_set]);
     await _open(tester, txt.sets);
 
-    await tester.tap(find.byTooltip('${txt.account}: tester'));
+    await tester.tap(find.text(txt.settings));
 
     expect(heard.account, isTrue);
+  });
+
+  testWidgets('the list switch sits under the list, in a panel as tall as '
+      'what it holds', (tester) async {
+    await _pump(tester, pins: const [0]);
+
+    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+    final chip = tester.getRect(find.widgetWithText(ChoiceChip, txt.sets));
+    expect(chip.top, greaterThan(_top(tester, 'Opera')));
+    // A panel over the map, as the web's, not a page over it
+    final panel = tester.getRect(find.byType(MineTab));
+    expect(panel.height, lessThan(screen.height / 2));
+    expect(chip.bottom, lessThanOrEqualTo(panel.bottom));
   });
 
   testWidgets('a pinned stop shows what is due and unpins on a hold', (
@@ -149,10 +193,15 @@ void main() {
     expect(heard.pins, isNull);
     await tester.longPress(find.text('Opera'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(txt.unpin));
-    await tester.pumpAndSettle();
-    // Unpinning asks first, as on the web, and the dialog names the stop
-    expect(find.text('Opera'), findsWidgets);
+    // One action needs no sheet to choose it: the hold asks straight away,
+    // and the dialog names the stop
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Opera'),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(
       find.descendant(
         of: find.byType(AlertDialog),
@@ -173,7 +222,7 @@ void main() {
       arrivals: {
         0: [
           Arrival(route: 0, veh: 7, t: soon),
-          Arrival(route: 0, veh: 8, t: soon + 300),
+          Arrival(route: 1, veh: 8, t: soon + 300),
         ],
       },
     );
@@ -185,6 +234,23 @@ void main() {
     expect(second.dy, first.dy);
     expect(second.dx, greaterThan(first.dx));
   });
+
+  testWidgets(
+    'a pinned stop lists no departure from a row that ends its trip',
+    (tester) async {
+      final soon = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 300;
+      await _pump(
+        tester,
+        pins: const [0],
+        arrivals: {
+          0: [Arrival(route: 0, veh: 7, t: soon, ends: true)],
+        },
+      );
+
+      expect(find.text(txt.lineEnds), findsOneWidget);
+      expect(find.byType(Due), findsNothing);
+    },
+  );
 
   testWidgets('a pinned stop gives its due chips the width under its handle', (
     tester,
@@ -265,22 +331,62 @@ void main() {
     expect((heard.place?.name, heard.place?.at), ('Home', _home.at));
   });
 
-  testWidgets('a set activates on a tap and renames on a hold', (tester) async {
+  testWidgets('a set activates on a tap and renames from its pencil', (
+    tester,
+  ) async {
     final heard = await _pump(tester, sets: const [_set]);
     await _open(tester, txt.sets);
 
     await tester.tap(find.text('Commute'));
     expect(heard.activated?.id, 'x');
 
-    await tester.longPress(find.text('Commute'));
+    // An icon named for the set, as on the web: no menu of two
+    expect(find.byIcon(Icons.more_vert), findsNothing);
+    await tester.tap(find.byTooltip(txt.renameSetNamed('Commute')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(txt.rename));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Work run');
+    expect(find.text(txt.renameSetNamed('Commute')), findsOneWidget);
+    // On the keyboard at the foot, as a set is first named, not a dialog
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    await tester.enterText(find.byType(TextField), ' Work run ');
     await tester.tap(find.text(txt.save));
     await tester.pumpAndSettle();
 
     expect((heard.renamed?.$1.id, heard.renamed?.$2), ('x', 'Work run'));
+  });
+
+  testWidgets('the active set reads edited once the lines watched differ, '
+      'as the Lines toolbar says', (tester) async {
+    await _pump(tester, sets: const [_set], active: 'x', watching: const {0});
+    await _open(tester, txt.sets);
+    expect(find.text(txt.activeSet), findsOneWidget);
+    expect(find.text(txt.setChanged), findsNothing);
+
+    await _pump(tester, sets: const [_set], active: 'x', watching: const {1});
+    await _open(tester, txt.sets);
+    expect(find.text(txt.activeSet), findsNothing);
+    expect(find.text(txt.setChanged), findsOneWidget);
+  });
+
+  testWidgets('a set is deleted once asked on its own row, not in a dialog', (
+    tester,
+  ) async {
+    final heard = await _pump(tester, sets: const [_set]);
+    await _open(tester, txt.sets);
+
+    await tester.tap(find.byTooltip(txt.deleteSetNamed('Commute')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(heard.deleted, isNull);
+    await tester.tap(find.text(txt.cancel));
+    await tester.pumpAndSettle();
+    expect(find.text(txt.deleteSet), findsNothing);
+
+    await tester.tap(find.byTooltip(txt.deleteSetNamed('Commute')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(txt.deleteSet));
+    await tester.pumpAndSettle();
+    expect(heard.deleted?.id, 'x');
   });
 
   testWidgets('each empty list says how it fills', (tester) async {

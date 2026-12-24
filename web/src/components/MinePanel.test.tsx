@@ -26,6 +26,7 @@ const panel = (over: Partial<Parameters<typeof MinePanel>[0]> = {}) =>
       sets={[{ id: "a", name: "Commute", routes: ["r1"], ord: 0 }]}
       active="a"
       onActivate={() => {}}
+      onRename={() => Promise.resolve()}
       onDelete={() => Promise.resolve()}
       username="tester"
       account={<p>settings</p>}
@@ -46,10 +47,19 @@ describe("MinePanel", () => {
     expect(shown("account")).toEqual(["settings"]);
   });
 
+  test("lists no departure at a pinned stop where every row ends its trip, and says so", () => {
+    const html = panel({ arrivals: { "0": [{ route: 0, veh: 3, t: Date.now() / 1000 + 120, ends: true }] } });
+
+    expect(html).toContain(t.lineEnds);
+    expect(html).not.toContain(t.minutes(2));
+  });
+
   test("offers the switch and the account whichever list is shown", () => {
     const html = panel({ section: "sets" });
 
-    for (const label of [t.mineStops, t.minePlaces, t.sets, "tester"]) expect(html).toContain(label);
+    for (const label of [t.mineStops, t.minePlaces, t.sets, `${t.settings} - tester`]) expect(html).toContain(label);
+    // Named on screen, not only to a screen reader
+    expect(html).toContain(`</svg>${t.settings}</button>`);
   });
 
   test("lists a pinned stop once, with what is due there", () => {

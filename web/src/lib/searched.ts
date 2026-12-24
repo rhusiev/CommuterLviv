@@ -4,8 +4,10 @@
 export type Searched = { stop: string } | { name: string; lat: number; lon: number };
 
 const KEY = "commuterlviv.searched";
-/** As many as are offered: a short list read at a glance, not a history */
-export const SEARCHED_KEPT = 3;
+/** As many as the Recent toggle lists, to be narrowed by typing */
+export const SEARCHED_KEPT = 20;
+/** As many as are offered before anything is typed: read at a glance */
+export const SEARCHED_SHOWN = 3;
 
 const same = (a: Searched, b: Searched) =>
   "stop" in a ? "stop" in b && a.stop === b.stop : "name" in b && a.name === b.name;

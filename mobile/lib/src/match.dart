@@ -137,3 +137,15 @@ List<Place> matching(List<Place> places, String query) {
   );
   return [for (final (_, p) in scored) p];
 }
+
+/// Those of [items] whose names answer [query], in their own order; all of
+/// them while nothing is typed. A list chosen to look through is narrowed from
+/// the first letter, not reranked.
+List<T> within<T>(List<T> items, String query, String Function(T) name) {
+  final q = words(query);
+  if (q.isEmpty) return items;
+  return [
+    for (final it in items)
+      if (score(q, words(name(it))) > 0) it,
+  ];
+}

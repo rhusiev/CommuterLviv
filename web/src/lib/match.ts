@@ -51,3 +51,12 @@ export function score(query: string[], name: string[]): number {
   }
   return total;
 }
+
+/** Those of `items` whose names answer `query`, in their own order; all of
+ *  them while nothing is typed. A list chosen to look through is narrowed
+ *  from the first letter, not reranked */
+export function within<T>(items: T[], query: string, name: (item: T) => string): T[] {
+  const q = words(query);
+  if (q.length === 0) return items;
+  return items.filter((it) => score(q, words(name(it))) > 0);
+}

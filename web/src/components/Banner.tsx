@@ -59,9 +59,10 @@ export function Banner({
         onClick={onClose}
         aria-label={t.close}
         title={t.close}
-        className={`grid size-7 shrink-0 place-items-center rounded-full ${CLOSE[tone]}`}
+        // A full touch target, its spare height spilling into the padding
+        className={`-my-2 grid size-11 shrink-0 place-items-center rounded-full ${CLOSE[tone]}`}
       >
-        ✕
+        <Icon name="clear" className="size-4" />
       </button>
     </div>
   );

@@ -36,5 +36,6 @@ String stampTime(int t) {
   if (at.year == now.year && at.month == now.month && at.day == now.day) {
     return clockTime(t);
   }
-  return '${at.month}/${at.day} ${clockTime(t)}';
+  // Day first, as Ukraine writes it: "24.12", never the US "12/24"
+  return '${at.day}.${at.month.toString().padLeft(2, '0')} ${clockTime(t)}';
 }

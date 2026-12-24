@@ -75,13 +75,31 @@ describe("LinesBrowse", () => {
     expect(box(browse())).toBe("mixed");
   });
 
+  test("names the box by what a tap does, in every state, as the app does", () => {
+    const named = (picked: Set<string>, name: string) =>
+      expect(browse({ picked, active: null })).toMatch(new RegExp(`role="checkbox"[^>]*aria-label="${name}"`));
+    named(new Set(), t.watchAll);
+    named(new Set(["r1"]), t.watchNone);
+    named(new Set(["r1", "r2"]), t.watchNone);
+  });
+
   test("ticks the box once every route is watched, and empties it with none", () => {
     expect(box(browse({ picked: new Set(["r1", "r2"]), active: null }))).toBe("true");
     expect(box(browse({ picked: new Set(), active: null }))).toBe("false");
   });
 
   test("shows the set the map watches in the set picker", () => {
-    expect(browse()).toMatch(/<option value="a" selected="">Commute<\/option>/);
+    // A pill naming the shown set, opening a menu, not the browser's select
+    const html = browse();
+    expect(html).toMatch(/aria-haspopup="menu"[^>]*title="Commute"/);
+    expect(html).not.toContain("<select");
+    expect(html).not.toContain(t.setChanged);
+  });
+
+  test("says in words when what is watched no longer matches the set shown", () => {
+    const html = browse({ picked: new Set(["r1", "r2"]) });
+    expect(html).toMatch(new RegExp(`title="Commute, ${t.setChanged}"`));
+    expect(html).toContain(`>${t.setChanged}</span>`);
   });
 
   test("filters the list with toggles, which are no choice of what the map watches", () => {
@@ -92,6 +110,15 @@ describe("LinesBrowse", () => {
     expect(toggle(t.nearLines)).toBe(true);
     expect(toggle(t.onlyWatched)).toBe(true);
     expect(html).not.toContain('role="radio"');
+  });
+
+  test("says why saving needs a line first to a screen reader, keeping the button's name", () => {
+    const html = browse({ picked: new Set(), active: null });
+    const id = html.match(new RegExp(`aria-label="${t.saveAsSet}" aria-describedby="([^"]+)"`))?.[1];
+
+    expect(id).toBeDefined();
+    expect(html).toContain(`id="${id}" hidden="">${t.saveNeedsLine}<`);
+    expect(browse()).not.toMatch(new RegExp(`aria-label="${t.saveAsSet}" aria-describedby`));
   });
 
   test("leaves out the lines opened lately once none of them is in the catalog", () => {
@@ -106,7 +133,7 @@ describe("LineView", () => {
     const list = html.slice(html.indexOf("<ol"));
     const at = ["Вокзал</span>", "Площа Ринок", "Сихів</span>"].map((s) => list.indexOf(s));
 
-    expect(html).toContain("→ Сихів");
+    expect(html).toContain(t.towards("Сихів"));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
   });
@@ -115,17 +142,27 @@ describe("LineView", () => {
     const html = line({ way: 1 });
     const list = html.slice(html.indexOf("<ol"));
 
-    expect(html).toContain("→ Вокзал");
+    expect(html).toContain(t.towards("Вокзал"));
     expect(list.indexOf("Сихів</span>")).toBeLessThan(list.indexOf("Площа Ринок"));
   });
 
   test("puts the vehicle and the countdown at the stop it is heading for", () => {
     const html = line();
-    const row = html.slice(html.indexOf("Площа Ринок") - 300, html.indexOf("Площа Ринок") + 300);
+    const row = html.slice(html.indexOf("Площа Ринок") - 700, html.indexOf("Площа Ринок") + 300);
 
     expect(html.split(t.vehicleHere)).toHaveLength(3); // title and label, once
     expect(row).toContain(t.vehicleHere);
     expect(row).toContain(t.minutes(SOON_S / 60));
+  });
+
+  test("marks a timetable time by the clock, as the app does, and says so to a screen reader", () => {
+    const html = line({
+      arrivals: { "1": [{ route: 0, veh: 7, t: Date.now() / 1000 + SOON_S, planned: true }] },
+    });
+    const row = html.slice(html.indexOf("Площа Ринок"), html.indexOf("Площа Ринок") + 900);
+
+    expect(row).toContain(`<span class="sr-only">${t.planned}</span>`);
+    expect(row).toContain("<svg");
   });
 
   test("folds down to its title, keeping the stops off the map's way", () => {
@@ -142,6 +179,23 @@ describe("LineView", () => {
 
   test("says when the shapes hold no stops for the line", () => {
     expect(line({ ways: [{ dir: 0, stops: [] }] })).toContain(t.noLineStops);
+  });
+
+  test("skips a row that ends its trip, and says the line ends at a stop of only such rows", () => {
+    const soon = Date.now() / 1000 + SOON_S;
+    const html = line({
+      arrivals: {
+        "1": [
+          { route: 0, veh: 7, t: soon, ends: true },
+          { route: 0, veh: 8, t: soon + SOON_S },
+        ],
+        "2": [{ route: 0, veh: 7, t: soon + SOON_S, ends: true }],
+      },
+    });
+
+    expect(html).not.toMatch(/(^|\D)5 min/);
+    expect(html).toContain(t.minutes(10));
+    expect(html.split(t.lineEnds)).toHaveLength(2); // the last stop only
   });
 
   test("says no vehicle is due today when no stop has one coming", () => {

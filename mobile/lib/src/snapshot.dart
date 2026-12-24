@@ -6,7 +6,7 @@
 /// same ten-byte `wire.ROW` rows `wire.dart` reads - then the stops: per stop
 /// `stop` u16, `n` u8, then `n` rows of `route` u16, `veh` u16, `t_offset` u16
 /// (seconds past the epoch) and `flags` u8 (bit 0 planned, bit 1 low floor,
-/// bit 2 stuck, bit 3 silent).
+/// bit 2 stuck, bit 3 silent, bit 4 ends the trip).
 library;
 
 import 'dart:typed_data';
@@ -21,6 +21,7 @@ const plannedFlag = 1;
 const lowFloorSnapFlag = 2;
 const stuckSnapFlag = 4;
 const silentSnapFlag = 8;
+const endsSnapFlag = 16;
 
 const _magic = [0x43, 0x4c, 0x56, 0x4c]; // CLVL
 const _head = 9; // 4 magic, u8 version, u32 epoch
@@ -139,6 +140,7 @@ Snapshot decodeSnapshot(Uint8List buf) {
           veh: v.getUint16(o + 2, Endian.little),
           t: epoch + v.getUint16(o + 4, Endian.little),
           planned: f & plannedFlag != 0,
+          ends: f & endsSnapFlag != 0,
           lowFloor: f & lowFloorSnapFlag != 0,
           doubt: f & stuckSnapFlag != 0
               ? Doubt.stuck

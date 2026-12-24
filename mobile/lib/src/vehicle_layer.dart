@@ -27,21 +27,29 @@ const stopsZoom = 13.4 + webZoomOffset;
 
 /// From here every stop is drawn and can be tapped, the ones no route on the
 /// map calls at faint: the web's `ALL_STOPS_ZOOM`.
-const allStopsZoom = 16 + webZoomOffset;
+const allStopsZoom = 14 + webZoomOffset;
 
 /// How strongly a stop no route on the map calls at is drawn.
-const _faintAlpha = 0.35;
+/// Strong enough to find on the basemap at a glance: at 0.35 three
+/// first-time riders saw no stops at all (2026-12-23).
+const _faintAlpha = 0.7;
 
 /// The stops a tap can pick at [zoom]: none below [stopsZoom], the ones on the
-/// map's routes, and from [allStopsZoom] every other one too.
-List<int> pickableStops(double zoom, List<int> stops, List<int> faint) =>
-    zoom < stopsZoom
-    ? const []
+/// map's routes, and from [allStopsZoom] every other one too. An open line's
+/// stops, [always], at every zoom, as the line is framed whole.
+List<int> pickableStops(
+  double zoom,
+  List<int> stops,
+  List<int> faint, {
+  bool always = false,
+}) => zoom < stopsZoom
+    ? (always ? stops : const [])
     : zoom < allStopsZoom
     ? stops
     : [...stops, ...faint];
 
-const _stopRadius = 3.5;
+/// Large enough to see and aim at over the basemap's own dots
+const _stopRadius = 5.0;
 
 /// A pinned stop is ringed at every zoom, a saved place is a dot with its name.
 /// The ring is the quieter of the two: a pin marks a stop that is already drawn,
@@ -96,6 +104,7 @@ class VehicleLayer extends StatefulWidget {
     required this.live,
     required this.stops,
     required this.faint,
+    this.stopsAlways = false,
     required this.selected,
     required this.theme,
     required this.here,
@@ -127,6 +136,9 @@ class VehicleLayer extends StatefulWidget {
 
   /// Every other stop: drawn faint from [allStopsZoom].
   final List<int> faint;
+
+  /// [stops] drawn at every zoom: an open line's, framed whole.
+  final bool stopsAlways;
   final int? selected;
   final MapTheme theme;
 
@@ -231,6 +243,7 @@ class _VehicleLayerState extends State<VehicleLayer>
           live: widget.live,
           stops: widget.stops,
           faint: widget.faint,
+          stopsAlways: widget.stopsAlways,
           selected: widget.selected,
           here: widget.here,
           shapes: widget.shapes,
@@ -257,6 +270,7 @@ class _Painter extends CustomPainter {
     required this.live,
     required this.stops,
     required this.faint,
+    this.stopsAlways = false,
     required this.selected,
     required this.here,
     required this.shapes,
@@ -278,6 +292,9 @@ class _Painter extends CustomPainter {
 
   /// Every other stop: drawn faint from [allStopsZoom].
   final List<int> faint;
+
+  /// [stops] drawn at every zoom: an open line's, framed whole.
+  final bool stopsAlways;
   final int? selected;
   final Shapes? shapes;
   final List<int> lines;
@@ -301,7 +318,9 @@ class _Painter extends CustomPainter {
     if (camera.zoom >= allStopsZoom) {
       _paintStops(canvas, bounds, faint, _faintAlpha);
     }
-    if (camera.zoom >= stopsZoom) _paintStops(canvas, bounds, stops, 1);
+    if (stopsAlways || camera.zoom >= stopsZoom) {
+      _paintStops(canvas, bounds, stops, 1);
+    }
     _paintSaved(canvas, bounds);
     _paintHere(canvas);
     _paintVehicles(canvas, bounds);
@@ -461,7 +480,7 @@ class _Painter extends CustomPainter {
     final edge = Paint()
       ..color = ink.edge.withValues(alpha: alpha)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
+      ..strokeWidth = 2;
     for (final i in which) {
       final s = catalog.stops[i];
       final at = camera.latLngToScreenOffset(LatLng(s.lat, s.lon));

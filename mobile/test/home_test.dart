@@ -2,7 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderBackdropFilter;
+import 'package:flutter/rendering.dart'
+    show RenderBackdropFilter, RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -13,12 +14,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:commuterlviv/src/api.dart';
 import 'package:commuterlviv/src/eta.dart' show clockTime;
 import 'package:commuterlviv/src/home.dart';
+import 'package:commuterlviv/src/journey_layer.dart';
 import 'package:commuterlviv/src/journey_panel.dart' show JourneyPanel;
-import 'package:commuterlviv/src/lines_tab.dart' show LinePanel;
-import 'package:commuterlviv/src/map_tab.dart' show MapTab, lviv;
+import 'package:commuterlviv/src/lines_tab.dart' show LinePanel, LinesTab;
+import 'package:commuterlviv/src/map_tab.dart' show MapTab, lviv, startZoom;
+import 'package:commuterlviv/src/vehicle_layer.dart' show allStopsZoom;
 import 'package:commuterlviv/src/map_theme.dart';
 import 'package:commuterlviv/src/models.dart';
+import 'package:commuterlviv/src/mine_tab.dart';
+import 'package:commuterlviv/src/walk_speed.dart';
+import 'package:commuterlviv/src/sheets.dart';
+import 'package:commuterlviv/src/stop_card.dart';
 import 'package:commuterlviv/src/strings.dart';
+import 'package:commuterlviv/src/theme.dart' show floatingGap;
 
 import 'real_server.dart';
 
@@ -129,6 +137,7 @@ Future<void> _pumpHome(
   List<String>? plans,
   List<String>? hits,
   String? username = 'me',
+  double textScale = 1,
 }) async {
   tester.view.physicalSize = _phone;
   tester.view.devicePixelRatio = 1;
@@ -157,6 +166,11 @@ Future<void> _pumpHome(
 
   await tester.pumpWidget(
     MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
       home: HomeScreen(
         api: api,
         username: username,
@@ -277,7 +291,10 @@ void main() {
 
     // Named by when the fix was taken, which stays where it was
     expect(
-      find.widgetWithText(OutlinedButton, txt.hereAt(clockTime(0))),
+      find.ancestor(
+        of: find.bySemanticsLabel(txt.hereAt(clockTime(0))),
+        matching: find.byType(OutlinedButton),
+      ),
       findsOneWidget,
     );
     expect(find.textContaining('49.8419'), findsNothing);
@@ -311,6 +328,77 @@ void main() {
     // The map's tile workers fail what they still hold when the map goes
     await pumpQuiet(tester);
     semantics.dispose();
+    await _done(tester, reported);
+  });
+
+  testWidgets('at a larger text size each tab label stands whole under its '
+      'icon', (tester) async {
+    // The test font is wider than a phone's: other rows overflow at 1.3 here
+    final reported = FlutterError.onError!;
+    FlutterError.onError = (e) {
+      if (!e.exceptionAsString().contains('RenderFlex overflowed')) reported(e);
+    };
+    await _pumpHome(tester, textScale: 1.3);
+
+    for (final (icon, label) in [
+      (Icons.map_outlined, txt.map),
+      (Icons.directions_outlined, txt.plan),
+    ]) {
+      final text = find.text(label);
+      expect(
+        tester.getRect(find.byIcon(icon)).bottom,
+        lessThanOrEqualTo(tester.getRect(text).top),
+      );
+      expect(
+        tester.renderObject<RenderParagraph>(text).didExceedMaxLines,
+        isFalse,
+      );
+    }
+    await pumpQuiet(tester);
+    await _done(tester, reported);
+  });
+
+  testWidgets('the routes are a panel over the map, as the planner is', (
+    tester,
+  ) async {
+    await _pumpHome(tester);
+    await tester.tap(find.text(txt.lines));
+    await tester.pump(_open);
+
+    final panel = tester.getRect(find.byType(LinesTab));
+    // The map stays drawn and reachable above the panel
+    expect(find.byType(FlutterMap).hitTestable(), findsOneWidget);
+    expect(panel.top, greaterThan(_phone.height / 3));
+    expect(panel.left, floatingGap);
+    await pumpQuiet(tester);
+    await tester.pump(_firstTrim);
+  });
+
+  testWidgets('while the keyboard is up the tab bar steps aside, and what '
+      'floats stands on the keyboard', (tester) async {
+    final reported = FlutterError.onError!;
+    FlutterError.onError = (e) {
+      if (!e.exceptionAsString().contains('RenderFlex overflowed')) reported(e);
+    };
+    await _pumpHome(tester);
+    await tester.tap(find.text(txt.lines));
+    await tester.pump(_open);
+    // The routes panel, whose foot holds the filter and what the map watches
+    final lowest = find.byType(LinesTab);
+    const keyboard = 300.0;
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
+    await tester.pump(_open);
+    expect(find.text(txt.plan), findsNothing);
+    expect(
+      tester.getRect(lowest).bottom,
+      moreOrLessEquals(_phone.height - keyboard - floatingGap, epsilon: 1),
+    );
+
+    tester.view.resetViewInsets();
+    await tester.pump(_open);
+    expect(find.text(txt.plan), findsOneWidget);
+    await pumpQuiet(tester);
     await _done(tester, reported);
   });
 
@@ -394,52 +482,58 @@ void main() {
     await tester.pump(const Duration(seconds: 31));
   });
 
-  testWidgets('a route refresh searches from the last kept fix, not a turned-away jump', (
-    tester,
-  ) async {
-    useLang(Lang.en);
-    addTearDown(() => useLang(Lang.uk));
-    final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(_here, (_) async => true);
-    addTearDown(() => messenger.setMockMethodCallHandler(_here, null));
-    MockStreamHandlerEventSink? fixes;
-    messenger.setMockStreamHandler(
-      _fixes,
-      MockStreamHandler.inline(
-        onListen: (_, sink) {
-          fixes = sink;
+  testWidgets(
+    'a route refresh searches from the last kept fix, not a turned-away jump',
+    (tester) async {
+      useLang(Lang.en);
+      addTearDown(() => useLang(Lang.uk));
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(_here, (_) async => true);
+      addTearDown(() => messenger.setMockMethodCallHandler(_here, null));
+      MockStreamHandlerEventSink? fixes;
+      messenger.setMockStreamHandler(
+        _fixes,
+        MockStreamHandler.inline(
+          onListen: (_, sink) {
+            fixes = sink;
+          },
+        ),
+      );
+      addTearDown(() => messenger.setMockStreamHandler(_fixes, null));
+      final plans = <String>[];
+      await _pumpHome(
+        tester,
+        prefs: {
+          'commuterlviv.catalog.tag': 't',
+          'commuterlviv.following': _following(),
+          'commuterlviv.refresh': true,
         },
-      ),
-    );
-    addTearDown(() => messenger.setMockStreamHandler(_fixes, null));
-    final plans = <String>[];
-    await _pumpHome(
-      tester,
-      prefs: {
-        'commuterlviv.catalog.tag': 't',
-        'commuterlviv.following': _following(),
-        'commuterlviv.refresh': true,
-      },
-      plan: {'t': 0, 'options': []},
-      plans: plans,
-    );
-    await pumpUntil(tester, () => fixes != null);
-    fixes!.success({'lat': 49.84, 'lon': 24.03, 'accuracy': 5.0, 't': 0.0});
-    await tester.pump();
-    await pumpUntil(tester, () => tester.any(find.text(txt.walkHome)));
+        plan: {'t': 0, 'options': []},
+        plans: plans,
+      );
+      await pumpUntil(tester, () => fixes != null);
+      fixes!.success({'lat': 49.84, 'lon': 24.03, 'accuracy': 5.0, 't': 0.0});
+      await tester.pump();
+      await pumpUntil(tester, () => tester.any(find.text(txt.walkHome)));
 
-    // A jump of the GPS: kilometres in two seconds, which the follower
-    // turns away. The refresh must still search from where it kept the
-    // rider, not from the jumped-to point
-    fixes!.success({'lat': 49.90, 'lon': 24.03, 'accuracy': 5.0, 't': 2000.0});
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 30));
-    await pumpUntil(tester, () => plans.isNotEmpty);
-    expect(plans.single, contains('from=49.84,24.03'));
-    expect(plans.single, isNot(contains('49.9')));
+      // A jump of the GPS: kilometres in two seconds, which the follower
+      // turns away. The refresh must still search from where it kept the
+      // rider, not from the jumped-to point
+      fixes!.success({
+        'lat': 49.90,
+        'lon': 24.03,
+        'accuracy': 5.0,
+        't': 2000.0,
+      });
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 30));
+      await pumpUntil(tester, () => plans.isNotEmpty);
+      expect(plans.single, contains('from=49.84,24.03'));
+      expect(plans.single, isNot(contains('49.9')));
 
-    await tester.pump(const Duration(seconds: 31));
-  });
+      await tester.pump(const Duration(seconds: 31));
+    },
+  );
 
   testWidgets('with the setting off, the followed way is not searched', (
     tester,
@@ -685,6 +779,278 @@ void main() {
     await _done(tester, reported);
   });
 
+  testWidgets('the options found frame the map on them, above the planner', (
+    tester,
+  ) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    final reported = FlutterError.onError!;
+    FlutterError.onError = (e) {
+      if (!e.exceptionAsString().contains('RenderFlex overflowed')) reported(e);
+    };
+    await _pumpHome(tester, places: _ends, catalog: _lineCatalog, plan: _plan);
+    final map = tester
+        .widget<FlutterMap>(find.byType(FlutterMap))
+        .mapController!;
+    await tester.tap(find.text(txt.plan));
+    await tester.pump(_open);
+    for (final (i, end) in _ends.indexed) {
+      await tester.tap(find.widgetWithIcon(OutlinedButton, Icons.search).at(i));
+      await tester.pump();
+      await tester.pump(_open);
+      await tester.tap(find.text(end.name));
+      await tester.pump();
+      await tester.pump(_open);
+    }
+
+    // Looking elsewhere, as a rider who panned away before searching
+    final far = _ends.first.at;
+    map.move(LatLng(far.latitude + 0.05, far.longitude + 0.05), 16);
+    await tester.pump();
+
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => tester.any(_optionLength));
+    await tester.pump();
+
+    final mapBox = tester.getRect(find.byType(FlutterMap));
+    final plannerTop = tester.getTopLeft(find.byType(JourneyPanel)).dy;
+    for (final at in [
+      for (final e in _ends) e.at,
+      _lineStopAt(0),
+      _lineStopAt(_alighting),
+    ]) {
+      final p = mapBox.topLeft + map.camera.latLngToScreenOffset(at);
+      expect(p.dy, lessThan(plannerTop));
+      expect(p.dy, greaterThan(mapBox.top));
+      expect(p.dx, inExclusiveRange(mapBox.left, mapBox.right));
+    }
+    await pumpQuiet(tester);
+    await _done(tester, reported);
+  });
+
+  testWidgets('a tab switch keeps the options found, the one open and the '
+      'pace chosen for this journey', (tester) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    final reported = FlutterError.onError!;
+    FlutterError.onError = (e) {
+      if (!e.exceptionAsString().contains('RenderFlex overflowed')) reported(e);
+    };
+    await _pumpHome(tester, places: _ends, catalog: _lineCatalog, plan: _plan);
+    await tester.tap(find.text(txt.plan));
+    await tester.pump(_open);
+    for (final (i, end) in _ends.indexed) {
+      await tester.tap(find.widgetWithIcon(OutlinedButton, Icons.search).at(i));
+      await tester.pump();
+      await tester.pump(_open);
+      await tester.tap(find.text(end.name));
+      await tester.pump();
+      await tester.pump(_open);
+    }
+    // A slower pace for this journey, before the search
+    await tester.tap(find.byIcon(Icons.tune));
+    // The sheet slides in from the frame after the tap
+    await tester.pump();
+    await tester.pump(_open);
+    await tester.tap(find.byTooltip(txt.slower));
+    await tester.pump();
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pump(_open);
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => tester.any(_optionLength));
+    await tester.tap(_optionLength);
+    await tester.pump();
+    expect(find.byType(JourneyLayer), findsOne);
+
+    await tester.tap(find.text(txt.map));
+    await tester.pump(_open);
+    // What the map draws on another tab is not the option
+    expect(find.byType(JourneyLayer), findsNothing);
+    await tester.tap(find.text(txt.plan));
+    await tester.pump(_open);
+
+    expect(_optionLength, findsOne);
+    expect(find.byType(JourneyLayer), findsOne);
+    // The trigger's tag names the pace chosen, still off the usual one
+    final unit = txt.kmh(1).substring(3);
+    expect(
+      find.byWidgetPredicate((w) => w is Text && (w.data ?? '').endsWith(unit)),
+      findsOneWidget,
+      reason: 'the pace chosen stays off the usual one',
+    );
+    expect(tester.takeException(), isNull);
+    await pumpQuiet(tester);
+    await _done(tester, reported);
+  });
+
+  testWidgets('swapping ends with an option open clears the drawn journey and '
+      'shows the fields swapped, then searches them', (tester) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    final reported = FlutterError.onError!;
+    FlutterError.onError = (e) {
+      if (!e.exceptionAsString().contains('RenderFlex overflowed')) reported(e);
+    };
+    await _pumpHome(tester, places: _ends, catalog: _lineCatalog, plan: _plan);
+    await tester.tap(find.text(txt.plan));
+    await tester.pump(_open);
+    for (final (i, end) in _ends.indexed) {
+      // The search page slides in from the frame after the tap
+      await tester.tap(find.widgetWithIcon(OutlinedButton, Icons.search).at(i));
+      await tester.pump();
+      await tester.pump(_open);
+      await tester.tap(find.text(end.name));
+      await tester.pump();
+      await tester.pump(_open);
+    }
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => tester.any(_optionLength));
+    await tester.tap(_optionLength);
+    await tester.pump();
+    expect(find.byType(JourneyLayer), findsOne);
+
+    // An option is open; its ends fold to a summary a tap reopens
+    await tester.tap(find.text('Home → Work'));
+    await tester.pump();
+    await tester.tap(find.byTooltip(txt.swap));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(JourneyLayer), findsNothing);
+    expect(find.widgetWithText(OutlinedButton, 'Work'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Home'), findsOneWidget);
+    // The reversed journey is searched at once, with no Find pressed
+    await pumpUntil(tester, () => tester.any(_optionLength));
+    expect(tester.takeException(), isNull);
+    // The map's tile workers fail what they still hold when the map goes
+    await pumpQuiet(tester);
+    await _done(tester, reported);
+  });
+
+  testWidgets('an end chosen while a fix was awaited is not overwritten by '
+      'the fix', (tester) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    final reported = FlutterError.onError!;
+    FlutterError.onError = (e) {
+      if (!e.exceptionAsString().contains('RenderFlex overflowed')) reported(e);
+    };
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_here, (_) async => true);
+    addTearDown(() => messenger.setMockMethodCallHandler(_here, null));
+    MockStreamHandlerEventSink? fixes;
+    messenger.setMockStreamHandler(
+      _fixes,
+      MockStreamHandler.inline(
+        onListen: (_, sink) {
+          fixes = sink;
+        },
+      ),
+    );
+    addTearDown(() => messenger.setMockStreamHandler(_fixes, null));
+    await _pumpHome(tester, places: _ends, catalog: _lineCatalog, plan: _plan);
+    await tester.tap(find.text(txt.plan));
+    await tester.pump(_open);
+
+    // Where I am on From, with no fix yet
+    final hereButton = find
+        .descendant(
+          of: find.byType(JourneyPanel),
+          matching: find.widgetWithIcon(IconButton, Icons.my_location),
+        )
+        .first;
+    tester.widget<IconButton>(hereButton).onPressed!();
+    await tester.pump();
+    // then From picked by name before the fix lands
+    await tester.tap(find.widgetWithIcon(OutlinedButton, Icons.search).first);
+    await tester.pump();
+    await tester.pump(_open);
+    await tester.tap(find.text('Home'));
+    await tester.pump();
+    await tester.pump(_open);
+    fixes!.success({'lat': 49.84, 'lon': 24.03, 'accuracy': 5.0, 't': 0.0});
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.widgetWithText(OutlinedButton, 'Home'), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.bySemanticsLabel(txt.hereAt(clockTime(0))),
+        matching: find.byType(OutlinedButton),
+      ),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+    await pumpQuiet(tester);
+    await _done(tester, reported);
+  });
+
+  testWidgets('putting an end where I am with an option open clears the drawn '
+      'journey', (tester) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    final reported = FlutterError.onError!;
+    FlutterError.onError = (e) {
+      if (!e.exceptionAsString().contains('RenderFlex overflowed')) reported(e);
+    };
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_here, (_) async => true);
+    addTearDown(() => messenger.setMockMethodCallHandler(_here, null));
+    MockStreamHandlerEventSink? fixes;
+    messenger.setMockStreamHandler(
+      _fixes,
+      MockStreamHandler.inline(
+        onListen: (_, sink) {
+          fixes = sink;
+        },
+      ),
+    );
+    addTearDown(() => messenger.setMockStreamHandler(_fixes, null));
+    await _pumpHome(tester, places: _ends, catalog: _lineCatalog, plan: _plan);
+    await tester.tap(find.text(txt.plan));
+    await tester.pump(_open);
+    for (final (i, end) in _ends.indexed) {
+      await tester.tap(find.widgetWithIcon(OutlinedButton, Icons.search).at(i));
+      await tester.pump();
+      await tester.pump(_open);
+      await tester.tap(find.text(end.name));
+      await tester.pump();
+      await tester.pump(_open);
+    }
+    await tester.tap(find.text(txt.findJourney));
+    await pumpUntil(tester, () => tester.any(_optionLength));
+    await tester.tap(_optionLength);
+    await tester.pump();
+    expect(find.byType(JourneyLayer), findsOne);
+    await tester.tap(find.text('Home → Work'));
+    await tester.pump();
+
+    // Where I am on the From field needs a fix; the stream delivers it
+    final hereButton = find
+        .descendant(
+          of: find.byType(JourneyPanel),
+          matching: find.widgetWithIcon(IconButton, Icons.my_location),
+        )
+        .first;
+    tester.widget<IconButton>(hereButton).onPressed!();
+    await tester.pump();
+    fixes!.success({'lat': 49.84, 'lon': 24.03, 'accuracy': 5.0, 't': 0.0});
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byType(JourneyLayer), findsNothing);
+    expect(
+      find.ancestor(
+        of: find.bySemanticsLabel(txt.hereAt(clockTime(0))),
+        matching: find.byType(OutlinedButton),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await pumpQuiet(tester);
+    await _done(tester, reported);
+  });
+
   testWidgets('saving a point under a name in use elsewhere asks first, and '
       'a cancel sends nothing', (tester) async {
     final (sent, reported) = await _pumpWithHome(
@@ -729,6 +1095,26 @@ void main() {
     await _done(tester, reported);
   });
 
+  testWidgets('saving a point says where it went, and is undone from there', (
+    tester,
+  ) async {
+    final (sent, reported) = await _pumpWithHome(
+      tester,
+      const LatLng(49.8, 24.0),
+    );
+    await _saveHeld(tester, 'Work');
+
+    await pumpUntil(tester, () => sent.isNotEmpty);
+    expect(find.text(txt.savedPlaceIn('Work')), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, txt.undo));
+    await pumpUntil(tester, () => sent.length > 1);
+    expect(sent.last, [
+      Place(name: 'Home', at: const LatLng(49.8, 24.0)).toJson(),
+    ]);
+    await pumpQuiet(tester);
+    await _done(tester, reported);
+  });
+
   testWidgets('a signed-in private home keeps its own local lists', (
     tester,
   ) async {
@@ -762,6 +1148,86 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('commuterlviv.local.sets.olena'), contains('s0'));
     expect(prefs.getString('commuterlviv.local.sets'), isNull);
+    await pumpQuiet(tester);
+    await _done(tester, reported);
+  });
+
+  testWidgets('the search is back on the map though a line was left open', (
+    tester,
+  ) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    final reported = FlutterError.onError!;
+    FlutterError.onError = (e) {
+      if (!e.exceptionAsString().contains('RenderFlex overflowed')) reported(e);
+    };
+    await _pumpHome(tester, catalog: _lineCatalog, shapes: _lineShapes);
+    await tester.tap(find.text(txt.lines));
+    await tester.pump(_open);
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await pumpUntil(tester, () => tester.any(find.text(_lineStop(0))));
+
+    await tester.tap(find.text(txt.map));
+    await tester.pump(_open);
+
+    expect(find.text(txt.findStop), findsOneWidget);
+    await pumpQuiet(tester);
+    await _done(tester, reported);
+  });
+
+  testWidgets('a guest renames and deletes a set on the device', (
+    tester,
+  ) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    final reported = FlutterError.onError!;
+    FlutterError.onError = (e) {
+      if (!e.exceptionAsString().contains('RenderFlex overflowed')) reported(e);
+    };
+    final hits = <String>[];
+    await _pumpHome(
+      tester,
+      catalog: _lineCatalog,
+      shapes: _lineShapes,
+      hits: hits,
+      username: null,
+      prefs: {
+        'commuterlviv.local.sets': jsonEncode({
+          'sets': [
+            {
+              'id': 'local-1',
+              'name': 'Comute',
+              'routes': ['r1'],
+              'ord': 0,
+            },
+          ],
+          'active': null,
+          'pins': <String>[],
+          'places': <Object>[],
+        }),
+      },
+    );
+    await tester.tap(find.text(txt.mine));
+    await tester.pump(_open);
+    await tester.tap(find.text(txt.sets));
+    await tester.pump(_open);
+
+    await tester.tap(find.byTooltip(txt.renameSetNamed('Comute')));
+    await tester.pump(_open);
+    await tester.pump(_open);
+    await tester.enterText(find.byType(TextField), 'Commute');
+    await tester.tap(find.text(txt.save));
+    await tester.pump(_open);
+    await tester.pump(_open);
+    expect(find.text('Commute'), findsOneWidget);
+
+    await tester.tap(find.byTooltip(txt.deleteSetNamed('Commute')));
+    await tester.pump(_open);
+    await tester.tap(find.text(txt.deleteSet));
+    await tester.pump(_open);
+
+    expect(find.text('Commute'), findsNothing);
+    expect(hits.where((hit) => hit.contains('/api/sets')), isEmpty);
     await pumpQuiet(tester);
     await _done(tester, reported);
   });
@@ -805,6 +1271,204 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('commuterlviv.local.sets'), contains('s0'));
     expect(hits.where(account), isEmpty);
+    await pumpQuiet(tester);
+    await _done(tester, reported);
+  });
+  testWidgets('a stop card leaves the tab bar in reach, with no scrim, as '
+      'on the web', (tester) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    final reported = FlutterError.onError!;
+    FlutterError.onError = (e) {
+      if (!e.exceptionAsString().contains('RenderFlex overflowed')) reported(e);
+    };
+    await _pumpHome(
+      tester,
+      catalog: _lineCatalog,
+      shapes: _lineShapes,
+      username: null,
+    );
+    await tester.tap(find.text(txt.lines));
+    await tester.pump(_open);
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await pumpUntil(tester, () => tester.any(find.text(_lineStop(0))));
+    await tester.tap(find.text(_lineStop(0)));
+    await tester.pump();
+    await tester.pump(_open);
+
+    expect(find.byType(StopCard), findsOneWidget);
+    expect(find.byType(ModalBarrier).hitTestable(), findsNothing);
+    await tester.tap(find.text(txt.plan).hitTestable());
+    await tester.pump(_open);
+    expect(find.byType(StopCard), findsNothing);
+    await pumpQuiet(tester);
+    await _done(tester, reported);
+  });
+
+  testWidgets('Mine is a panel at the foot over the map, as on the web', (
+    tester,
+  ) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    final reported = FlutterError.onError!;
+    FlutterError.onError = (e) {
+      if (!e.exceptionAsString().contains('RenderFlex overflowed')) reported(e);
+    };
+    await _pumpHome(tester, username: null);
+    await tester.tap(find.text(txt.mine));
+    await tester.pump(_open);
+
+    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+    final panel = tester.getRect(find.byType(MineTab));
+    expect(panel.top, greaterThan(screen.height / 2));
+    expect(find.byType(FlutterMap).hitTestable(), findsOneWidget);
+    await pumpQuiet(tester);
+    await _done(tester, reported);
+  });
+
+  for (final held in [true, false]) {
+    testWidgets('the map opens at the zoom that draws every stop, around a '
+        'fix the phone holds: ${held ? 'one held' : 'none'}', (tester) async {
+      useLang(Lang.en);
+      addTearDown(() => useLang(Lang.uk));
+      final reported = FlutterError.onError!;
+      FlutterError.onError = (e) {
+        if (!e.exceptionAsString().contains('RenderFlex overflowed')) {
+          reported(e);
+        }
+      };
+      const fix = LatLng(49.8301, 24.0102);
+      final asked = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(_here, (call) async {
+        asked.add(call.method);
+        return call.method == 'known' && held
+            ? {'lat': fix.latitude, 'lon': fix.longitude}
+            : null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(_here, null));
+      await _pumpHome(tester);
+      await tester.pump(_open);
+      final map = tester
+          .widget<FlutterMap>(find.byType(FlutterMap))
+          .mapController!;
+
+      expect(map.camera.zoom, startZoom);
+      expect(map.camera.zoom, greaterThanOrEqualTo(allStopsZoom));
+      expect(map.camera.center, held ? fix : lviv);
+      // Only the held fix is read: no permission asked, no watch started
+      expect(asked, ['known']);
+      await _done(tester, reported);
+    });
+  }
+
+  testWidgets('the settings hold the speeds in place, and back closes them', (
+    tester,
+  ) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    final reported = FlutterError.onError!;
+    FlutterError.onError = (e) {
+      if (!e.exceptionAsString().contains('RenderFlex overflowed')) reported(e);
+    };
+    await _pumpHome(tester, username: null);
+    await tester.tap(find.text(txt.mine));
+    await tester.pump(_open);
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pump();
+    await tester.pump(_open);
+    expect(find.byType(AccountSheet), findsOneWidget);
+    // The speed is stepped on the settings page: no sheet opens over it. The
+    // hurrying pace's stepper keeps its room hidden while hurrying is off
+    expect(find.byType(SpeedStepper).hitTestable(), findsOneWidget);
+    await tester.ensureVisible(find.byTooltip(txt.faster).first);
+    await tester.tap(find.byTooltip(txt.faster).first);
+    await tester.pump(_open);
+    expect(find.byType(AccountSheet), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(_open);
+    expect(find.byType(AccountSheet), findsNothing);
+    await pumpQuiet(tester);
+    await _done(tester, reported);
+  });
+
+  testWidgets('the Lines panel hides the map buttons and the empty-map note, '
+      'and the Lines tab tapped again goes back from a line to the list', (
+    tester,
+  ) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    final reported = FlutterError.onError!;
+    FlutterError.onError = (e) {
+      if (!e.exceptionAsString().contains('RenderFlex overflowed')) reported(e);
+    };
+    await _pumpHome(
+      tester,
+      catalog: _lineCatalog,
+      shapes: _lineShapes,
+      username: null,
+    );
+    expect(find.byTooltip(txt.zoomIn), findsOneWidget);
+    expect(find.text(txt.pickALine), findsOneWidget);
+    await tester.tap(find.text(txt.lines));
+    await tester.pump(_open);
+    expect(find.byTooltip(txt.zoomIn), findsNothing);
+    // A note about the map, not a target under the panel
+    expect(find.text(txt.pickALine), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await pumpUntil(tester, () => tester.any(find.text(_lineStop(0))));
+    await tester.tap(find.text(txt.lines));
+    await tester.pump(_open);
+    expect(find.text(_lineStop(0)), findsNothing);
+    expect(find.byType(LinesTab).hitTestable(), findsOneWidget);
+    await pumpQuiet(tester);
+    await _done(tester, reported);
+  });
+
+  testWidgets('a pin says where the stop went, and is undone from there', (
+    tester,
+  ) async {
+    useLang(Lang.en);
+    addTearDown(() => useLang(Lang.uk));
+    final reported = FlutterError.onError!;
+    FlutterError.onError = (e) {
+      if (!e.exceptionAsString().contains('RenderFlex overflowed')) reported(e);
+    };
+    await _pumpHome(
+      tester,
+      catalog: _lineCatalog,
+      shapes: _lineShapes,
+      username: null,
+    );
+    await tester.tap(find.text(txt.lines));
+    await tester.pump(_open);
+    await tester.tap(find.byIcon(Icons.chevron_right));
+    await pumpUntil(tester, () => tester.any(find.text(_lineStop(0))));
+    await tester.tap(find.text(_lineStop(0)));
+    await tester.pump();
+    await tester.pump(_open);
+
+    await tester.tap(find.byTooltip(txt.pin));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 750));
+
+    expect(find.text(txt.pinnedIn(_lineStop(0))), findsOneWidget);
+    expect(find.byTooltip(txt.unpin), findsOneWidget);
+    final undo = find.widgetWithText(TextButton, txt.undo);
+    expect(
+      tester.getSize(undo).height,
+      greaterThanOrEqualTo(kMinInteractiveDimension),
+    );
+    await tester.tap(undo);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byTooltip(txt.pin), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('commuterlviv.local.sets'), isNot(contains('s0')));
     await pumpQuiet(tester);
     await _done(tester, reported);
   });

@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from commuterlviv import layover, replay
-from commuterlviv.live import state
+from commuterlviv.live import hub, state
 
 from . import city
 
@@ -53,6 +53,34 @@ def test_a_vehicle_in_early_runs_its_next_trip_from_the_timetable(live):
         rows = _board(live, arrivals, f"s{city.STOPS - 1 - seq}")
         planned = rows[rows["planned"] == 1]    # t2 first; s4 also ends t3
         assert planned["t"][0] == pytest.approx(t2 + seq * city.LEG_S, abs=city.ETA_TOL_S)
+
+
+def test_the_row_at_a_trips_last_stop_ends_it_and_the_next_trip_leaving_does_not(live):
+    now = city.epoch_after(live, city.at(city.DEPARTS["t1"])
+                           + (city.STOPS - 1.5) * city.LEG_S)
+    arrivals = city.run(live, city.ride("t1"), now)[now]
+    last, first = f"s{city.STOPS - 1}", "s0"
+
+    at_last = _board(live, arrivals, last)
+    at_first = _board(live, arrivals, first)
+
+    # t1 gets in at its last stop (ends); t2 leaves it and ends at s0
+    assert at_last["ends"][at_last["planned"] == 0].tolist() == [1]
+    assert at_last["ends"][at_last["planned"] == 1][0] == 0
+    assert at_first["ends"][at_first["planned"] == 1][0] == 1
+    assert not _board(live, arrivals, "s1")["ends"].any()
+
+
+def test_the_json_row_says_ends_only_where_it_does(live):
+    now = city.epoch_after(live, city.at(city.DEPARTS["t1"])
+                           + (city.STOPS - 1.5) * city.LEG_S)
+    arrivals = city.run(live, city.ride("t1"), now)[now]
+
+    rows = hub.due(arrivals, [live.cat.stop_i[f"s{city.STOPS - 1}"]])["stops"]
+
+    (rows,) = rows.values()
+    assert [bool(r.get("ends")) for r in rows if not r.get("planned")] == [True]
+    assert not [r for r in rows if r.get("planned")][0].get("ends")   # t2 leaving
 
 
 def test_a_vehicle_first_seen_in_at_its_last_stop_is_not_forecast(live):

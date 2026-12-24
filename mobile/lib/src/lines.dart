@@ -9,9 +9,10 @@ import 'models.dart';
 /// One way a line runs, by the stops it calls at in order.
 typedef Direction = ({int dir, List<int> stops});
 
-/// One stop of a line: this route's next arrival there, and the vehicles whose
-/// soonest stop on the line it is.
-typedef LineRow = ({int stop, Arrival? next, List<int> vehs});
+/// One stop of a line: this route's next departure there, the vehicles whose
+/// soonest stop on the line it is, and whether every row there ends its trip,
+/// so the line ends at this stop.
+typedef LineRow = ({int stop, Arrival? next, List<int> vehs, bool ends});
 
 /// How many lines opened lately the Lines tab offers again.
 const recentLines = 5;
@@ -32,8 +33,8 @@ List<Direction> directions(RouteShape? shape) {
   return [for (final d in dirs) (dir: d, stops: best[d]!)];
 }
 
-/// The stops of one direction, each with what [route] has due there. A vehicle
-/// is shown at the stop it reaches soonest, which is the one it is heading for;
+/// The stops of one direction, each with what [route] has due to leave there:
+/// a row that ends its vehicle's trip is not one. A vehicle is shown at the stop it reaches soonest, which is the one it is heading for;
 /// one still finishing its previous trip (`planned`) is not on the line yet.
 List<LineRow> lineRows(
   List<int> stops,
@@ -61,7 +62,12 @@ List<LineRow> lineRows(
   }
   return [
     for (var i = 0; i < stops.length; i++)
-      (stop: stops[i], next: here[i].firstOrNull, vehs: vehs[i]),
+      (
+        stop: stops[i],
+        next: here[i].where((a) => !a.ends).firstOrNull,
+        vehs: vehs[i],
+        ends: allEnd(here[i]),
+      ),
   ];
 }
 
@@ -100,4 +106,37 @@ Hours? lineHours(List<int> dep, int now) {
     last: dep.last,
     every: gaps.isEmpty ? null : gaps[gaps.length ~/ 2],
   );
+}
+
+/// Whether the last departure falls on the calendar day after the first, as a
+/// night bus past midnight: its clock alone would read as before the first.
+/// The web's `lastNextDay`.
+bool lastNextDay(Hours h) {
+  DateTime day(int t) {
+    final at = DateTime.fromMillisecondsSinceEpoch(t * 1000);
+    return DateTime(at.year, at.month, at.day);
+  }
+
+  return day(h.last) != day(h.first);
+}
+
+/// The set the Lines toolbar names, and whether what is watched has been
+/// edited since. Lines watched that are exactly a set's are that set, the
+/// active one first, so re-watching a set's lines by hand shows its name; else
+/// the active set, edited; else none. The web's `shownSet`.
+({RouteSet? set, bool edited}) shownSet(
+  List<RouteSet> sets,
+  String? active,
+  Set<String> picked,
+) {
+  bool same(RouteSet s) =>
+      s.routes.length == picked.length && s.routes.every(picked.contains);
+  final current = sets.where((s) => s.id == active).firstOrNull;
+  if (picked.isNotEmpty) {
+    final match = current != null && same(current)
+        ? current
+        : sets.where(same).firstOrNull;
+    if (match != null) return (set: match, edited: false);
+  }
+  return (set: current, edited: current != null);
 }

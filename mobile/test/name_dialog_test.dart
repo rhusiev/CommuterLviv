@@ -32,4 +32,30 @@ void main() {
       expect(got, 'Home');
     },
   );
+
+  testWidgets('a place is named in a sheet on the keyboard, its name '
+      'proposed, with a filled Save, not a dialog (A-7)', (tester) async {
+    String? got;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async =>
+                got = await askPlaceName(context, was: 'Stop 4'),
+            child: const Text('ask'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('ask'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text(txt.namePlace), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Stop 4'), findsOneWidget);
+    // The proposed name, unchanged, is saved as it stands
+    await tester.tap(find.widgetWithText(FilledButton, txt.save));
+    await tester.pumpAndSettle();
+    expect(got, 'Stop 4');
+  });
 }

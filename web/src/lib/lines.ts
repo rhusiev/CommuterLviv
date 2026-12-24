@@ -1,13 +1,15 @@
+import { allEnd } from "./eta";
 import { metres } from "./geo";
 import { readJson, writeJson } from "./storage";
-import type { Arrival, Catalog, Route, RouteShape } from "./types";
+import type { Arrival, Catalog, Route, RouteSet, RouteShape } from "./types";
 
 /** One way a line runs, by the stops it calls at in order */
 export type Direction = { dir: number; stops: number[] };
 
 /** One stop of a line: this route's next arrival there, and the vehicles whose
  * soonest stop on the line it is */
-export type LineRow = { stop: number; next: Arrival | null; vehs: number[] };
+/** `ends`: every row here ends its trip, so the line ends at this stop */
+export type LineRow = { stop: number; next: Arrival | null; vehs: number[]; ends: boolean };
 
 /** Each way the route runs, once: of several shapes one way, the one calling
  * at the most stops, since the others are short workings of it */
@@ -20,8 +22,8 @@ export function directions(shape: RouteShape | undefined): Direction[] {
   return [...best].sort(([a], [b]) => a - b).map(([dir, stops]) => ({ dir, stops }));
 }
 
-/** The stops of one direction, each with what `route` has due there. A vehicle
- * is shown at the stop it reaches soonest, which is the one it is heading for;
+/** The stops of one direction, each with what `route` has due to leave there:
+ * a row that ends its vehicle's trip is not one. A vehicle is shown at the stop it reaches soonest, which is the one it is heading for;
  * one still finishing its previous trip (`planned`) is not on the line yet. */
 export function lineRows(
   stops: number[],
@@ -30,7 +32,7 @@ export function lineRows(
 ): LineRow[] {
   const rows = stops.map((stop) => {
     const here = (arrivals[String(stop)] ?? []).filter((a) => a.route === route);
-    return { stop, here, next: here[0] ?? null, vehs: [] as number[] };
+    return { stop, here, next: here.find((a) => !a.ends) ?? null, vehs: [] as number[] };
   });
   const soonest = new Map<number, { t: number; row: number }>();
   rows.forEach(({ here }, row) => {
@@ -41,7 +43,7 @@ export function lineRows(
     }
   });
   for (const [veh, { row }] of soonest) rows[row]!.vehs.push(veh);
-  return rows.map(({ stop, next, vehs }) => ({ stop, next, vehs }));
+  return rows.map(({ stop, here, next, vehs }) => ({ stop, next, vehs, ends: allEnd(here) }));
 }
 
 /** Routes calling at any stop within `radius` metres of `at` */
@@ -67,6 +69,30 @@ export function opened(recent: string[], id: string): string[] {
  * typed filter on its number or name. The grid and the lines opened lately
  * are narrowed by this alike, so a recent line the filters leave out is
  * not offered either. */
+/** Cyrillic letters that read as Latin ones, folded to the Latin letter: a
+ * rider typing the number they were given, on either keyboard layout,
+ * finds the line either way */
+const LOOKALIKES: Record<string, string> = {
+  а: "a",
+  в: "b",
+  с: "c",
+  е: "e",
+  н: "h",
+  к: "k",
+  м: "m",
+  о: "o",
+  р: "p",
+  т: "t",
+  х: "x",
+  і: "i",
+};
+
+export function foldLookalikes(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[авсенкмортихі]/g, (c) => LOOKALIKES[c] ?? c);
+}
+
 export function routeKept(
   r: Route,
   i: number,
@@ -75,11 +101,11 @@ export function routeKept(
   near: Set<number> | null,
   query: string,
 ): boolean {
-  const q = query.trim().toLowerCase();
+  const q = foldLookalikes(query.trim());
   return (
     (!onlyWatched || picked.has(r.id)) &&
     (!near || near.has(i)) &&
-    (!q || r.short.toLowerCase().includes(q) || r.long.toLowerCase().includes(q))
+    (!q || foldLookalikes(r.short).includes(q) || foldLookalikes(r.long).includes(q))
   );
 }
 
@@ -132,4 +158,33 @@ export function lineHours(dep: number[], now: number): Hours | null {
   const gaps = near.slice(1).map((t, i) => t - near[i]!).sort((a, b) => a - b);
   const every = gaps.length > 0 ? gaps[Math.floor(gaps.length / 2)]! : null;
   return { first: dep[0]!, last: dep.at(-1)!, every };
+}
+
+/** Whether the last departure falls on the calendar day after the first, as
+ * a night bus past midnight: its clock alone would read as before the first */
+export function lastNextDay(h: Hours): boolean {
+  const first = new Date(h.first * 1000);
+  const last = new Date(h.last * 1000);
+  return last.toDateString() !== first.toDateString();
+}
+
+/** A stop's name without the code the catalog appends, as "Опера (482)" */
+export const withoutCode = (name: string) => name.replace(/\s*\(\d+\)$/, "");
+
+/** The set the Lines toolbar names, and whether what is watched has been
+ * edited since. Lines watched that are exactly a set's are that set, the
+ * active one first, so re-watching a set's lines by hand shows its name; else
+ * the active set, edited; else none */
+export function shownSet(
+  sets: RouteSet[],
+  active: string | null,
+  picked: ReadonlySet<string>,
+): { set: RouteSet | undefined; edited: boolean } {
+  const same = (s: RouteSet) => s.routes.length === picked.size && s.routes.every((id) => picked.has(id));
+  const current = sets.find((s) => s.id === active);
+  if (picked.size > 0) {
+    const match = current && same(current) ? current : sets.find(same);
+    if (match) return { set: match, edited: false };
+  }
+  return { set: current, edited: current !== undefined };
 }

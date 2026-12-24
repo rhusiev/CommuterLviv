@@ -8,21 +8,29 @@ import 'package:flutter/material.dart' hide Theme;
 import 'package:flutter/material.dart' as material show Theme;
 
 import 'api.dart';
+import 'explain.dart' show HintedLabel, SwitchRow;
 import 'map_theme.dart';
+import 'models.dart' show hurryKmh;
 import 'strings.dart';
 import 'theme.dart';
+import 'walk_speed.dart' show SpeedStepper;
 
 /// A sheet that floats rather than docks. `showModalBottomSheet` is docked by
 /// construction, so the sheet itself is transparent and the gap is padding
-/// inside it; the handle is drawn here for the same reason. The bottom inset is
-/// only [floatingGap] because each sheet's own `SafeArea` clears the system bar.
+/// inside it; the handle is drawn here for the same reason. The card stops
+/// [floatingGap] above the system navigation bar, not behind it: a bar drawn
+/// over the card's foot hid its last row and rounded corners.
 Future<T?> showFloatingSheet<T>(
   BuildContext context,
   WidgetBuilder builder, {
   bool scrollControlled = false,
+  bool dim = true,
+  bool clearTabs = false,
 }) => showModalBottomSheet<T>(
   context: context,
   isScrollControlled: scrollControlled,
+  // Off for a sheet read beside what it is about, as the map stays seen
+  barrierColor: dim ? null : Colors.transparent,
   // A scroll-controlled sheet may grow to the full height, under the status bar
   useSafeArea: true,
   backgroundColor: Colors.transparent,
@@ -32,32 +40,47 @@ Future<T?> showFloatingSheet<T>(
     behavior: HitTestBehavior.translucent,
     onTap: () => Navigator.pop(context),
     child: Padding(
-      padding: const EdgeInsets.all(floatingGap),
-      // Never the full height: a strip of the dimmed barrier stays tappable
-      // to dismiss, which a full-height sheet would swallow
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.92,
-        ),
-        // Absorb taps inside the card so only the padding ring around it
-        // reaches the dismissing detector above
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {},
-          child: Material(
-            color: panel,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(panelRadius),
-              side: const BorderSide(color: hair),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const _Handle(),
-                Flexible(child: builder(context)),
-              ],
+      // The keyboard covers the navigation bar: over it the sheet clears the
+      // keyboard alone, which its content's own inset already does
+      padding: const EdgeInsets.all(floatingGap).copyWith(
+        bottom:
+            floatingGap +
+            (keyboardUp(context)
+                ? 0
+                : MediaQuery.viewPaddingOf(context).bottom +
+                      // Ending above the tab bar, as the web's sheets do
+                      (clearTabs ? tabBarHeight + floatingGap : 0)),
+      ),
+      // The bar is cleared above, so the sheets' own SafeArea adds no more
+      child: MediaQuery.removePadding(
+        context: context,
+        removeBottom: true,
+        // Never the full height: a strip of the dimmed barrier stays tappable
+        // to dismiss, which a full-height sheet would swallow
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+          ),
+          // Absorb taps inside the card so only the padding ring around it
+          // reaches the dismissing detector above
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {},
+            child: Material(
+              color: panel,
+              surfaceTintColor: Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(panelRadius),
+                side: const BorderSide(color: hair),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const _Handle(),
+                  Flexible(child: builder(context)),
+                ],
+              ),
             ),
           ),
         ),
@@ -68,11 +91,13 @@ Future<T?> showFloatingSheet<T>(
 
 /// What to call a place at a point, proposing [was]; null unless a name was given.
 Future<String?> askPlaceName(BuildContext context, {String? was}) async {
-  final name = await askName(
+  // The sheet every name in the app is given in, on the keyboard with a
+  // filled Save, as the web's form: a dialog mid-screen with two text
+  // buttons was the framework's look and out of the thumb's reach
+  final name = await showFloatingSheet<String>(
     context,
-    txt.namePlace,
-    was: was,
-    action: txt.saveHere,
+    (_) => _NameSheet(txt.namePlace, was: was ?? ''),
+    scrollControlled: true,
   );
   return name == null || name.isEmpty ? null : name;
 }
@@ -126,9 +151,219 @@ class _NameDialogState extends State<_NameDialog> {
   );
 }
 
+/// What to call a thing named [was], asked over the sheet's edge on the
+/// keyboard as a set is first named; null unless a new name was given.
+Future<String?> askNameBelow(
+  BuildContext context,
+  String title, {
+  required String was,
+}) async {
+  final name = await showFloatingSheet<String>(
+    context,
+    (_) => _NameSheet(title, was: was),
+    scrollControlled: true,
+  );
+  return name == null || name.isEmpty || name == was ? null : name;
+}
+
+/// Owns its field, so the field is disposed once the sheet has closed.
+class _NameSheet extends StatefulWidget {
+  const _NameSheet(this.title, {required this.was});
+
+  final String title;
+  final String was;
+
+  @override
+  State<_NameSheet> createState() => _NameSheetState();
+}
+
+class _NameSheetState extends State<_NameSheet> {
+  late final _field = TextEditingController(text: widget.was)
+    ..selection = TextSelection(baseOffset: 0, extentOffset: widget.was.length);
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  void _done() => Navigator.pop(context, _field.text.trim());
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(
+      16,
+      4,
+      16,
+      16 + MediaQuery.viewInsetsOf(context).bottom,
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          widget.title,
+          style: material.Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _field,
+                autofocus: true,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _done(),
+              ),
+            ),
+            const SizedBox(width: 8),
+            ListenableBuilder(
+              listenable: _field,
+              builder: (_, _) => FilledButton(
+                onPressed: _field.text.trim().isEmpty ? null : _done,
+                child: Text(txt.save),
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+/// How to save the lines watched: over the set shown, or as a new one.
+typedef SetSaving = ({bool over, String name});
+
+/// Saves the lines watched, over the sheet's edge where the thumb and the
+/// keyboard are: as a new set or, once they differ from the set shown, over it
+/// - by its name, so nothing is overwritten unnamed.
+class SaveSet extends StatefulWidget {
+  const SaveSet({
+    super.key,
+    this.over,
+    this.empty = false,
+    this.taken = const [],
+  });
+
+  /// The name of the set that may be overwritten.
+  final String? over;
+
+  /// The names of the sets saved already. A name typed that is one of them
+  /// saves over that set, not beside it as a twin.
+  final List<String> taken;
+
+  /// Nothing is watched: it says what to watch first, and Save stays off.
+  final bool empty;
+
+  @override
+  State<SaveSet> createState() => _SaveSetState();
+}
+
+class _SaveSetState extends State<SaveSet> {
+  final _field = TextEditingController();
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  /// The saved name [_field] matches, case aside, if any.
+  String? get _same {
+    final typed = _field.text.trim().toLowerCase();
+    return widget.taken
+        .where((name) => name.trim().toLowerCase() == typed)
+        .firstOrNull;
+  }
+
+  void _new() {
+    final name = _same ?? _field.text.trim();
+    if (name.isNotEmpty) Navigator.pop(context, (over: false, name: name));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final over = widget.over;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        4,
+        16,
+        16 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            txt.saveAsSet,
+            style: material.Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          if (widget.empty) ...[
+            Text(
+              txt.saveNeedsLine,
+              style: material.Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (over != null && !widget.empty) ...[
+            FilledButton.tonal(
+              onPressed: () => Navigator.pop(context, (over: true, name: over)),
+              child: Text(
+                txt.updateSet(over),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _field,
+                  autofocus: over == null,
+                  textInputAction: TextInputAction.done,
+                  decoration: InputDecoration(hintText: txt.nameSet),
+                  onSubmitted: (_) => _new(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              ListenableBuilder(
+                listenable: _field,
+                builder: (_, _) {
+                  final same = _same;
+                  return ConstrainedBox(
+                    // A long name gives way, not the field
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * 0.5,
+                    ),
+                    child: FilledButton(
+                      onPressed: widget.empty || _field.text.trim().isEmpty
+                          ? null
+                          : _new,
+                      child: Text(
+                        same == null ? txt.save : txt.updateSet(same),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// What a long press on a saved thing offers. A thing that cannot be renamed -
 /// a pinned stop wears the stop's own name - passes a null [onRename], and
 /// one that is let go of rather than deleted names that in [deleteLabel].
+/// One action needs no sheet to choose it: it goes straight to asking.
 Future<void> manage(
   BuildContext context, {
   Future<void> Function()? onRename,
@@ -136,33 +371,39 @@ Future<void> manage(
   String? deleteLabel,
   String? name,
 }) async {
-  final what = await showModalBottomSheet<String>(
-    context: context,
-    builder: (context) => SafeArea(
-      child: Wrap(
-        children: [
-          if (onRename != null)
-            ListTile(
-              leading: const Icon(Icons.drive_file_rename_outline),
-              title: Text(txt.rename),
-              onTap: () => Navigator.pop(context, 'rename'),
-            ),
-          ListTile(
-            leading: const Icon(Icons.delete_outline),
-            title: Text(deleteLabel ?? txt.delete),
-            onTap: () => Navigator.pop(context, 'delete'),
+  final what = onRename == null
+      ? 'delete'
+      : await showFloatingSheet<String>(
+          context,
+          (_) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.drive_file_rename_outline),
+                title: Text(txt.rename),
+                onTap: () => Navigator.pop(context, 'rename'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: Text(deleteLabel ?? txt.delete),
+                onTap: () => Navigator.pop(context, 'delete'),
+              ),
+            ],
           ),
-        ],
-      ),
-    ),
-  );
+        );
   if (what == 'rename') await onRename!();
   if (what == 'delete') {
     if (!context.mounted) return;
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(name ?? deleteLabel ?? txt.delete),
+        title: Text(
+          name == null
+              ? (deleteLabel ?? txt.delete)
+              : deleteLabel == null
+              ? txt.deleteNamed(name)
+              : name,
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -249,20 +490,20 @@ class _LayersSheetState extends State<LayersSheet> {
         mainAxisSize: MainAxisSize.min,
         children: [
           _Label(txt.layers),
-          SwitchListTile(
-            secondary: const Icon(Icons.polyline_outlined),
-            title: Text(txt.everyLine),
-            subtitle: Text(txt.everyLineHint),
+          SwitchRow(
+            leading: const Icon(Icons.polyline_outlined),
+            label: txt.everyLine,
+            why: txt.everyLineHint,
             value: _lines,
             onChanged: (on) {
               setState(() => _lines = on);
               widget.onLines(on);
             },
           ),
-          SwitchListTile(
-            secondary: const Icon(Icons.traffic_outlined),
-            title: Text(txt.traffic),
-            subtitle: Text(txt.trafficHint),
+          SwitchRow(
+            leading: const Icon(Icons.traffic_outlined),
+            label: txt.traffic,
+            why: txt.trafficHint,
             value: _traffic,
             onChanged: widget.privateMode
                 ? null
@@ -271,20 +512,20 @@ class _LayersSheetState extends State<LayersSheet> {
                     widget.onTraffic(on);
                   },
           ),
-          SwitchListTile(
-            secondary: const Icon(Icons.accessible),
-            title: Text(txt.lowFloorSetting),
-            subtitle: Text(txt.lowFloorHint),
+          SwitchRow(
+            leading: const Icon(Icons.accessible),
+            label: txt.lowFloorSetting,
+            why: txt.lowFloorHint,
             value: _lowFloor,
             onChanged: (on) {
               setState(() => _lowFloor = on);
               widget.onLowFloor(on);
             },
           ),
-          SwitchListTile(
-            secondary: const Icon(Icons.blur_on),
-            title: Text(txt.blur),
-            subtitle: Text(txt.blurHint),
+          SwitchRow(
+            leading: const Icon(Icons.blur_on),
+            label: txt.blur,
+            why: txt.blurHint,
             value: _blur,
             onChanged: (on) {
               setState(() => _blur = on);
@@ -318,9 +559,8 @@ class _LayersSheetState extends State<LayersSheet> {
 class AccountSheet extends StatefulWidget {
   const AccountSheet({
     super.key,
+    required this.api,
     required this.server,
-    required this.speed,
-    required this.hurry,
     required this.followAway,
     required this.onFollowAway,
     required this.routeRefresh,
@@ -338,20 +578,15 @@ class AccountSheet extends StatefulWidget {
     this.mapSize,
     this.mapBusy = false,
     this.onDownloadMap,
-    required this.onLanguage,
-    required this.onSpeed,
     required this.onServer,
     this.onPassword,
     required this.onOut,
   });
 
+  /// Where the language, the speeds and the journey switches are kept the
+  /// moment one is changed.
+  final Api api;
   final String server;
-
-  /// The usual walking speed, km/h.
-  final double speed;
-
-  /// The hurrying speed, km/h, null when hurrying is off.
-  final double? hurry;
   final bool followAway;
   final ValueChanged<bool> onFollowAway;
   final bool routeRefresh;
@@ -385,8 +620,7 @@ class AccountSheet extends StatefulWidget {
   final String? mapSize;
   final bool mapBusy;
   final VoidCallback? onDownloadMap;
-  final VoidCallback onLanguage;
-  final VoidCallback onSpeed;
+
   final VoidCallback onServer;
 
   /// Null where the service does not let a password be changed, which hides the row.
@@ -402,41 +636,143 @@ class _AccountSheetState extends State<AccountSheet> {
   late bool _routeRefresh = widget.routeRefresh;
   late bool _private = widget.privateMode;
   late bool? _gpsOnly = widget.gpsOnly;
+  late double _speed = widget.api.walkSpeed;
+  late double? _hurry = widget.api.hurrySpeed;
+  late bool _close = widget.api.closeOptions;
+  late bool _timetable = widget.api.useTimetable;
+
+  /// Hurrying starts a step above walking, or turning it on would change
+  /// nothing until it is raised by hand
+  void _hurryOn(bool on) => _keepHurry(on ? _hurryFrom : null);
+
+  double get _hurryFrom =>
+      _speed + 1 > hurryKmh.max ? hurryKmh.max : _speed + 1;
+
+  void _keepHurry(double? kmh) {
+    setState(() => _hurry = kmh);
+    unawaited(widget.api.setHurrySpeed(kmh));
+  }
 
   @override
   Widget build(BuildContext context) {
     final colours = material.Theme.of(context).colorScheme;
+    // No row has a leading icon, as on the web: some rows with one and some
+    // without made two columns of labels (A-18)
+    // The same groups in the same order as the web's settings (docs/clients.md,
+    // One product): who you are, the language, journeys, privacy, the server
+    // and account, then signing out below a rule, never the tap next to
+    // anything else
     return SafeArea(
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (widget.guest)
-              ListTile(
-                leading: const Icon(Icons.person_outline),
-                title: Text(txt.guest),
-                subtitle: Text(txt.guestHint),
-              ),
-            const Divider(height: 1),
+              ListTile(title: Text(txt.guest), subtitle: Text(txt.guestHint)),
             if (widget.guest)
+              ListTile(title: Text(txt.signIn), onTap: widget.onSignIn),
+            // Everything on the one page, as the web's: the language chosen
+            // in place, the speeds stepped and the switches flipped in their
+            // rows, no sheet over this one (2026-12-23, B34)
+            _Label(txt.language),
+            for (final l in Lang.values)
               ListTile(
-                leading: const Icon(Icons.login),
-                title: Text(txt.signIn),
-                onTap: widget.onSignIn,
-              )
-            else
-              ListTile(
-                leading: Icon(Icons.logout, color: colours.error),
-                title: Text(
-                  txt.signOut,
-                  style: TextStyle(color: colours.error),
-                ),
-                onTap: widget.onOut,
+                title: Text(l == Lang.uk ? 'Українська' : 'English'),
+                trailing: l == lang ? const Icon(Icons.check) : null,
+                selected: l == lang,
+                onTap: () {
+                  useLang(l);
+                  unawaited(widget.api.setLanguage(l.name));
+                  setState(() {});
+                },
               ),
-            SwitchListTile(
-              secondary: const Icon(Icons.privacy_tip_outlined),
-              title: Text(txt.privateMode),
-              subtitle: Text(txt.privateModeHint),
+            _Label(txt.settingsJourneys),
+            // Short labels, left, each with its control at the right end and
+            // its why behind an ⓘ, in the web's order
+            _SpeedRow(
+              label: HintedLabel(txt.walkSpeed, why: txt.walkSpeedHint),
+              stepper: SpeedStepper(
+                kmh: _speed,
+                onChanged: (v) {
+                  setState(() => _speed = v);
+                  unawaited(widget.api.setWalkSpeed(v));
+                },
+              ),
+            ),
+            // Its pace on its row, before the switch, not an unlabelled
+            // stepper under it; turning it on adds no row
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: HintedLabel(
+                      txt.hurrySpeed,
+                      why: txt.hurrySpeedHint,
+                      onTap: () => _hurryOn(_hurry == null),
+                    ),
+                  ),
+                  // Shown while off too, dimmed at the pace turning it on
+                  // sets: the label reads with it, and turning it on moves
+                  // nothing
+                  IgnorePointer(
+                    ignoring: _hurry == null,
+                    child: Opacity(
+                      opacity: _hurry == null ? 0.4 : 1,
+                      child: SpeedStepper(
+                        kmh: _hurry ?? _hurryFrom,
+                        max: hurryKmh.max,
+                        onChanged: _keepHurry,
+                      ),
+                    ),
+                  ),
+                  Switch(value: _hurry != null, onChanged: _hurryOn),
+                ],
+              ),
+            ),
+            SwitchRow(
+              label: txt.closeOptions,
+              why: txt.closeOptionsHint,
+              value: _close,
+              onChanged: (on) {
+                setState(() => _close = on);
+                unawaited(widget.api.setCloseOptions(on));
+              },
+            ),
+            SwitchRow(
+              label: txt.useTimetable,
+              why: txt.useTimetableHint,
+              value: _timetable,
+              onChanged: (on) {
+                setState(() => _timetable = on);
+                unawaited(widget.api.setUseTimetable(on));
+              },
+            ),
+            // In private mode nothing is searched again on its own: the fix
+            // would leave the device with the search.
+            if (!widget.privateMode)
+              SwitchRow(
+                label: txt.journeyRefresh,
+                why: txt.journeyRefreshHint,
+                value: _routeRefresh,
+                onChanged: (on) {
+                  setState(() => _routeRefresh = on);
+                  widget.onRouteRefresh(on);
+                },
+              ),
+            SwitchRow(
+              label: txt.followAway,
+              why: txt.followAwayHint,
+              value: _followAway,
+              onChanged: (on) {
+                setState(() => _followAway = on);
+                widget.onFollowAway(on);
+              },
+            ),
+            _Label(txt.settingsPrivacy),
+            SwitchRow(
+              label: txt.privateMode,
+              subtitle: txt.privateModeHint,
               value: _private,
               onChanged: (on) {
                 setState(() => _private = on);
@@ -448,14 +784,12 @@ class _AccountSheetState extends State<AccountSheet> {
             if (widget.privateMode)
               widget.mapReady
                   ? ListTile(
-                      leading: const Icon(Icons.map_outlined),
                       title: Text(txt.mapDownloaded),
                       subtitle: widget.mapSize == null
                           ? null
                           : Text(txt.mapOnDevice(widget.mapSize!)),
                     )
                   : ListTile(
-                      leading: const Icon(Icons.download_outlined),
                       title: Text(
                         widget.mapBusy
                             ? txt.downloadingMap
@@ -480,10 +814,9 @@ class _AccountSheetState extends State<AccountSheet> {
             if (widget.privateMode &&
                 widget.gpsOnly != null &&
                 widget.onGpsOnly != null)
-              SwitchListTile(
-                secondary: const Icon(Icons.satellite_alt_outlined),
-                title: Text(txt.gpsOnly),
-                subtitle: Text(txt.gpsOnlyHint),
+              SwitchRow(
+                label: txt.gpsOnly,
+                why: txt.gpsOnlyHint,
                 value: _gpsOnly ?? false,
                 onChanged: (on) {
                   setState(() => _gpsOnly = on);
@@ -492,51 +825,9 @@ class _AccountSheetState extends State<AccountSheet> {
               ),
             // Nothing to report in private mode: the searches that a report
             // would send never leave the device.
-            if (widget.privateMode)
-              ListTile(
-                leading: const Icon(Icons.report_outlined),
-                title: Text(txt.privateNoReports),
-              ),
-            _Label(txt.settings),
-            ListTile(
-              leading: const Icon(Icons.translate),
-              title: Text(txt.language),
-              trailing: Text(lang == Lang.uk ? 'Українська' : 'English'),
-              onTap: widget.onLanguage,
-            ),
-            ListTile(
-              leading: const Icon(Icons.directions_walk),
-              title: Text(txt.paces),
-              subtitle: Text(txt.pacesNow(widget.speed, widget.hurry)),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: widget.onSpeed,
-            ),
-            SwitchListTile(
-              secondary: const Icon(Icons.notifications_outlined),
-              title: Text(txt.followAway),
-              subtitle: Text(txt.followAwayHint),
-              value: _followAway,
-              onChanged: (on) {
-                setState(() => _followAway = on);
-                widget.onFollowAway(on);
-              },
-            ),
-            // In private mode nothing is searched again on its own: the fix
-            // would leave the device with the search.
-            if (!widget.privateMode)
-              SwitchListTile(
-                secondary: const Icon(Icons.autorenew),
-                title: Text(txt.journeyRefresh),
-                subtitle: Text(txt.journeyRefreshHint),
-                value: _routeRefresh,
-                onChanged: (on) {
-                  setState(() => _routeRefresh = on);
-                  widget.onRouteRefresh(on);
-                },
-              ),
+            if (widget.privateMode) ListTile(title: Text(txt.privateNoReports)),
             if (!widget.offlineReady)
               ListTile(
-                leading: const Icon(Icons.download_outlined),
                 title: Text(txt.downloadCity),
                 subtitle: Text(
                   widget.citySize == null
@@ -545,18 +836,24 @@ class _AccountSheetState extends State<AccountSheet> {
                 ),
                 onTap: widget.onDownloadCity,
               ),
+            _Label(txt.settingsServer),
             ListTile(
-              leading: const Icon(Icons.dns_outlined),
               title: Text(txt.server),
               subtitle: Text(widget.server),
               onTap: widget.onServer,
             ),
             if (widget.onPassword case final onPassword?)
+              ListTile(title: Text(txt.changePassword), onTap: onPassword),
+            if (!widget.guest) ...[
+              const Divider(height: 25),
               ListTile(
-                leading: const Icon(Icons.password),
-                title: Text(txt.changePassword),
-                onTap: onPassword,
+                title: Text(
+                  txt.signOut,
+                  style: TextStyle(color: colours.error),
+                ),
+                onTap: widget.onOut,
               ),
+            ],
           ],
         ),
       ),
@@ -579,26 +876,20 @@ class _Label extends StatelessWidget {
   );
 }
 
-class LanguageSheet extends StatelessWidget {
-  const LanguageSheet({super.key, required this.api});
+/// A label at the left and a speed's stepper at the right end
+class _SpeedRow extends StatelessWidget {
+  const _SpeedRow({required this.label, required this.stepper});
 
-  final Api api;
+  final Widget label;
+  final Widget stepper;
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 16, right: 8),
+    child: Row(
       children: [
-        for (final l in Lang.values)
-          ListTile(
-            onTap: () {
-              useLang(l);
-              Navigator.pop(context);
-              unawaited(api.setLanguage(l.name));
-            },
-            title: Text(l == Lang.uk ? 'Українська' : 'English'),
-            trailing: l == lang ? const Icon(Icons.check) : null,
-          ),
+        Expanded(child: label),
+        stepper,
       ],
     ),
   );

@@ -66,6 +66,28 @@ void main() {
       expect([for (final r in rows) r.next?.t], [80, null]);
     });
 
+    test(
+      'skips a row that ends its trip, and marks a stop of only such rows',
+      () {
+        final rows = lineRows(
+          [0, 1],
+          {
+            0: [
+              const Arrival(route: 2, veh: 7, t: 100, ends: true),
+              _at(2, 7, 400, planned: true),
+            ],
+            1: [const Arrival(route: 2, veh: 4, t: 200, ends: true)],
+          },
+          2,
+        );
+
+        expect([for (final r in rows) r.next?.t], [400, null]);
+        expect([for (final r in rows) r.ends], [false, true]);
+        // the vehicle still heads for the last stop, so it is marked there
+        expect(rows[1].vehs, [4]);
+      },
+    );
+
     test('puts a vehicle at the stop it reaches soonest', () {
       final rows = lineRows(
         [0, 1, 2],
@@ -155,6 +177,19 @@ void main() {
 
     test('says nothing of a day without departures', () {
       expect(lineHours(const [], 0), isNull);
+    });
+
+    test('marks a last departure past midnight as on the next day', () {
+      int at(int day, int hour) =>
+          DateTime(2026, 12, day, hour).millisecondsSinceEpoch ~/ 1000;
+      expect(
+        lastNextDay((first: at(23, 10), last: at(24, 4), every: null)),
+        isTrue,
+      );
+      expect(
+        lastNextDay((first: at(23, 6), last: at(23, 23), every: null)),
+        isFalse,
+      );
     });
   });
 }

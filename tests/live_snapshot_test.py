@@ -30,7 +30,7 @@ def _state(n_stops=3, n_veh=2, first=EPOCH + 60):
     for i in range(n_veh):
         veh[i] = (7 + i, 0, 49.84, 24.0 + i * 0.001, 90.0,
                   state.MOVING | state.LOW_FLOOR)
-    rows = [(s % n_stops, 0, int(veh[s % n_veh]["id"]), first + s * 60, s % 2)
+    rows = [(s % n_stops, 0, int(veh[s % n_veh]["id"]), first + s * 60, s % 2, 0)
             for s in range(n_stops * 2)]
     eta = np.array(rows, dtype=state.ETA)
     eta = eta[np.lexsort((eta["t"], eta["stop"]))]
@@ -56,8 +56,8 @@ def test_the_flags_match_the_socket_rows():
     veh[0] = (1, 0, 49.84, 24.0, 0.0, state.MOVING)
     veh[1] = (2, 0, 49.84, 24.0, 0.0, state.LOW_FLOOR | state.STALE)
     veh[2] = (3, 0, 49.84, 24.0, 0.0, state.STUCK)
-    eta = np.array([(0, 0, 1, EPOCH + 10, 0), (0, 0, 2, EPOCH + 20, 1),
-                    (0, 0, 3, EPOCH + 30, 0)], dtype=state.ETA)
+    eta = np.array([(0, 0, 1, EPOCH + 10, 0, 0), (0, 0, 2, EPOCH + 20, 1, 0),
+                    (0, 0, 3, EPOCH + 30, 0, 0)], dtype=state.ETA)
     arr = state.Arrivals(EPOCH, eta, np.array([0, 3], "i8"))
     _, _, _, stops = snapshot.decode(
         snapshot.encode(EPOCH, TAG, state.Positions(EPOCH, veh), arr))
@@ -65,10 +65,22 @@ def test_the_flags_match_the_socket_rows():
     assert stops[0][1]["flags"].tolist() == [0, 1 | 2 | 8, 4]
 
 
+def test_the_ends_bit_round_trips_beside_the_others():
+    pos, _ = _state()
+    eta = np.array([(0, 0, 7, EPOCH + 10, 0, 1), (0, 0, 7, EPOCH + 20, 1, 0),
+                    (0, 0, 8, EPOCH + 30, 1, 1)], dtype=state.ETA)
+    arr = state.Arrivals(EPOCH, eta, np.array([0, 3], "i8"))
+    _, _, _, stops = snapshot.decode(snapshot.encode(EPOCH, TAG, pos, arr))
+
+    flags = stops[0][1]["flags"]
+    assert flags.tolist() == [snapshot.ENDS | 2, 1 | 2, snapshot.ENDS | 1 | 2]
+    assert snapshot.ENDS == 16
+
+
 def test_the_horizon_and_per_stop_trim():
     pos, _ = _state()
-    rows = [(0, 0, 7, EPOCH + i * 60, 0) for i in range(6)]
-    rows.append((1, 0, 7, EPOCH + int(snapshot.HORIZON_S) + 60, 0))
+    rows = [(0, 0, 7, EPOCH + i * 60, 0, 0) for i in range(6)]
+    rows.append((1, 0, 7, EPOCH + int(snapshot.HORIZON_S) + 60, 0, 0))
     eta = np.array(rows, dtype=state.ETA)
     arr = state.Arrivals(EPOCH, eta, np.array([0, 6, 7], "i8"))
     _, _, _, stops = snapshot.decode(
@@ -76,6 +88,19 @@ def test_the_horizon_and_per_stop_trim():
 
     assert [s for s, _ in stops] == [0]
     assert stops[0][1]["t"].tolist() == [0, 60, 120, 180]
+
+
+def test_rows_that_end_a_trip_crowd_no_departure_out():
+    pos, _ = _state()
+    rows = [(0, 0, 7, EPOCH + i * 60, 0, 1) for i in range(5)]
+    rows.append((0, 0, 7, EPOCH + 600, 1, 0))
+    eta = np.array(rows, dtype=state.ETA)
+    arr = state.Arrivals(EPOCH, eta, np.array([0, 6], "i8"))
+    _, _, _, stops = snapshot.decode(
+        snapshot.encode(EPOCH, TAG, pos, arr, per_stop=4))
+
+    assert stops[0][1]["t"].tolist() == [0, 60, 120, 180, 600]
+    assert (stops[0][1]["flags"] & snapshot.ENDS).tolist() == [16] * 4 + [0]
 
 
 def test_the_same_state_encodes_to_the_same_bytes():
@@ -90,7 +115,7 @@ def test_a_full_size_city_fits_the_budget():
     for i in range(VEHICLES):
         veh[i] = (i, i % 8, 49.84, 23.9 + i * 0.0005, float(i % 360),
                   state.MOVING)
-    rows = [(s, 0, (s * PER_STOP + k) % VEHICLES, EPOCH + 60 * (k + 1), 0)
+    rows = [(s, 0, (s * PER_STOP + k) % VEHICLES, EPOCH + 60 * (k + 1), 0, 0)
             for s in range(STOPS) for k in range(PER_STOP)]
     eta = np.array(rows, dtype=state.ETA)
     start = np.searchsorted(eta["stop"], np.arange(STOPS + 1))
@@ -250,7 +275,7 @@ def test_the_clients_shared_snapshot_fixture():
     veh["flags"] = vehicles["flags"]
     eta = np.array([
         (stop, r["route"], r["veh"], epoch + int(r["t"]),
-         r["flags"] & snapshot.PLANNED)
+         r["flags"] & snapshot.PLANNED, bool(r["flags"] & snapshot.ENDS))
         for stop, arrivals in stops for r in arrivals
     ], dtype=state.ETA)
     eta = eta[np.lexsort((eta["t"], eta["stop"]))]

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { pointLabel, stopTitle } from "./catalog";
+import { placeLabel, pointLabel, stopNameAt, stopTitle } from "./catalog";
 import { t } from "./i18n";
 
 const titled = (name: string, code: string) =>
@@ -35,5 +35,21 @@ describe("pointLabel", () => {
 
   test("calls a point no stop is near a point on the map", () => {
     expect(pointLabel(CATALOG, { lat: 49.836, lon: 24.03 })).toBe(t.pointOnMap);
+  });
+});
+
+describe("placeLabel", () => {
+  const stop = (name: string, lat: number, lon: number) => ({ id: name, name, code: "", lat, lon, routes: [] });
+  const CATALOG = { routes: [], stops: [stop("Ринок (100)", 49.842, 24.03)] };
+
+  test("names a point far from a stop by how far the nearest is, as the app does (A-11)", () => {
+    expect(placeLabel(CATALOG, { lat: 49.836, lon: 24.03 })).toBe(t.awayFrom(t.away(667), "Ринок"));
+    expect(placeLabel(CATALOG, { lat: 49.8431, lon: 24.03 })).toBe(t.nearStop("Ринок"));
+    expect(placeLabel(CATALOG, { lat: 49.7, lon: 24.03 })).toBe(t.pointOnMap);
+  });
+
+  test("proposes a stop's name only for a point at it (A-7)", () => {
+    expect(stopNameAt(CATALOG, { lat: 49.842, lon: 24.03 })).toBe("Ринок");
+    expect(stopNameAt(CATALOG, { lat: 49.8431, lon: 24.03 })).toBe("");
   });
 });

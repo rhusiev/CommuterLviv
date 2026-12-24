@@ -23,7 +23,7 @@ BETWEEN = city._point(city.GAP_M - 100.0)
 def _arrivals(cat, runs):
     """The boards at NOW with each vehicle of `runs` calling at
     `(stop number, seconds after NOW)` in turn."""
-    rows = [(cat.stop_i[f"s{stop}"], cat.route_i[city.ROUTE], veh, NOW + after, 0)
+    rows = [(cat.stop_i[f"s{stop}"], cat.route_i[city.ROUTE], veh, NOW + after, 0, 0)
             for veh, calls in runs.items() for stop, after in calls]
     eta = np.sort(np.array(rows, ETA), order="stop")
     start = np.searchsorted(eta["stop"], np.arange(len(cat.stops) + 1))

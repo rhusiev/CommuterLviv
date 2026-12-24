@@ -23,12 +23,13 @@ class JourneyTag {
 
 /// Timestamps only, one pill per stop; durations stay in the planner's list.
 /// A third and further time on one spot gets a pill of its own there. [legs]
-/// are the ones drawn, each with a path.
-List<JourneyTag> journeyTags(List<Leg> legs) {
+/// are the ones drawn, each with a path. With [walking], the first is a walk
+/// under way: it starts where I am, which has no time to tell.
+List<JourneyTag> journeyTags(List<Leg> legs, {bool walking = false}) {
   final groups = <_Group>[];
-  for (final leg in legs) {
+  for (final (i, leg) in legs.indexed) {
     if (leg.walking && leg.arr - leg.dep < shortWalkS) continue;
-    _at(groups, leg.pts.first).on.add(leg.dep);
+    if (!walking || i > 0) _at(groups, leg.pts.first).on.add(leg.dep);
     _at(groups, leg.pts.last).off.add(leg.arr);
   }
   return [

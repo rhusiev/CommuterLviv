@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Banner } from "./components/Banner";
 import { MapCanvas } from "./components/MapCanvas";
 import { LineView, LinesBrowse } from "./components/LinesPanel";
 import { SignIn } from "./components/SignIn";
 import { FollowCard } from "./components/FollowCard";
-import { JourneyPanel } from "./components/JourneyPanel";
+import { JourneyPanel, type Origin, type Point } from "./components/JourneyPanel";
+import { Toast } from "./components/Toast";
+import { Kept } from "./components/Kept";
 import { StopCard } from "./components/StopCard";
 import { HoldMenu, type Held } from "./components/HoldMenu";
 import { Confirm } from "./components/Confirm";
@@ -13,6 +15,7 @@ import { AccountSettings } from "./components/AccountSettings";
 import { MinePanel, type MineSection } from "./components/MinePanel";
 import { LayersPanel } from "./components/LayersPanel";
 import { Menu } from "./components/Menu";
+import { TabBar } from "./components/TabBar";
 import { StopSearch } from "./components/StopSearch";
 import { VehicleCard } from "./components/VehicleCard";
 import { ApiError, accountsRequired, api, cachedCatalog, catalog as fetchCatalog, catalogTag } from "./lib/api";
@@ -20,22 +23,25 @@ import { searchMode } from "./lib/mode";
 import { ensureLocalPlanner } from "./lib/offline";
 import { serverPlanner, type Planner } from "./lib/planner";
 import type { LocalPlanner } from "./lib/plan/local";
-import { pointLabel, useIndex, usePositions } from "./lib/catalog";
+import { placeLabel, stopName, stopNameAt, useIndex, usePositions } from "./lib/catalog";
 import { replaces, samePlace, saved, type Shown } from "./lib/places";
 import { loadFlag, loadTheme, saveFlag, saveTheme, type Theme } from "./lib/theme";
 import { RAMP, useTraffic } from "./lib/traffic";
 import { directions, loadRecent, opened as openedLately, saveRecent } from "./lib/lines";
-import { readUrl, TABS, writeUrl, type UrlState } from "./lib/url";
+import { readUrl, writeUrl, type UrlState } from "./lib/url";
 import { heldFollowed, holdFollowed, type Followed } from "./lib/followed";
-import { clock } from "./lib/eta";
+import { clock, nowS } from "./lib/eta";
+import { followLaterTitle } from "./lib/leave";
 import { useFollow } from "./lib/useFollow";
 import { takeRenewed, useLive } from "./lib/useLive";
 import { useMapLayers } from "./lib/useMapLayers";
 import { usePlanner } from "./lib/usePlanner";
 import { useSession } from "./lib/useSession";
-import { betterPlan, liveRows, samePlan, underWay } from "./lib/legs";
+import { betterPlan, liveJourney, liveRows, samePlan, underWay } from "./lib/legs";
 import { heldRefresh, REFRESH_EVERY_S } from "./lib/refresh";
 import { sameStage } from "./lib/follow";
+import { useTyping } from "./lib/screen";
+import { useBackCloses } from "./lib/back";
 import { heldHurry, heldSpeed } from "./lib/walking";
 import { heldTimetable } from "./lib/prefer";
 import type { Catalog, Journey, Me, Place } from "./lib/types";
@@ -82,13 +88,6 @@ function carryOldPins(cat: Catalog, who: Me): string[] {
     return [];
   }
 }
-
-const TAB_NAMES: Record<UrlState["tab"], string> = {
-  map: t.map,
-  lines: t.lines,
-  plan: t.plan,
-  mine: t.mine,
-};
 
 export function App() {
   // Read once, at mount: from here on the address bar follows this component
@@ -164,6 +163,9 @@ export function App() {
   const [followed, setFollowed] = useState<Followed | null>(null);
   /** A journey starting hours out, held until the rider confirms starting now */
   const [pendingLater, setPendingLater] = useState<Followed | null>(null);
+  /** The journey just ended on the way, held for the toast's Undo */
+  const [ended, setEnded] = useState<Followed | null>(null);
+  const endedGone = useCallback(() => setEnded(null), []);
   const following = followed?.journey ?? null;
   const [folded, setFolded] = useState(false);
   /** The planner's or the lines' panel, whichever tab has it open over the map */
@@ -181,6 +183,11 @@ export function App() {
   useEffect(() => {
     document.documentElement.classList.toggle("no-blur", noBlur);
   }, [noBlur]);
+  // The tab, history entry and screen-reader page name say where you are
+  useEffect(() => {
+    const name = { map: t.map, lines: t.lines, plan: t.plan, mine: t.mine }[tab];
+    document.title = `CommuterLviv - ${name}`;
+  }, [tab]);
   const [layersOpen, setLayersOpen] = useState(false);
   const [lineFolded, setLineFolded] = useState(false);
 
@@ -189,6 +196,8 @@ export function App() {
     // A notice belonged to the screen that raised it: it must not follow
     // the rider onto the next tab and cover its controls
     setNotice(null);
+    // Listed once: the search of the map opens afresh when it is back
+    if (next !== "map") setAround(null);
     if (next !== "plan") planner.leave();
   };
 
@@ -298,12 +307,20 @@ export function App() {
   // against the one followed
   const planned = lineOpen || tab !== "plan" ? null : journey;
   const drawn = lineOpen ? null : (planned ?? following);
+  /** The options the planner found, which the map frames, with both ends,
+   *  until one is picked: a search answered with its start off the map
+   *  left the rider to find it */
+  const [found, setFound] = useState<Journey[] | null>(null);
+  const overview = useMemo(
+    () => (found && found.length > 0 ? allOf(found, planner.from, planner.to) : null),
+    [found, planner.from, planner.to],
+  );
 
   const { geo, indexes, lines, fit, stops, faint } = useMapLayers({
     cat,
     route: lineOpen ? route : null,
     drawn,
-    framed: planned,
+    framed: planned ?? (lineOpen || tab !== "plan" ? null : overview),
     chosen,
     allLines,
     onError: failed,
@@ -342,6 +359,7 @@ export function App() {
     cat ?? undefined,
     // where a journey followed before the page loaded had got to
     followed?.stage,
+    followed?.speed,
   );
 
   /** The state the refresh reads when its timer fires, never a stale closure */
@@ -385,11 +403,11 @@ export function App() {
         aboard ?? [here.lat, here.lon],
         [followed.to.lat, followed.to.lon],
         null,
-        heldSpeed(),
+        followed.speed ?? heldSpeed(),
         heldHurry(),
         [],
         false,
-        heldTimetable(),
+        followed.timetable ?? heldTimetable(),
       );
       if (latest.current.followed !== followed) return;
       const nowProgress = latest.current.progress;
@@ -400,7 +418,7 @@ export function App() {
       if (broken && !stillBroken) return;
       const next = betterPlan(arrive, got.options, broken);
       if (next === null || samePlan(next, followed.journey)) return;
-      const held = { journey: next, to: followed.to, tag: followed.tag };
+      const held = { ...followed, journey: next, stage: undefined };
       holdFollowed(held);
       setFollowed(held);
       setUpdatedAt(Date.now());
@@ -428,14 +446,47 @@ export function App() {
     askedMissed.current = { journey: following, leg: missedLeg };
     void refreshRoute();
   }, [following, missedLeg, here, progress, refreshRoute]);
-  // What is left of the journey, a walk under way drawn from where I am
+  // What is left of the journey, a walk under way drawn from where I am. Its
+  // times are the live ones the follow steps list, from the same arrivals:
+  // the map's pills must not tell a different ride time than the card
   const onMap = useMemo(
     () =>
       drawn !== null && drawn === following && here && progress !== null && progress !== "denied"
-        ? underWay(drawn, progress, here)
+        ? underWay(
+            liveJourney(drawn, {
+              now: nowS(),
+              stage: progress.stage,
+              left: progress.left,
+              arrivals: live.arrivals,
+            }),
+            progress,
+            here,
+          )
         : drawn,
-    [drawn, following, here, progress],
+    [drawn, following, here, progress, live.arrivals],
   );
+
+  /** The journey followed with its times made live, as the follow card reads
+   *  them: its option in the planner says the same wait */
+  const followingLive = useMemo(
+    () =>
+      following !== null && progress !== null && progress !== "denied"
+        ? liveJourney(following, {
+            now: nowS(),
+            stage: progress.stage,
+            left: progress.left,
+            arrivals: live.arrivals,
+          })
+        : following,
+    [following, progress, live.arrivals],
+  );
+
+  const walking =
+    onMap !== drawn &&
+    progress !== null &&
+    progress !== "denied" &&
+    progress.stage.kind === "walk" &&
+    !progress.astray;
 
   const follow = (next: Followed | null) => {
     holdFollowed(next);
@@ -474,15 +525,42 @@ export function App() {
     if (!cat) return;
     session.savePins(next.map((i) => cat.stops[i]!.id));
   };
-  /** A search row's star pins and unpins its stop, as the stop card's pin does */
-  const togglePinStop = (i: number) =>
-    setPinned(pins.includes(i) ? pins.filter((x) => x !== i) : [...pins, i]);
+  /** What was pinned or saved last, said in a toast with its undo until
+   *  that goes */
+  const [told, setTold] = useState<{ text: string; undo?: () => void } | null>(null);
+  const toastGone = useCallback(() => setTold(null), []);
+  /** A search row's pin pins and unpins its stop, as the stop card's pin
+   *  does; a pin says where the stop went, unless the Mine tab shows it */
+  const togglePinStop = (i: number) => {
+    const on = !pins.includes(i);
+    const next = on ? [...pins, i] : pins.filter((x) => x !== i);
+    setPinned(next);
+    if (!on || !cat) return setTold(null);
+    const name = stopName(cat, i);
+    setTold({
+      text: tab === "mine" ? t.pinnedStop(name) : t.pinnedIn(name),
+      undo: () => setPinned(next.filter((x) => x !== i)),
+    });
+  };
+
+  /** Keeps `next` as the places and says so, with an undo back to the list
+   *  before */
+  const keepPlace = (name: string, next: Place[]) => {
+    const was = places;
+    keepPlaces(next);
+    // Saved again where it stands changes nothing, and says nothing
+    if (next.length === was.length && next.every((p, i) => p.name === was[i]!.name && samePlace(p, was[i]!))) return;
+    setTold({
+      text: tab === "mine" ? t.savedPlace(name) : t.savedPlaceIn(name),
+      undo: () => keepPlaces(was),
+    });
+  };
 
   // A place saved under a name in use replaces that one, so it is asked first
   // where the name was not typed into a field that says so
   const savePlace = (name: string, lat: number, lon: number) => {
     if (replaces(places, name, { lat, lon })) setReplacing({ name, lat, lon });
-    else keepPlaces(saved(places, name, lat, lon));
+    else keepPlace(name, saved(places, name, lat, lon));
   };
 
   const showPlace = (at: Shown) => {
@@ -528,8 +606,29 @@ export function App() {
   };
 
   const { load } = session;
-  // The private header takes two rows on a phone, so panels start below it
-  const panelTop = priv ? "top-31 lg:top-19" : "top-19";
+  const typing = useTyping();
+
+  // A stop's, a vehicle's or a place's card: Back closes it, and so does
+  // Escape on a wider page, as every other floating panel closes
+  const card = tab === "map" && (stop !== null || veh !== null || place !== null);
+  const closeCard = () => {
+    setStop(null);
+    setVeh(null);
+    setPlace(null);
+  };
+  useBackCloses(card, closeCard);
+  const onEscape = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    // A field, menu or dialog of its own takes Escape first
+    if (document.activeElement?.closest("input, textarea, [role=dialog], [role=menu]")) return;
+    closeCard();
+  });
+  useEffect(() => {
+    if (!card) return;
+    const key = (e: KeyboardEvent) => onEscape(e);
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [card]);
 
   if (code !== null && !me)
     return <SignIn code={code} onIn={() => void load()} />;
@@ -571,19 +670,27 @@ export function App() {
       />
     );
 
-  // A panel grows with what it holds down to the tab bar, rather than standing
-  // full height around one line. The private header adds a phone row.
-  const tall = priv
-    ? "max-h-[calc(100%-12.75rem)] lg:max-h-[calc(100%-9.75rem)]"
-    : "max-h-[calc(100%-9.75rem)]";
-  // On a phone the other tabs' panels span the width, so the map's corner
-  // controls would only show blurred through them
-  const mapOnly = tab === "map" ? "" : "max-sm:hidden";
+  // Every tab's panel stands in one place, as tall as what it holds: at the top
+  // left of a wide page, and at the foot of a phone's, over the tab bar - which
+  // steps aside while the keyboard is up
+  const panelBox = `panel absolute inset-x-3 z-20 flex flex-col p-3 ${
+    typing ? "bottom-3 max-h-[calc(100%-4.75rem)]" : "bottom-20 max-h-[calc(100%-9rem)]"
+  } sm:right-auto sm:bottom-auto sm:top-3 sm:left-3 sm:max-h-[calc(100%-5.25rem)] sm:w-96`;
+  // An open panel spans a phone's width, so the map's own controls would only
+  // show blurred through it; folded to a strip, it leaves them the map
+  const covered =
+    tab === "lines"
+      ? route === null || !lineFolded
+      : tab === "plan"
+        ? !folded && planner.picking === null
+        : tab === "mine";
+  const mapOnly = covered ? "max-sm:hidden" : "";
+  const cardOpen = stop !== null || veh !== null || place !== null || following !== null;
 
   return (
     // Everything floats over the map, so `pointer-events-none` on the strips
     // that only position things keeps the gaps between them draggable map
-    <div className={`relative h-dvh overflow-hidden bg-plate text-slate-100 ${tab === "plan" ? "plan-open" : ""}`}>
+    <div className="relative h-dvh overflow-hidden bg-plate text-slate-100">
       {/* Mounted whatever the tab is: remounting the map re-downloads the style */}
       <MapCanvas
         catalog={cat}
@@ -594,6 +701,7 @@ export function App() {
         onUntrack={() => setTracked(null)}
         stops={stops}
         faint={faint}
+        stopsAlways={lineOpen}
         selected={stop}
         onPickStop={(i) => {
           setStop(i);
@@ -611,12 +719,14 @@ export function App() {
         picking={planner.picking !== null}
         onPickPoint={planner.pickAt}
         onHoldPoint={setHeld}
+        onRefused={() => setNotice(t.noFix.refused)}
         marks={
           place && tab === "map"
             ? [...planner.marks, { lat: place.lat, lon: place.lon, label: PLACE_MARK }]
             : planner.marks
         }
         journey={onMap}
+        walking={walking}
         locate={following !== null}
         pinned={pins}
         places={places}
@@ -625,21 +735,62 @@ export function App() {
         directed={lineOpen ? route : null}
         traffic={traffic}
         theme={theme}
-        covered={tab !== "map" && !lineOpen}
-        privateMode={priv}
+        covered={covered}
+        layersOpen={layersOpen}
+        layers={
+          <Menu
+            icon="layers"
+            label={t.layers}
+            open={layersOpen}
+            lit={allLines || jams}
+            onToggle={setLayersOpen}
+          >
+            <LayersPanel
+              lines={allLines}
+              onLines={(on) => {
+                setAllLines(on);
+                saveFlag(LINES_KEY, on);
+              }}
+              traffic={jams}
+              onTraffic={(on) => {
+                setJams(on);
+                saveFlag(TRAFFIC_KEY, on);
+              }}
+              theme={theme}
+              onTheme={(next) => {
+                setTheme(next);
+                saveTheme(next);
+              }}
+              lowFloor={lowFloor}
+              onLowFloor={(on) => {
+                setLowFloor(on);
+                saveFlag(LOW_FLOOR_KEY, on);
+              }}
+              blur={!noBlur}
+              onBlur={(on) => {
+                setNoBlur(!on);
+                saveFlag(NO_BLUR_KEY, !on);
+              }}
+              priv={priv}
+            />
+          </Menu>
+        }
       />
       {held && (
         <HoldMenu
           at={held}
-          label={pointLabel(cat, held)}
+          label={placeLabel(cat, held)}
+          was={stopNameAt(cat, held)}
           isTaken={(name) => replaces(places, name, held)}
           onSave={(name) => {
-            keepPlaces(saved(places, name, held.lat, held.lon));
+            // Said in a toast with Undo, as a save from anywhere else is
+            keepPlace(name, saved(places, name, held.lat, held.lon));
             setHeld(null);
           }}
           onTo={() => planAt("to", held)}
           onFrom={() => planAt("from", held)}
           onNear={() => {
+            openTab("map");
             setAround({ lat: held.lat, lon: held.lon });
             setHeld(null);
           }}
@@ -648,7 +799,7 @@ export function App() {
       )}
       {pendingLater && (
         <Confirm
-          text={`${t.followLaterTitle}. ${t.followLaterBody}`}
+          text={`${followLaterTitle(pendingLater.journey.dep, new Date())}. ${t.followLaterBody}`}
           action={t.follow}
           onConfirm={() => {
             follow(pendingLater);
@@ -663,24 +814,19 @@ export function App() {
           text={t.placeTaken}
           action={t.replace}
           onConfirm={() => {
-            keepPlaces(saved(places, replacing.name, replacing.lat, replacing.lon));
+            keepPlace(replacing.name, saved(places, replacing.name, replacing.lat, replacing.lon));
             setReplacing(null);
           }}
           onCancel={() => setReplacing(null)}
         />
       )}
 
-      <header
-        className={`pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-wrap items-start gap-2 p-3`}
-      >
-        <span className="basis-full text-sm font-medium text-slate-200 sm:basis-auto">
-          {t.appName}
-        </span>
+      {/* Only over the map: the other tabs search their own lists. On a phone it
+          stands at the foot, where a card open takes its place */}
+      {tab === "map" && (
         <div
-          className={`pointer-events-auto min-w-0 ${
-            priv
-              ? "basis-full lg:basis-0 lg:flex-1 lg:max-w-sm"
-              : "flex-1 sm:max-w-sm"
+          className={`absolute inset-x-3 bottom-20 z-30 sm:right-auto sm:bottom-auto sm:top-3 sm:left-3 sm:w-96 ${
+            cardOpen ? "max-sm:hidden" : ""
           }`}
         >
           <StopSearch
@@ -694,19 +840,24 @@ export function App() {
             around={around}
           />
         </div>
+      )}
+
+      {/* No name over the map: the tab title says it, and nothing but the
+          map's own controls sits on the map */}
+      <header className="pointer-events-none absolute top-3 right-3 z-30 flex flex-wrap items-center justify-end gap-2 sm:max-w-[calc(100%-26.25rem)]">
         {priv && (
-          <span className="bar pointer-events-auto flex h-10 items-center px-3.5 text-xs text-accent">
-            <span className="sm:hidden">{t.privateShort}</span>
-            <span className="max-sm:hidden">{t.privateChip}</span>
+          <span className="bar pointer-events-auto flex h-11 items-center px-3.5 text-xs text-accent">
+            <span className="lg:hidden">{t.privateShort}</span>
+            <span className="max-lg:hidden">{t.privateChip}</span>
           </span>
         )}
         {priv && arrivalsAt > 0 && (
-          <span className="pointer-events-auto flex h-10 items-center text-xs text-slate-400">
+          <span className="pointer-events-auto flex h-11 items-center text-xs text-slate-400">
             {t.liveAsOf(clock(arrivalsAt))}
           </span>
         )}
         <span
-          className="bar pointer-events-auto ml-auto flex h-11 items-center gap-2 px-3.5 text-xs text-slate-400"
+          className="bar pointer-events-auto flex h-11 items-center gap-2 px-3.5 text-xs text-slate-400"
           title={`${t.connection[connection]} - ${t.vehicles(count)}`}
         >
           {/* Neutral at zero: a green dot over "0 vehicles" reads as healthy service */}
@@ -719,47 +870,22 @@ export function App() {
         </span>
       </header>
 
-      <div className={`layersfab absolute right-3 top-31 z-20 ${mapOnly}`}>
-        <Menu
-          icon="layers"
-          label={t.layers}
-          open={layersOpen}
-          lit={allLines || jams}
-          onToggle={setLayersOpen}
-        >
-          <LayersPanel
-            lines={allLines}
-            onLines={(on) => {
-              setAllLines(on);
-              saveFlag(LINES_KEY, on);
-            }}
-            traffic={jams}
-            onTraffic={(on) => {
-              setJams(on);
-              saveFlag(TRAFFIC_KEY, on);
-            }}
-            theme={theme}
-            onTheme={(next) => {
-              setTheme(next);
-              saveTheme(next);
-            }}
-            lowFloor={lowFloor}
-            onLowFloor={(on) => {
-              setLowFloor(on);
-              saveFlag(LOW_FLOOR_KEY, on);
-            }}
-            blur={!noBlur}
-            onBlur={(on) => {
-              setNoBlur(!on);
-              saveFlag(NO_BLUR_KEY, !on);
-            }}
-            priv={priv}
-          />
-        </Menu>
-      </div>
+      {tab === "map" &&
+        picked.size === 0 &&
+        route === null &&
+        stop === null &&
+        veh === null &&
+        place === null &&
+        following === null && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-36 z-10 flex justify-center">
+            <span className="panel px-4 py-3 text-sm">{t.pickALine}</span>
+          </div>
+        )}
 
       {jams && (
-        <div className={`panel absolute bottom-24 left-3 z-10 w-44 p-2.5 text-xs text-slate-400 ${mapOnly}`}>
+        // Clear of the search and the cards, at the foot of a phone, and of the
+        // panels, at the left of a wider page
+        <div className={`panel absolute top-3 left-3 z-10 w-44 p-2.5 text-xs text-slate-400 sm:top-44 sm:right-3 sm:left-auto ${mapOnly}`}>
           <div className="flex h-1.5 overflow-hidden rounded-full">
             {RAMP.map(([, colour]) => (
               <span
@@ -777,7 +903,7 @@ export function App() {
         </div>
       )}
 
-      <div className={`pointer-events-none absolute inset-x-3 ${panelTop} z-40 flex flex-col items-center gap-2 max-sm:right-16`}>
+      <div className="pointer-events-none absolute top-16 right-16 left-3 z-40 flex flex-col items-center gap-2 sm:left-[25.5rem]">
         {notice !== null ? (
           <Banner tone="error" text={notice} onClose={() => setNotice(null)} />
         ) : (
@@ -794,12 +920,13 @@ export function App() {
         )}
       </div>
 
-      {tab === "plan" && (
-        <aside
-          ref={panel}
-          className={`panel absolute right-3 ${panelTop} z-20 w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto p-3 ${tall}`}
-        >
+      <Kept open={tab === "plan"}>
+        {/* The map frames clear of the panel only while it is open */}
+        <aside ref={tab === "plan" ? panel : undefined} className={panelBox}>
           <JourneyPanel
+            inSight={tab === "plan"}
+            following={following}
+            followingLive={followingLive}
             catalog={cat}
             planner={panelPlanner}
             from={planner.from}
@@ -809,11 +936,14 @@ export function App() {
             onSwap={planner.swap}
             onHere={planner.hereFor}
             onShow={setJourney}
-            onFollow={(j) => {
+            onFound={setFound}
+            onFollow={(j, speed, timetable) => {
               const next = {
                 journey: j,
                 to: planner.to!,
                 tag: catalogTag() ?? "",
+                speed,
+                timetable,
               };
               // A journey starting hours from now would start walking
               // today: say so before it starts, as the phone does
@@ -836,12 +966,10 @@ export function App() {
             onStop={showStop}
           />
         </aside>
-      )}
+      </Kept>
 
       {tab === "mine" && (
-        <section
-          className={`panel absolute left-3 right-3 ${panelTop} z-20 mx-auto max-w-lg overflow-y-auto p-4 ${tall}`}
-        >
+        <section className={panelBox}>
           <MinePanel
             catalog={cat}
             arrivals={live.arrivals}
@@ -857,6 +985,7 @@ export function App() {
             sets={session.routeSets.sets}
             active={session.routeSets.active}
             onActivate={session.routeSets.activate}
+            onRename={session.routeSets.rename}
             onDelete={session.routeSets.remove}
             username={me.username || t.guest}
             section={mineSection}
@@ -877,11 +1006,7 @@ export function App() {
       )}
 
       {tab === "lines" && (
-        <aside
-          ref={panel}
-          // A folded line is its title alone, so the map shows the line
-          className={`panel absolute left-3 ${panelTop} z-20 w-80 max-w-[calc(100vw-1.5rem)] p-3 ${route !== null && lineFolded ? "" : `h-fit ${tall}`}`}
-        >
+        <aside ref={panel} className={panelBox}>
           {route === null ? (
             <LinesBrowse
               catalog={cat}
@@ -893,8 +1018,15 @@ export function App() {
               sets={session.routeSets.sets}
               active={session.routeSets.active}
               onActivate={session.routeSets.activate}
-              onCreate={session.routeSets.create}
-              onUpdate={session.routeSets.update}
+              // Saved, it says so: the pill's name alone was missed
+              onCreate={async (name) => {
+                await session.routeSets.create(name);
+                setTold({ text: t.savedSet(name) });
+              }}
+              onUpdate={async (s) => {
+                await session.routeSets.update(s);
+                setTold({ text: t.savedSet(s.name) });
+              }}
             />
           ) : (
             <LineView
@@ -913,9 +1045,17 @@ export function App() {
         </aside>
       )}
 
-      {tab === "map" && (stop !== null || veh !== null || place || following) && (
+      {/* The cards rise off the foot of a phone, in the search's place; on a
+          wider page they stand in the panels' column at the top left, under
+          the search, as every other panel does */}
+      {tab === "map" && cardOpen && (
+        // On a phone a stop's card keeps below the map's buttons, which stand
+        // at the middle right (200 px of 44 px buttons): Zoom out stays clear,
+        // and what does not fit scrolls
         <div
-          className={`pointer-events-none absolute left-3 bottom-20 right-3 z-10 mx-auto flex max-w-md flex-col gap-2`}
+          className={`pointer-events-none absolute left-3 bottom-20 right-3 z-10 mx-auto flex max-w-md flex-col gap-2 sm:right-auto sm:bottom-auto sm:top-17 sm:mx-0 sm:w-96 sm:max-w-none ${
+            stop !== null ? "max-sm:max-h-[max(calc(50%-11.75rem),12.5rem)]" : ""
+          }`}
         >
           {stop !== null ? (
             <StopCard
@@ -924,13 +1064,7 @@ export function App() {
               stop={stop}
               arrivals={live.arrivals[String(stop)]}
               pinned={pins.includes(stop)}
-              onPin={() =>
-                setPinned(
-                  pins.includes(stop)
-                    ? pins.filter((i) => i !== stop)
-                    : [...pins, stop],
-                )
-              }
+              onPin={() => togglePinStop(stop)}
               watching={picked}
               onToggle={session.togglePicked}
               onFromHere={() => {
@@ -995,42 +1129,74 @@ export function App() {
               updatedAt={updatedAt}
               onSearch={searchAgain}
               onRebuild={searchAgain}
-              onEnd={() => follow(null)}
+              destination={followed?.to && "name" in followed.to ? String(followed.to.name) : undefined}
+              onEnd={() => {
+                // Ended on the way, a stray tap is undone from the toast;
+                // arrived, it is done
+                const arrived = progress !== null && progress !== "denied" && progress.stage.kind === "arrived";
+                setEnded(arrived ? null : followed);
+                follow(null);
+              }}
             />
           )}
         </div>
       )}
 
-      {/* One font weight throughout, so choosing a tab does not resize its
-          label and slide the others. Equal columns where they fit; a phone
-          has room only for each label's own width */}
-      {/* The bar's inset is each tab's own padding, so a tap anywhere on the
-          bar lands on a tab */}
-      <nav className="bar absolute bottom-3 left-1/2 z-30 grid w-max -translate-x-1/2 grid-flow-col text-sm sm:grid-cols-4">
-        {TABS.map((v) => (
-          <button
-            key={v}
-            onClick={() => {
-              openTab(v);
-              setLayersOpen(false);
+      {/* Over the cards' foot on a wider page there is the tab bar alone; on
+          a phone the cards stand at the foot, so it floats under the search */}
+      {ended !== null && (
+        <div className="pointer-events-none absolute inset-x-3 top-17 z-40 mx-auto flex max-w-md justify-center sm:top-auto sm:bottom-20">
+          <Toast
+            text={t.followEnded}
+            action={t.undo}
+            onAction={() => {
+              follow(ended);
+              setEnded(null);
             }}
-            className="group rounded-full p-1 font-medium"
-          >
-            <span
-              className={`block rounded-full px-2 py-1.5 transition-colors sm:px-4 ${
-                tab === v
-                  ? "bg-accent/15 text-accent"
-                  : "text-slate-400 group-hover:text-slate-200"
-              }`}
-            >
-              {TAB_NAMES[v]}
-            </span>
-          </button>
-        ))}
-      </nav>
+            onGone={endedGone}
+          />
+        </div>
+      )}
+      {told && (
+        <div className="pointer-events-none absolute inset-x-3 top-17 z-40 mx-auto flex max-w-md justify-center sm:top-auto sm:bottom-20">
+          <Toast
+            text={told.text}
+            action={told.undo && t.undo}
+            onAction={() => {
+              told.undo?.();
+              setTold(null);
+            }}
+            onGone={toastGone}
+          />
+        </div>
+      )}
+
+      <TabBar
+        tab={tab}
+        onTab={(v) => {
+          // The tab already open goes back to its list, as a phone's tabs do
+          if (v === tab && v === "lines" && route !== null) setRoute(null);
+          openTab(v);
+          setLayersOpen(false);
+        }}
+        hidden={typing}
+      />
 
     </div>
   );
+}
+
+/** One journey holding every leg of `options` and a line between the ends,
+ *  for the map to frame: never drawn or followed */
+function allOf(options: Journey[], from: Origin | null, to: Point | null): Journey {
+  const ends: [number, number][] = [from, to].flatMap((p) => (p && !("veh" in p) ? [[p.lat, p.lon] as [number, number]] : []));
+  return {
+    ...options[0]!,
+    legs: [
+      ...options.flatMap((o) => o.legs),
+      { kind: "walk", dep: 0, arr: 0, a: -1, b: -1, pts: ends },
+    ],
+  };
 }
 
 function Splash({ text, onRetry }: { text: string; onRetry?: () => void }) {

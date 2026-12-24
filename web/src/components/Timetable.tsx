@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { countdown, nextPerRoute } from "../lib/eta";
+import { allEnd, countdown, nextPerRoute } from "../lib/eta";
 import { useReorder } from "../lib/reorder";
 import type { Arrival, Catalog } from "../lib/types";
 import { t } from "../lib/i18n";
@@ -73,7 +73,9 @@ export function Timetable({
               </button>
             </div>
             {due.length === 0 ? (
-              <p className="mt-1 text-sm text-slate-600">{t.nothingDue}</p>
+              <p className="mt-1 text-sm text-slate-600">
+                {allEnd(arrivals[String(i)] ?? []) ? t.lineEnds : t.nothingDue}
+              </p>
             ) : (
               <ul className="mt-1 divide-y divide-hair">
                 {due.map((a) => {

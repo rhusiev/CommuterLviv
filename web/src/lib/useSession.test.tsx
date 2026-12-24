@@ -330,3 +330,26 @@ describe("guest session", () => {
     expect(session().guest).toBe(true);
   });
 });
+
+describe("route sets", () => {
+  test("a rename keeps the set's own routes, not what is watched now", async () => {
+    const work = { id: "w", name: "Work", routes: ["r2"], ord: 0 };
+    const lists = { sets: [work], active: null, pins: [], places: [] };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/api/sets") ? json(lists) : json({ username: "olena", sets: lists, password_change: false }),
+      ),
+    );
+    const put = vi.spyOn(api, "updateSet").mockResolvedValue({ ...work, name: "Office" });
+    const { session } = await mounted();
+    await act(async () => {
+      session().togglePicked("r1");
+    });
+
+    await act(async () => {
+      await session().routeSets.rename(work, "Office");
+    });
+    expect(put).toHaveBeenCalledWith("w", "Office", ["r2"]);
+  });
+});

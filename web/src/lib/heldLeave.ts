@@ -1,3 +1,5 @@
+import { leaveAt, settled, type Leaving } from "./leave";
+
 /** How long the planner may be out of sight before its leave time is now again */
 export const AWAY_MS = 3_600_000;
 
@@ -6,24 +8,32 @@ export const AWAY_MS = 3_600_000;
  *  been out of sight for `AWAY_MS`: held for days, it had a later search plan
  *  for a day long out of mind. */
 export class HeldLeave {
-  private leave: number | null = null;
+  private leave: Leaving = null;
   /** When the planner went out of sight; null while it is in sight */
   private leftAt: number | null = null;
 
-  /** Unix seconds, or null for now, for a planner just opened. A time that has
-   *  passed reads as null: the service rejects a stale one */
-  open(): number | null {
-    if (this.back() || (this.leave !== null && this.leave * 1000 <= Date.now())) this.leave = null;
+  /** The day and time for a planner just opened; null for now. A time that
+   *  has passed reads as null: the service rejects a stale one. A later day
+   *  still waiting for its time is kept */
+  open(): Leaving {
+    const now = new Date(Date.now());
+    const passed = this.leave?.time != null && leaveAt(this.leave, now).kind !== "at";
+    this.leave = this.back() || passed ? null : settled(this.leave, now);
     return this.leave;
   }
 
-  hold(at: number | null) {
-    this.leave = at;
+  hold(leave: Leaving) {
+    this.leave = leave;
   }
 
   /** The planner goes out of sight */
   left() {
     this.leftAt = Date.now();
+  }
+
+  /** How long the planner has been out of sight, in ms; 0 while in sight */
+  gone(): number {
+    return this.leftAt === null ? 0 : Date.now() - this.leftAt;
   }
 
   /** The planner is in sight again: whether it was gone too long for its leave

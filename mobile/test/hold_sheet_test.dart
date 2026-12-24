@@ -61,6 +61,17 @@ void main() {
     expect(find.text(txt.savePlaceAs), findsOneWidget);
   });
 
+  testWidgets('a held point offers from before to, as the stop card does', (
+    tester,
+  ) async {
+    await _pump(tester);
+
+    expect(
+      tester.getTopLeft(find.text(txt.fromHere)).dy,
+      lessThan(tester.getTopLeft(find.text(txt.toHere)).dy),
+    );
+  });
+
   testWidgets('a held point near a stop is called by it', (tester) async {
     await _pump(tester, catalog: _city);
 
@@ -82,5 +93,38 @@ void main() {
     await tester.tap(save);
 
     expect(_done, ['save Corner']);
+  });
+
+  testWidgets('a point held at a stop proposes the stop\'s name, on one row '
+      'with a filled Save (A-7)', (tester) async {
+    const atOpera = LatLng(49.84287, 24.03142);
+    _done.clear();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HoldSheet(
+            at: atOpera,
+            catalog: _city,
+            onSave: (name) => _done.add('save $name'),
+            onTo: () {},
+            onFrom: () {},
+            onNear: () {},
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text(txt.savePlaceAs));
+    await tester.pump();
+    expect(find.text(txt.namePlace), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Opera'), findsOneWidget);
+    expect(find.byType(TextButton), findsNothing);
+    final save = tester.getCenter(find.widgetWithText(FilledButton, txt.save));
+    expect(
+      (save.dy - tester.getCenter(find.byType(TextField)).dy).abs(),
+      lessThan(2),
+    );
+    await tester.tap(find.widgetWithText(FilledButton, txt.save));
+    expect(_done.last, 'save Opera');
   });
 }

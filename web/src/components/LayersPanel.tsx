@@ -23,23 +23,18 @@ type Props = {
   priv?: boolean;
 };
 
-const hint = "px-2 pb-1 text-xs text-slate-400";
 
 export function LayersPanel(p: Props) {
   return (
     <div className="flex flex-col gap-1">
-      <h2 className="mt-1 px-2 text-xs uppercase tracking-wide text-slate-400">
+      <h2 className="mt-1 px-2 text-xs font-medium text-slate-400">
         {t.layers}
       </h2>
-      <Toggle label={t.everyLine} on={p.lines} onChange={p.onLines} />
-      <p className={hint}>{t.everyLineHint}</p>
-      <Toggle label={t.traffic} on={p.traffic} onChange={p.onTraffic} disabled={p.priv} />
-      <p className={hint}>{t.trafficHint}</p>
-      <Toggle label={t.lowFloorSetting} on={p.lowFloor} onChange={p.onLowFloor} />
-      <p className={hint}>{t.lowFloorHint}</p>
-      <Toggle label={t.blur} on={p.blur} onChange={p.onBlur} />
-      <p className={hint}>{t.blurHint}</p>
-      <h2 className="mt-2 px-2 text-xs uppercase tracking-wide text-slate-400">
+      <Toggle label={t.everyLine} why={t.everyLineHint} on={p.lines} onChange={p.onLines} />
+      <Toggle label={t.traffic} why={t.trafficHint} on={p.traffic} onChange={p.onTraffic} disabled={p.priv} />
+      <Toggle label={t.lowFloorSetting} why={t.lowFloorHint} on={p.lowFloor} onChange={p.onLowFloor} />
+      <Toggle label={t.blur} why={t.blurHint} on={p.blur} onChange={p.onBlur} />
+      <h2 className="mt-2 px-2 text-xs font-medium text-slate-400">
         {t.basemap}
       </h2>
       {THEMES.map((m) => (

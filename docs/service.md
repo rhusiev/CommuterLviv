@@ -38,6 +38,18 @@ too, and run to schedule from their first stop. Those rows are flagged
 what fills a start stop such as Аквапарк (519) for tram 3, where the vehicle
 about to leave is still reported on the trip it just finished.
 
+The feed gives no trip end, so a row at the last stop of its trip says so:
+`"ends": true` in the JSON rows (only when set, like `planned`) and bit 4 (value 16)
+of a snapshot row's flags, set in `Live._rows`. At a terminus the same vehicle
+is listed twice, getting in on a row that `ends` and leaving on its next trip on
+a `planned` one. A row that ends a trip is no departure: both clients leave it
+out of a stop card's and a pinned stop's due times and of the line view's next
+times, a stop where every row ends reads "The line ends here", and the follower
+does not board it (`leavingAt`). An older client ignores the bit and reads the
+row as before, so neither `wire` nor the snapshot changes version. The
+snapshot keeps the `PER_STOP` soonest rows that leave and, apart, as many that
+end, so rows getting in at a terminus never crowd its departures out.
+
 When the next trip leaves depends on the route and the terminus
 (`commuterlviv/layover.py`). Never sooner than 120 s after the vehicle gets in,
 and never before it can be there. Past that, trams and trolleybuses that get in

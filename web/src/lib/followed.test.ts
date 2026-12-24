@@ -17,6 +17,13 @@ describe("the journey followed", () => {
     expect(heldFollowed(TAG, ARR)).toEqual({ ...followed, stage: { kind: "wait", leg: 1 } });
   });
 
+  test("keeps the pace it was planned at as it goes along", () => {
+    holdFollowed({ ...followed, speed: 6 });
+    holdStage({ kind: "wait", leg: 1 });
+
+    expect(heldFollowed(TAG, ARR)?.speed).toBe(6);
+  });
+
   test("is gone once ended or arrived", () => {
     holdFollowed(followed);
     holdFollowed(null);

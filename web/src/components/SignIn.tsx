@@ -72,7 +72,7 @@ export function SignIn({
         </div>
 
         <label className="block">
-          <span className="text-xs uppercase tracking-wide text-slate-400">{t.username}</span>
+          <span className="text-xs font-medium text-slate-400">{t.username}</span>
           <input
             value={username}
             onChange={(e) => setUsername(e.target.value)}
@@ -86,7 +86,7 @@ export function SignIn({
         </label>
 
         <label className="block">
-          <span className="text-xs uppercase tracking-wide text-slate-400">{t.password}</span>
+          <span className="text-xs font-medium text-slate-400">{t.password}</span>
           <input
             type="password"
             value={password}

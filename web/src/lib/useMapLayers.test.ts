@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ALL_STOPS_ZOOM, pickable, STOPS_ZOOM } from "./geo";
+import { ALL_STOPS_ZOOM, pickable, START, STOPS_ZOOM } from "./geo";
 import type { Catalog, Journey, Leg } from "./types";
 import { journeyBounds, splitStops } from "./useMapLayers";
 
@@ -28,6 +28,10 @@ describe("the stops on the map", () => {
     expect(pickable(STOPS_ZOOM, watched, faint)).toEqual(watched);
     expect(pickable(ALL_STOPS_ZOOM - 0.1, watched, faint)).toEqual(watched);
     expect(pickable(ALL_STOPS_ZOOM, watched, faint)).toEqual([3, 7]);
+  });
+
+  test("the map opens close enough that every stop is drawn and clicked", () => {
+    expect(pickable(START.zoom, [], [7])).toEqual([7]);
   });
 });
 

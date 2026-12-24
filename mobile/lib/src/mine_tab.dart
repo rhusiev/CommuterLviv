@@ -9,15 +9,20 @@ import 'package:flutter/material.dart' hide Theme;
 import 'package:flutter/material.dart' as material show Theme;
 
 import 'due.dart';
+import 'lines.dart' show shownSet;
 import 'live.dart';
 import 'models.dart';
 import 'point_label.dart';
-import 'sheets.dart' show askName, manage;
+import 'route_badge.dart';
+import 'sheets.dart' show askName, askNameBelow, manage;
 import 'strings.dart';
 import 'theme.dart';
 
-/// How many arrivals a pinned stop shows at most.
+/// How many routes a pinned stop shows at most, each with its next calls.
 const _dueShown = 6;
+
+/// How many calls of one route its chip shows.
+const _timesShown = 3;
 
 /// Which of the account's lists is shown.
 enum MineSection { stops, places, sets }
@@ -78,6 +83,9 @@ class _MineTabState extends State<MineTab> {
   List<Place>? _placed;
   var _section = MineSection.stops;
 
+  /// The set whose delete is being asked on its row
+  String? _confirming;
+
   @override
   void didUpdateWidget(MineTab old) {
     super.didUpdateWidget(old);
@@ -110,32 +118,53 @@ class _MineTabState extends State<MineTab> {
   }
 
   Future<void> _renameSet(RouteSet set) async {
-    final name = await askName(context, txt.rename, was: set.name);
-    if (name == null || name.isEmpty || name == set.name) return;
+    final name = await askNameBelow(
+      context,
+      txt.renameSetNamed(set.name),
+      was: set.name,
+    );
+    if (name == null) return;
     await widget.onRename(set, name);
   }
 
   @override
   Widget build(BuildContext context) {
-    // The bar and the tab pill float over this list, so the ends need clearance
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(padding: EdgeInsets.only(top: floatingTop(context))),
-        SliverToBoxAdapter(child: _switch()),
-        ...switch (_section) {
-          MineSection.stops => _stops(),
-          MineSection.places => _placeRows(),
-          MineSection.sets => _setRows(context),
-        },
-        SliverPadding(
-          padding: EdgeInsets.only(bottom: floatingBottom(context)),
-        ),
-      ],
+    // A panel over the map, as the Lines tab's and the web's: as tall as what
+    // it holds, the list on top, to read, and the sections and the account at
+    // its foot, where the thumb is
+    return Material(
+      elevation: 8,
+      color: panel,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(panelRadius),
+        side: const BorderSide(color: hair),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: CustomScrollView(
+              shrinkWrap: true,
+              slivers: [
+                const SliverPadding(padding: EdgeInsets.only(top: 4)),
+                ...switch (_section) {
+                  MineSection.stops => _stops(),
+                  MineSection.places => _placeRows(),
+                  MineSection.sets => _setRows(context),
+                },
+              ],
+            ),
+          ),
+          _switch(context),
+        ],
+      ),
     );
   }
 
-  Widget _switch() => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 8, 4, 4),
+  Widget _switch(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 2, 4, 6),
     child: Row(
       children: [
         Expanded(
@@ -156,10 +185,15 @@ class _MineTabState extends State<MineTab> {
             ],
           ),
         ),
-        IconButton(
-          onPressed: widget.onAccount,
-          icon: const Icon(Icons.manage_accounts_outlined),
-          tooltip: '${txt.account}: ${widget.username ?? txt.guest}',
+        // The gear the web shows too, named: riders look for settings, and
+        // found them late behind a bare icon
+        Tooltip(
+          message: '${txt.settings} - ${widget.username ?? txt.guest}',
+          child: TextButton.icon(
+            onPressed: widget.onAccount,
+            icon: const Icon(Icons.settings_outlined),
+            label: Text(txt.settings),
+          ),
         ),
       ],
     ),
@@ -210,7 +244,7 @@ class _MineTabState extends State<MineTab> {
             index: i,
             icon: Icons.place_outlined,
             title: p.name,
-            under: pointLabel(widget.catalog, p.at),
+            under: placeLabel(widget.catalog, p.at),
             onTap: () => widget.onPlace(p),
             onRename: () => _renamePlace(p),
             onDelete: () async => _putPlaces([
@@ -228,36 +262,96 @@ class _MineTabState extends State<MineTab> {
     if (sets == null || sets.sets.isEmpty) {
       return [_Hint(txt.noSets)];
     }
+    // The set the Lines toolbar names, marked as it is there: edited once
+    // the lines watched differ from it, so this list never calls a set
+    // active that the map no longer shows
+    final (set: shown, edited: changed) = shownSet(sets.sets, sets.active, {
+      for (final i in widget.watching) widget.catalog.routes[i].id,
+    });
+    final theme = material.Theme.of(context);
     return [
       SliverList.list(
         children: [
           for (final s in sets.sets)
             ListTile(
-              leading: Icon(
-                s.id == sets.active
-                    ? Icons.check_circle
-                    : Icons.circle_outlined,
-                color: s.id == sets.active ? accent : null,
+              title: Row(
+                children: [
+                  Flexible(
+                    child: Text(s.name, overflow: TextOverflow.ellipsis),
+                  ),
+                  if (s.id == shown?.id && !changed) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      txt.activeSet,
+                      style: theme.textTheme.bodySmall?.copyWith(color: accent),
+                    ),
+                  ],
+                  if (s.id == shown?.id && changed) ...[
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.edit_outlined,
+                      size: 16,
+                      color: Colors.white.withValues(alpha: 0.62),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      txt.setChanged,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: Colors.white.withValues(alpha: 0.62),
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              title: Text(s.name, overflow: TextOverflow.ellipsis),
-              subtitle: Text(
-                [
+              subtitle: Wrap(
+                spacing: 4,
+                runSpacing: 2,
+                children: [
                   for (final r in widget.catalog.routesAt(s.routes))
-                    widget.catalog.routes[r].short,
-                ].join(' · '),
-                overflow: TextOverflow.ellipsis,
+                    RouteBadge(route: widget.catalog.routes[r], fontSize: 10),
+                ],
               ),
-              selected: s.id == sets.active,
-              trailing: s.id == sets.active
-                  ? Text(txt.activeSet, style: TextStyle(color: accent))
-                  : null,
+              selected: s.id == shown?.id,
+              // Rename and delete as icons on the row, and delete asked on the
+              // row itself, as the web's: no menu, no dialog
+              trailing: _confirming == s.id
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: material.Theme.of(context)
+                                .colorScheme
+                                .error,
+                          ),
+                          onPressed: () {
+                            setState(() => _confirming = null);
+                            widget.onDelete(s);
+                          },
+                          child: Text(txt.deleteSet),
+                        ),
+                        TextButton(
+                          onPressed: () => setState(() => _confirming = null),
+                          child: Text(txt.cancel),
+                        ),
+                      ],
+                    )
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: txt.renameSetNamed(s.name),
+                          icon: const Icon(Icons.edit_outlined),
+                          onPressed: () => _renameSet(s),
+                        ),
+                        IconButton(
+                          tooltip: txt.deleteSetNamed(s.name),
+                          icon: const Icon(Icons.close),
+                          onPressed: () => setState(() => _confirming = s.id),
+                        ),
+                      ],
+                    ),
               onTap: () => widget.onActivate(s),
-              onLongPress: () => manage(
-                context,
-                onRename: () => _renameSet(s),
-                onDelete: () => widget.onDelete(s),
-                name: s.name,
-              ),
             ),
         ],
       ),
@@ -334,16 +428,17 @@ class _StopTile extends StatelessWidget {
         ),
       ],
     ),
-    subtitle: arrivals.isEmpty
-        ? Text(txt.nothingDue)
+    subtitle: _byRoute(arrivals).isEmpty
+        ? Text(allEnd(arrivals) ? txt.lineEnds : txt.nothingDue)
         : Wrap(
             spacing: 6,
             runSpacing: 4,
             children: [
-              for (final a in arrivals.take(_dueShown))
+              for (final [a, ...later] in _byRoute(arrivals).take(_dueShown))
                 Due(
                   route: catalog.routes[a.route],
                   arrival: a,
+                  later: later,
                   watched: watching.contains(a.route),
                   onWatch: () => onWatch(a.route),
                   onLine: () => onLine(a.route),
@@ -358,6 +453,18 @@ class _StopTile extends StatelessWidget {
       name: catalog.stopName(stop),
     ),
   );
+}
+
+/// [arrivals] a route each, in the order the routes first call, with at most
+/// [_timesShown] calls a route.
+Iterable<List<Arrival>> _byRoute(List<Arrival> arrivals) {
+  final byRoute = <int, List<Arrival>>{};
+  for (final a in arrivals) {
+    if (a.ends) continue;
+    final times = byRoute.putIfAbsent(a.route, () => []);
+    if (times.length < _timesShown) times.add(a);
+  }
+  return byRoute.values;
 }
 
 class _Row extends StatelessWidget {

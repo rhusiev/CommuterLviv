@@ -3,14 +3,18 @@ import {
   BETTER_S,
   betterPlan,
   current,
+  liveJourney,
+  listedAs,
   liveRows,
   partMinutes,
   riddenBy,
   rows,
   samePlan,
+  sameRides,
   underWay,
   WAIT_MIN_S,
 } from "./legs";
+import { spanMins } from "./eta";
 import type { Progress } from "./follow";
 import type { Arrival, Journey, Leg } from "./types";
 
@@ -90,6 +94,45 @@ describe("rows", () => {
   });
 });
 
+/** `journey(0, 0)` with no walk from the door to stop 1 nor from stop 4 to
+ *  the door: both ends are stops */
+const stopToStop = (): Journey => {
+  const j = journey(3 * MIN_S, 0);
+  const legs = j.legs.map((l, i) =>
+    i === 0 ? { ...l, arr: l.dep } : i === 4 ? { ...l, dep: l.arr - 5 * MIN_S, arr: l.arr - 5 * MIN_S } : l,
+  );
+  return { ...j, legs, arr: legs[4]!.arr };
+};
+
+describe("rows of empty walks", () => {
+  test("a walk the plan gives no time is not listed", () => {
+    const got = rows(stopToStop());
+
+    expect(got.map((r) => [r.kind, r.leg])).toEqual([
+      ["wait", 1],
+      ["ride", 1],
+      ["walk", 2],
+      ["ride", 3],
+    ]);
+  });
+
+  test("a planned walk is listed while live times end it now", () => {
+    const j = journey(0, 0);
+    const end = j.legs[0]!;
+
+    const got = liveRows(j, { now: end.arr, stage: { kind: "walk", leg: 0 }, left: 0, arrivals: {} });
+
+    expect(got[0]).toMatchObject({ kind: "walk", leg: 0 });
+  });
+
+  test("on an empty walk the next step is the one under way", () => {
+    const list = rows(stopToStop());
+
+    expect(list[current(list, { kind: "walk", leg: 0 })]).toMatchObject({ kind: "wait", leg: 1 });
+    expect(current(list, { kind: "walk", leg: 4 })).toBe(list.length);
+  });
+});
+
 describe("liveRows", () => {
   /** A walk north along a meridian, a point every ~111 m */
   const STEP = 0.001;
@@ -141,6 +184,33 @@ describe("liveRows", () => {
     expect(got[got.length - 1]!.arr).toBe(T0 + 37 * MIN_S);
   });
 
+  test("the live journey carries the same times its rows do", () => {
+    const j = journey(3 * MIN_S, 0);
+    const plan = {
+      now: T0 + 6 * MIN_S,
+      stage: { kind: "ride", leg: 1, veh: 42 } as const,
+      left: 0,
+      arrivals: {
+        1: [arrival(7, 42, T0 + 5 * MIN_S)],
+        2: [arrival(7, 42, T0 + 20 * MIN_S)],
+      },
+    };
+    const got = liveJourney(j, plan);
+    const rows = liveRows(j, plan);
+
+    // The ride under way keeps its boarding; its getting in and all after
+    // it follow the prediction, exactly as the steps list them
+    expect(got.legs[1]).toMatchObject({ dep: j.legs[1]!.dep, arr: T0 + 20 * MIN_S });
+    expect(got.legs[1]!.arr).toBe(rows.find((r) => r.kind === "ride" && r.leg === 1)!.arr);
+    expect(got.legs[2]).toMatchObject({ dep: T0 + 20 * MIN_S, arr: T0 + 22 * MIN_S });
+    expect({ dep: got.dep, arr: got.arr }).toEqual({
+      dep: j.legs[0]!.dep,
+      arr: rows[rows.length - 1]!.arr,
+    });
+    // Nothing under way, nothing made live
+    expect(liveJourney(j, { now: T0, stage: null, left: 0, arrivals: {} })).toBe(j);
+  });
+
   test("a ride waited for takes its times from the prediction, and the door moves", () => {
     const got = liveRows(journey(3 * MIN_S, 0), {
       now: T0 + 9 * MIN_S,
@@ -161,6 +231,35 @@ describe("liveRows", () => {
       arr: T0 + 22 * MIN_S,
     });
     expect(got[got.length - 1]!.arr).toBe(T0 + 39 * MIN_S);
+  });
+
+  test("a journey planned for later and followed now did its first walk just now", () => {
+    const tomorrow = 24 * 60 * MIN_S;
+    const j = journey(3 * MIN_S, 0);
+    const later = { ...j, legs: j.legs.map((l) => ({ ...l, dep: l.dep + tomorrow, arr: l.arr + tomorrow })) };
+    const now = T0 + 2 * MIN_S;
+    const got = liveRows(later, { now, stage: { kind: "wait", leg: 1 }, left: 0, arrivals: {} });
+
+    expect(got[0]).toMatchObject({ kind: "walk", dep: now - 5 * MIN_S, arr: now });
+  });
+
+  test("a ride waited for at a terminus leaves when the bus leaves, not when it gets in", () => {
+    // Stop 1 ends the bus's last trip and starts its next: it is listed
+    // getting in at 11 (the row that ends the trip) and leaving at 14
+    const got = liveRows(journey(3 * MIN_S, 0), {
+      now: T0 + 9 * MIN_S,
+      stage: { kind: "wait", leg: 1 },
+      left: 0,
+      arrivals: {
+        1: [{ ...arrival(7, 42, T0 + 11 * MIN_S), ends: true }, arrival(7, 42, T0 + 14 * MIN_S)],
+        2: [arrival(7, 42, T0 + 22 * MIN_S)],
+      },
+    });
+
+    expect(got.find((r) => r.kind === "ride" && r.leg === 1)).toMatchObject({
+      dep: T0 + 14 * MIN_S,
+      arr: T0 + 22 * MIN_S,
+    });
   });
 
   test("a waited ride takes the bus that leaves first, not its planned vehicle's next lap", () => {
@@ -250,7 +349,7 @@ describe("liveRows", () => {
 });
 
 describe("partMinutes", () => {
-  test("the parts sum to the headline, each rounded on its own past it", () => {
+  test("the parts are read off the shown clock times and sum to the headline", () => {
     const j: Journey = {
       dep: T0,
       arr: T0 + 36 + 816 + 396 + 36,
@@ -267,13 +366,18 @@ describe("partMinutes", () => {
 
     const parts = partMinutes(j);
 
+    // 36 s walks inside one clock minute show 0, as their two clock times do;
+    // rounded on their own the parts read 1 + 13 + 6 + 1, and the ride's
+    // shown time was not the leave time plus the walk and the wait
     expect(parts.map((p) => [p.kind, p.minutes])).toEqual([
-      ["walk", 1],
-      ["wait", 13],
-      ["ride", 6],
-      ["walk", 1],
+      ["walk", 0],
+      ["wait", 14],
+      ["ride", 7],
+      ["walk", 0],
     ]);
-    expect(parts.reduce((a, p) => a + p.minutes, 0)).toBe(21);
+    expect(parts.reduce((a, p) => a + p.minutes, 0)).toBe(spanMins(j.dep, j.arr));
+    const minute = (s: number) => Math.floor(s / 60);
+    expect(minute(j.dep) + parts[0]!.minutes + parts[1]!.minutes).toBe(minute(j.legs[1]!.dep));
   });
 
   test("a wait too short to list rides on its ride's minutes", () => {
@@ -295,8 +399,8 @@ describe("partMinutes", () => {
 
     expect(parts.map((p) => p.kind)).toEqual(["walk", "ride", "walk"]);
     expect(parts.reduce((a, p) => a + p.minutes, 0)).toBe(20);
-    // The hidden 30 s wait is in the ride's minutes: 10.5 min floors to 10,
-    // and the parts sum to the displayed span of 20, not the rounded 21
+    // The hidden 30 s wait is in the ride's minutes, from the walk's shown end
+    // to the ride's: the parts sum to the displayed span of 20, not 21
     expect(parts[1]!.minutes).toBe(10);
   });
 });
@@ -400,3 +504,48 @@ describe("underWay", () => {
   });
 });
 
+describe("listedAs", () => {
+  const AT = 1_790_000_000;
+  const option = (dep: number): Journey => ({
+    dep,
+    arr: dep + 900,
+    rides: 1,
+    live: true,
+    confidence: "live",
+    backup: 0,
+    legs: [{ kind: "ride", dep, arr: dep + 900, a: 0, b: 1, route: 0 }],
+  });
+
+  test("lists the journey followed with its live times, marked followed", () => {
+    const planned = option(AT);
+    const live = option(AT + 180);
+
+    expect(listedAs(planned, planned, live)).toEqual({ journey: live, followed: true });
+    expect(listedAs(option(AT), planned, live)).toEqual({ journey: live, followed: true });
+  });
+
+  test("lists another option as it was found", () => {
+    const other = option(AT + 600);
+
+    expect(listedAs(other, option(AT), option(AT + 180))).toEqual({ journey: other, followed: false });
+    expect(listedAs(other, null, null)).toEqual({ journey: other, followed: false });
+  });
+});
+
+describe("sameRides", () => {
+  test("is the same routes boarded at the same stops, at any time", () => {
+    const j = journey(0, 0);
+    const later = { ...j, legs: j.legs.map((l) => ({ ...l, dep: l.dep + 300, arr: l.arr + 300 })) };
+
+    expect(sameRides(j, later)).toBe(true);
+  });
+
+  test("is not another route or another stop boarded at", () => {
+    const j = journey(0, 0);
+    const route = { ...j, legs: j.legs.map((l, i) => (i === 1 ? { ...l, route: 8 } : l)) };
+    const stop = { ...j, legs: j.legs.map((l, i) => (i === 3 ? { ...l, a: 2 } : l)) };
+
+    expect(sameRides(j, route)).toBe(false);
+    expect(sameRides(j, stop)).toBe(false);
+  });
+});

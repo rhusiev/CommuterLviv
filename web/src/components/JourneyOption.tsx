@@ -1,15 +1,17 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode, type RefObject } from "react";
 import { stopName } from "../lib/catalog";
 import { clock, mins, spanMins } from "../lib/eta";
 import { followable, plannedKmh } from "../lib/follow";
 import { partMinutes, WAIT_MIN_S, waitBefore, type Part } from "../lib/legs";
 import { t } from "../lib/i18n";
 import type { Prefer } from "../lib/prefer";
+import { colour } from "../lib/sprites";
 import type { Catalog, Confidence, Journey, Leg } from "../lib/types";
 import { Backups, type WayPick } from "./Backups";
-import { HurryPill } from "./HurryPill";
+import { HURRY_PILL, HurryPill } from "./HurryPill";
 import { Icon, type IconName } from "./Icon";
 import { RouteBadge } from "./RouteBadge";
+import { Why } from "./Why";
 
 /** What a ride not on a tracked vehicle rests on, how loudly to say so, and why
  *  it matters */
@@ -30,11 +32,15 @@ function rests(leg: Leg) {
   return confidence === "live" ? null : RESTS[confidence];
 }
 
-/** The apportioned minutes of one part of `leg`, falling back to its own
+/** The shown minutes of one part of `leg`, falling back to its own
  *  rounding when the part is not listed (a wait too short to show) */
 function partAt(parts: Part[], leg: number, kind: Part["kind"]): number | undefined {
   return parts.find((p) => p.leg === leg && p.kind === kind)?.minutes;
 }
+
+/** A note, in the note's own colour: a fill at 15% and an outline at 50%, as
+ *  the hurry pill and the app's notes are drawn */
+const NOTE_PILL = "whitespace-nowrap rounded-full bg-current/15 px-2 py-0.5 text-xs font-medium ring-1 ring-current/50";
 
 /** A button's focus ring, the same on every target of the card */
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-accent/70";
@@ -45,6 +51,7 @@ const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-accent/70";
  *  badge with a map, and every note is said in full */
 export function JourneyOption({
   journey,
+  followed = false,
   shown,
   onShow,
   onFollow,
@@ -54,8 +61,13 @@ export function JourneyOption({
   catalog,
   onStop,
   onLine,
+  destination,
 }: {
   journey: Journey;
+  /** What the journey's end is called, which its last walk names */
+  destination?: string;
+  /** The journey followed now: marked so, and not offered to follow again */
+  followed?: boolean;
   /** Drawn on the map and opened */
   shown: boolean;
   onShow: () => void;
@@ -68,14 +80,15 @@ export function JourneyOption({
   onLine: (i: number) => void;
 }) {
   const [backups, setBackups] = useState(false);
+  const backupsAt = useRef<HTMLButtonElement>(null);
   return (
     <div className={`inset-panel overflow-hidden ${shown ? "ring-2 ring-accent" : ""}`}>
       <button
         onClick={onShow}
         aria-expanded={shown}
-        className={`block w-full p-2 text-left hover:bg-white/5 ${FOCUS}`}
+        className={`flex min-h-11 w-full flex-col justify-center p-2 text-left hover:bg-white/5 ${FOCUS}`}
       >
-        <Summary journey={journey} catalog={catalog} shown={shown} />
+        <Summary journey={journey} catalog={catalog} shown={shown} followed={followed} />
       </button>
       {shown && (
         <Opened
@@ -84,7 +97,10 @@ export function JourneyOption({
           onStop={onStop}
           onLine={onLine}
           onBackups={() => setBackups(true)}
+          backupsAt={backupsAt}
           onFollow={onFollow}
+          followed={followed}
+          destination={destination}
         />
       )}
       {backups && (
@@ -94,6 +110,7 @@ export function JourneyOption({
           place={place}
           catalog={catalog}
           onWay={onWay}
+          anchor={backupsAt}
           onClose={() => setBackups(false)}
         />
       )}
@@ -101,24 +118,39 @@ export function JourneyOption({
   );
 }
 
-function Summary({ journey, catalog, shown }: { journey: Journey; catalog: Catalog; shown: boolean }) {
+function Summary({
+  journey,
+  catalog,
+  shown,
+  followed,
+}: {
+  journey: Journey;
+  catalog: Catalog;
+  shown: boolean;
+  followed: boolean;
+}) {
   const changes = Math.max(0, journey.rides - 1);
   return (
     <>
-      <span className="flex items-baseline gap-2">
+      <span className="flex w-full items-baseline gap-2">
         <span className="shrink-0 font-medium whitespace-nowrap text-slate-100">
           {t.minutes(spanMins(journey.dep, journey.arr))}
         </span>
-        <span className="shrink-0 text-xs whitespace-nowrap text-slate-400">
+        <span className="shrink-0 text-xs whitespace-nowrap text-slate-400 tabular-nums">
           {clock(journey.dep)} - {clock(journey.arr)}
         </span>
         <span className="ml-auto truncate text-xs text-slate-400">
-          {journey.rides === 0 ? t.wholeWalk : changes === 0 ? t.noChange : t.changeCount(changes)}
+          {journey.rides === 0 ? t.wholeWalk : changes === 0 ? "" : t.changeCount(changes)}
         </span>
         <Icon name={shown ? "up" : "down"} className="size-4 shrink-0 self-center text-slate-400" />
       </span>
-      <Strip journey={journey} catalog={catalog} />
-      {!shown && <Flags journey={journey} />}
+      {/* Opened, the rows below say all of it */}
+      {!shown && (
+        <>
+          <Strip journey={journey} catalog={catalog} />
+          <Flags journey={journey} followed={followed} />
+        </>
+      )}
     </>
   );
 }
@@ -128,14 +160,17 @@ function Summary({ journey, catalog, shown }: { journey: Journey; catalog: Catal
  *  on more than a tracked vehicle */
 function Strip({ journey, catalog }: { journey: Journey; catalog: Catalog }) {
   const parts = partMinutes(journey);
+  const walkMinutes = (leg: Leg, i: number) => partAt(parts, i, "walk") ?? mins(leg.arr - leg.dep);
+  // A walk of no minutes, from a stop or within one, says nothing here
+  const shown = journey.legs.flatMap((leg, i) => (leg.kind === "walk" && walkMinutes(leg, i) === 0 ? [] : [{ leg, i }]));
   return (
     <span className="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-slate-400">
-      {journey.legs.map((leg, i) => {
+      {shown.map(({ leg, i }, n) => {
         const note = rests(leg);
-        const walk = partAt(parts, i, "walk") ?? mins(leg.arr - leg.dep);
+        const walk = walkMinutes(leg, i);
         return (
           <span key={i} className="flex items-center gap-1 whitespace-nowrap">
-            {i > 0 && <Icon name="right" className="size-3 text-slate-600" />}
+            {n > 0 && <Icon name="right" className="size-3 text-slate-600" />}
             {leg.kind === "walk" ? (
               <span title={t.walkLeg(walk)} aria-label={t.walkLeg(walk)} className="flex items-center">
                 <Icon name="walk" className="size-3.5" />
@@ -179,7 +214,9 @@ function StripRide({
       {wait >= WAIT_MIN_S && waitMinutes !== undefined && (
         <span title={t.waitLeg(waitMinutes)} aria-label={t.waitLeg(waitMinutes)} className="flex items-center whitespace-nowrap">
           <Icon name="clock" className="size-3.5" />
-          {t.minutes(waitMinutes)}
+          {/* In words: three first-time riders read a bare clock and minutes
+              as a walk, a ride or nothing at all */}
+          {t.waitLeg(waitMinutes)}
         </span>
       )}
       {route && <RouteBadge route={route} className="px-1.5 text-xs" />}
@@ -190,16 +227,17 @@ function StripRide({
 
 /** What an unpicked card says beyond its legs, only as words: the hurry, the
  *  loudest note, and the backups */
-function Flags({ journey }: { journey: Journey }) {
+function Flags({ journey, followed }: { journey: Journey; followed: boolean }) {
   const hurry = journey.hurry ? hurried(journey) : null;
   const notes = journey.legs.map(rests);
   const loudest = notes.find((n) => n === RESTS.quiet) ?? notes.find(Boolean);
   const backups = journey.rides > 0 && journey.backup > 0;
-  if (!hurry && !loudest && !backups) return null;
+  if (!followed && !hurry && !loudest && !backups) return null;
   return (
     <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+      {followed && <Following small />}
       {hurry && <HurryPill hint={hurry.hint}>{hurry.text}</HurryPill>}
-      {loudest && <span className={loudest.tone}>{loudest.word}</span>}
+      {loudest && <span className={`${NOTE_PILL} ${loudest.tone}`}>{loudest.word}</span>}
       {backups && <span className="text-emerald-300">{t.backupCount(journey.backup)}</span>}
     </span>
   );
@@ -221,23 +259,32 @@ function Opened({
   onStop,
   onLine,
   onBackups,
+  backupsAt,
   onFollow,
+  followed,
+  destination,
 }: {
   journey: Journey;
   catalog: Catalog;
   onStop: (i: number) => void;
   onLine: (i: number) => void;
   onBackups: () => void;
+  /** The backups button, which their sheet floats by */
+  backupsAt: RefObject<HTMLButtonElement | null>;
   onFollow: () => void;
+  followed: boolean;
+  destination?: string;
 }) {
   const hurry = journey.hurry ? hurried(journey) : null;
   const parts = partMinutes(journey);
   return (
-    <div className="space-y-0.5 border-t border-hair px-1 pt-1 pb-1">
+    <div className="space-y-0.5 px-1 pb-1">
       {hurry && (
-        <div className="space-y-1 px-1 py-1">
-          <HurryPill hint={hurry.hint}>{hurry.text}</HurryPill>
-          <Said>{hurry.hint}</Said>
+        <div className="px-1">
+          <Why why={hurry.hint} pill={HURRY_PILL}>
+            <Icon name="run" className="size-3.5" />
+            {hurry.text}
+          </Why>
         </div>
       )}
       {journey.legs.map((leg, i) =>
@@ -249,6 +296,7 @@ function Opened({
             minutes={partAt(parts, i, "walk") ?? mins(leg.arr - leg.dep)}
             catalog={catalog}
             onStop={onStop}
+            destination={destination}
           />
         ) : (
           <Fragment key={i}>
@@ -266,6 +314,7 @@ function Opened({
       <div className="flex items-center gap-2 px-1 pt-1">
         {journey.rides > 0 && journey.backup > 0 && (
           <button
+            ref={backupsAt}
             onClick={onBackups}
             title={t.backupHint}
             className={`flex min-h-11 items-center gap-1 rounded-full px-3 text-sm text-emerald-300 hover:bg-white/5 ${FOCUS}`}
@@ -274,17 +323,22 @@ function Opened({
             <Icon name="right" className="size-4" />
           </button>
         )}
-        {followable(journey) && (
-          <button onClick={onFollow} title={t.followHint} className="btn min-h-11 flex-1">
-            {t.follow}
-          </button>
+        {/* Followed already, it says so where Follow stood */}
+        {followed && (
+          <span className="flex min-h-11 flex-1 items-center justify-center">
+            <Following />
+          </span>
+        )}
+        {!followed && followable(journey) && (
+          <>
+            {/* Solid, the one strong action of an open option: the tint read as disabled */}
+            <button onClick={onFollow} className="btn min-h-11 flex-1 bg-accent text-plate hover:bg-accent/90">
+              {t.follow}
+            </button>
+            <Why why={t.followHint} label={t.followAbout} align="right" pill="text-slate-400" />
+          </>
         )}
       </div>
-      {followable(journey) && (
-        <div className="px-1 pt-1">
-          <Said>{t.followHint}</Said>
-        </div>
-      )}
     </div>
   );
 }
@@ -295,20 +349,27 @@ function Walk({
   minutes: walkMinutes,
   catalog,
   onStop,
+  destination,
 }: {
   journey: Journey;
   i: number;
   minutes: number;
   catalog: Catalog;
   onStop: (i: number) => void;
+  /** What the end walked to is called: a stop or a place by its name, not
+   *  "To the destination" */
+  destination?: string;
 }) {
   const leg = journey.legs[i]!;
-  const minutes = <MinutesLead icon="walk" minutes={walkMinutes} said={t.walkLeg} />;
+  // A walk of no minutes keeps its row for the stop, without "0 min"
+  const minutes =
+    walkMinutes > 0 ? <MinutesLead icon="walk" minutes={walkMinutes} said={t.walkLeg} /> : <span className="w-14 shrink-0" />;
   if (leg.b < 0)
-    return (
+    // A walk of no minutes to the door ends where the ride above it says
+    return walkMinutes === 0 ? null : (
       <div className="flex min-h-8 items-center gap-2 px-2 text-sm text-slate-400">
         {minutes}
-        {t.toDoor}
+        {destination ?? t.toDoor}
       </div>
     );
   // Consecutive walks are folded before they are sent, so a walk with a ride
@@ -330,6 +391,16 @@ function Wait({ minutes }: { minutes: number | undefined }) {
       <MinutesLead icon="clock" minutes={minutes} said={t.waitLeg} />
       {t.wait}
     </div>
+  );
+}
+
+/** The mark of the journey followed now: a state, not a control */
+function Following({ small = false }: { small?: boolean }) {
+  return (
+    <span className={`flex items-center gap-1 font-medium text-accent ${small ? "text-xs" : "text-sm"}`}>
+      <Icon name="follow" className={small ? "size-3.5" : "size-4"} />
+      {t.followingIt}
+    </span>
   );
 }
 
@@ -359,8 +430,13 @@ function Ride({
   const route = leg.route === undefined ? undefined : catalog.routes[leg.route];
   const note = rests(leg);
   return (
-    <div className="rounded-lg bg-white/[0.03] py-0.5">
-      <div className="flex items-center gap-2 px-2">
+    // Set apart by a rail in its line's colour, as a route map draws it
+    <div
+      className="my-0.5 border-l-3 border-slate-600"
+      style={route && { borderColor: colour(route.short, route.type) }}
+    >
+      {/* Wraps, so at a large font the note takes a line of its own */}
+      <div className="flex flex-wrap items-center gap-x-2 px-2">
         <span className="w-12 shrink-0 text-xs text-slate-300 tabular-nums">{clock(leg.dep)}</span>
         {route && (
           <button
@@ -374,12 +450,20 @@ function Ride({
             </span>
           </button>
         )}
-        <span className="text-xs text-slate-400">{t.rideLeg(minutes)}</span>
-        {note && <span className={`ml-auto text-xs ${note.tone}`}>{note.word}</span>}
+        <span title={t.rideLeg(minutes)} aria-label={t.rideLeg(minutes)} className="text-xs whitespace-nowrap text-slate-400">
+          {t.minutes(minutes)}
+        </span>
+        {note && (
+          <span className="ml-auto">
+            <Why why={note.why} align="right" pill={`${NOTE_PILL} ${note.tone}`}>
+              {note.word}
+            </Why>
+          </span>
+        )}
       </div>
-      {note && <div className="px-2 pb-1 pl-16"><Said>{note.why}</Said></div>}
       <StopRow
-        icon={<Icon name="destination" className="size-4 w-12 shrink-0 text-slate-400" />}
+        // When the ride gets there, as the ride's row says when it leaves
+        icon={<span className="w-12 shrink-0 text-xs text-slate-300 tabular-nums">{clock(leg.arr)}</span>}
         onClick={() => onStop(leg.b)}
       >
         <span className="text-slate-200">{stopName(catalog, leg.b)}</span>
@@ -400,8 +484,4 @@ function StopRow({ icon, onClick, children }: { icon: ReactNode; onClick: () => 
       <Icon name="right" className="size-4 shrink-0 text-slate-400" />
     </button>
   );
-}
-
-function Said({ children }: { children: ReactNode }) {
-  return <p className="text-xs leading-snug text-slate-400">{children}</p>;
 }

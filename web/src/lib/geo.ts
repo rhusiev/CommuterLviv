@@ -11,8 +11,11 @@ export const MAX_ZOOM = 18;
 /** Below this the stop circles are more clutter than information */
 export const STOPS_ZOOM = 13.4;
 /** From here every stop is drawn and can be clicked, the ones no route on the
- * map calls at faint: close enough to read the street a stop is on */
-export const ALL_STOPS_ZOOM = 16;
+ * map calls at faint: the streets of the centre and their main names read,
+ * and a stop is some 60 px from the next. Under `START`, so the map opens
+ * with the stops on it: three first-time riders saw an empty street map and
+ * did not know a stop could be tapped */
+export const ALL_STOPS_ZOOM = 14;
 
 /** The stops a click can pick at `zoom`: the ones on the map's routes, and
  * from `ALL_STOPS_ZOOM` every other one too */
@@ -74,9 +77,10 @@ export function metres(a: { lat: number; lon: number }, b: { lat: number; lon: n
 
 const VIEW_KEY = "commuterlviv.view";
 
-export function loadView(): View {
+/** The view last left on this device, null on a first visit */
+export function savedView(): View | null {
   const v = readJson<View>(VIEW_KEY);
-  return typeof v?.zoom === "number" && typeof v.lat === "number" ? v : START;
+  return typeof v?.zoom === "number" && typeof v.lat === "number" ? v : null;
 }
 
 export function saveView(v: View) {

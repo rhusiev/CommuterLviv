@@ -6,8 +6,10 @@ import 'package:flutter/material.dart' as material show Theme;
 
 import 'end_field.dart';
 import 'eta.dart';
+import 'explain.dart';
 import 'models.dart';
 import 'route_badge.dart';
+import 'sheets.dart';
 import 'strings.dart';
 
 /// The [n]-th backup of a journey's [leg]-th leg; null stands for the journey.
@@ -26,9 +28,12 @@ Future<void> showBackups(
   required Catalog catalog,
   required int Function(int option) place,
   required Future<String?> Function(WayPick? pick) onWay,
-}) => showDialog<void>(
-  context: context,
-  builder: (_) => _Backups(
+}) => showFloatingSheet<void>(
+  context,
+  dim: false,
+  scrollControlled: true,
+  clearTabs: true,
+  (_) => _Backups(
     journey: journey,
     prefer: prefer,
     catalog: catalog,
@@ -94,127 +99,168 @@ class _BackupsState extends State<_Backups> {
       message: txt.showJourney,
       child: InkWell(
         onTap: _pending ? null : () => _pick(which),
+        // Tall enough to tap: one row of badges alone is not
         borderRadius: BorderRadius.circular(6),
         child: Ink(
-          padding: const EdgeInsets.all(4),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
           decoration: which == null
               ? BoxDecoration(
                   color: theme.colorScheme.primary.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(6),
                 )
               : null,
-          child: Opacity(
-            opacity: _pending ? 0.5 : 1,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    SizedBox(
-                      width: 44,
-                      child: Text(clockTime(chain.first.dep)),
-                    ),
-                    Expanded(
-                      child: Wrap(
-                        spacing: 2,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          for (final (i, r) in chain.indexed) ...[
-                            if (i > 0)
-                              const Icon(Icons.chevron_right, size: 16),
-                            if (catalog.routeAt(r.route) case final route?)
-                              RouteBadge(
-                                route: route,
-                                fontSize: 11,
-                                outline: planned.elementAtOrNull(i) ?? false,
-                              ),
-                          ],
-                        ],
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 36),
+            child: Opacity(
+              opacity: _pending ? 0.5 : 1,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 44,
+                        child: Text(clockTime(chain.first.dep)),
                       ),
-                    ),
-                    if (option >= 0)
-                      Tooltip(
-                        message: txt.alsoOptionHint,
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: Text(
-                            txt.alsoOption(widget.place(option)),
-                            style: small?.copyWith(
-                              color: theme.colorScheme.primary,
+                      Expanded(
+                        child: Wrap(
+                          spacing: 2,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            for (final (i, r) in chain.indexed) ...[
+                              if (i > 0)
+                                const Icon(Icons.chevron_right, size: 16),
+                              if (catalog.routeAt(r.route) case final route?)
+                                RouteBadge(
+                                  route: route,
+                                  fontSize: 11,
+                                  outline: planned.elementAtOrNull(i) ?? false,
+                                ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (option >= 0)
+                        Tooltip(
+                          message: txt.alsoOptionHint,
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: Text(
+                              txt.alsoOption(widget.place(option)),
+                              style: small?.copyWith(
+                                color: theme.colorScheme.primary,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    Icon(endIcon(End.to), size: 14),
-                    Text(clockTime(arr)),
-                  ],
-                ),
-                if (chain.length > 1)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 44, top: 2),
-                    child: Text(
-                      txt.changeAt(
-                        chain
-                            .skip(1)
-                            .map((r) => catalog.stopName(r.a))
-                            .join(', '),
-                      ),
-                      style: small,
-                    ),
+                      Icon(endIcon(End.to), size: 14),
+                      Text(clockTime(arr)),
+                    ],
                   ),
-              ],
+                  if (chain.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 44, top: 2),
+                      child: Text(
+                        txt.changeAt(
+                          chain
+                              .skip(1)
+                              .map((r) => catalog.stopName(r.a))
+                              .join(', '),
+                        ),
+                        style: small,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
-    return AlertDialog(
-      title: Text(txt.backups),
-      scrollable: true,
-      content: Column(
+    // The outline is explained only where one is drawn
+    final outlined = rides.any(
+      (leg) => leg.backups.any((b) => b.planned.contains(true)),
+    );
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(12, 0, 4, 12),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(txt.backupsWhy, style: small),
-          if (_failed case final failed?)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                failed,
-                style: small?.copyWith(color: theme.colorScheme.error),
-              ),
-            ),
-          for (final (i, leg) in rides.indexed) ...[
-            const Divider(height: 20),
-            Text(catalog.stopName(leg.a), style: theme.textTheme.titleSmall),
-            const SizedBox(height: 4),
-            way(rides.sublist(i), journey.arr, null),
-            if (leg.backups.isEmpty)
-              Padding(
-                padding: const EdgeInsets.all(4),
-                child: Text(txt.noBackup, style: small),
-              )
-            else
-              _Ways(
-                backups: leg.backups,
-                prefer: widget.prefer,
-                way: (b) => way(
-                  b.rides,
-                  b.arr,
-                  (leg: journey.legs.indexOf(leg), n: leg.backups.indexOf(b)),
-                  planned: b.planned,
-                  option: b.option,
+          Row(
+            children: [
+              Text(txt.backups, style: theme.textTheme.titleMedium),
+              Builder(
+                builder: (context) => IconButton(
+                  onPressed: () => explain(
+                    context,
+                    txt.backups,
+                    outlined
+                        ? '${txt.backupsWhy}. ${txt.backupsOutline}'
+                        : txt.backupsWhy,
+                  ),
+                  icon: const Icon(Icons.info_outline, size: 18),
+                  tooltip: txt.backupsWhy,
                 ),
               ),
-          ],
+              const Spacer(),
+              IconButton(
+                onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.close),
+                tooltip: txt.close,
+              ),
+            ],
+          ),
+          if (_failed case final failed?)
+            Text(
+              failed,
+              style: small?.copyWith(color: theme.colorScheme.error),
+            ),
+          for (final (i, leg) in rides.indexed)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Divider(height: 16),
+                  Text(
+                    catalog.stopName(leg.a),
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 4),
+                  way(rides.sublist(i), journey.arr, null),
+                  if (leg.backups.isEmpty)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Text(txt.noBackup, style: small),
+                        ),
+                      ),
+                    )
+                  else
+                    _Ways(
+                      backups: leg.backups,
+                      prefer: widget.prefer,
+                      way: (b) => way(
+                        b.rides,
+                        b.arr,
+                        (
+                          leg: journey.legs.indexOf(leg),
+                          n: leg.backups.indexOf(b),
+                        ),
+                        planned: b.planned,
+                        option: b.option,
+                      ),
+                    ),
+                ],
+              ),
+            ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(MaterialLocalizations.of(context).okButtonLabel),
-        ),
-      ],
     );
   }
 }
@@ -244,9 +290,10 @@ class _WaysState extends State<_Ways> {
       children: [
         for (final b in shown) widget.way(b),
         if (shown.length < widget.backups.length)
-          TextButton(
+          TextButton.icon(
             onPressed: () => setState(() => _all = true),
-            child: Text(txt.moreBackups(widget.backups.length - shown.length)),
+            icon: const Icon(Icons.expand_more),
+            label: Text(txt.moreBackups(widget.backups.length - shown.length)),
           ),
       ],
     );
